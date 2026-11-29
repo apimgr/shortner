@@ -127,19 +127,24 @@ server:
       city: true
 ```
 
-Databases are `.mmdb` files from sapics/ip-location-db GitHub release assets.
-Downloads verify the published SHA-256 checksum before replacing a database,
-retain the last good copy on failure, and retry weekly through the built-in
-`geoip_update` task. An unverified but valid first-run file may be installed
-with degraded status when no previous copy exists.
+Databases are `.mmdb` files downloaded from the `latest` GitHub release assets
+of sapics/ip-location-db. The server does not use the upstream `.sha256` files;
+it validates the MMDB type, metadata, and a known public-address lookup before
+atomically replacing a database. A failed or invalid update retains the last
+good file and marks that dataset degraded; with no valid file, GeoIP remains
+unavailable and the rest of the server continues. The built-in `geoip_update`
+task retries weekly. The MMDB `build_epoch` identifies each database build,
+and `.last_updated` records a successful refresh time.
+
+ASN and country databases use PDDL data from iptoasn.com. City databases use
+DB-IP data under CC BY 4.0. The required DB-IP attribution appears on the
+instance's About page and in `LICENSE.md`; the license file also records each
+database's source, license, build-version field, retrieval record, and the fact
+that the downloaded content is not modified.
 
 All lookups are local. **No visitor IP is ever sent to a third party.**
 Lookups fail open: if a database is missing or an address is not found,
 the request proceeds and the country and region fields are simply omitted.
-
-ASN and Country data from iptoasn.com is PDDL and needs no attribution. City
-data from DB-IP is CC BY 4.0; its required attribution appears on the
-instance's About page and in `LICENSE.md`.
 
 Country blocking should be treated as a coarse risk signal, not as an
 access-control boundary — it is trivially bypassed with a VPN.

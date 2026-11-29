@@ -20,6 +20,31 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Original Content
+
+The following favicon, PWA icon, and iOS splash-screen files are original
+project content owned by casjay and released under the MIT License above. These
+files have no third-party source or separate license:
+
+- `src/server/static/favicon.ico`
+- `src/server/static/icons/apple-touch-icon.png`
+- `src/server/static/icons/favicon-16.png`
+- `src/server/static/icons/favicon-32.png`
+- `src/server/static/icons/favicon-48.png`
+- `src/server/static/icons/icon-72.png`
+- `src/server/static/icons/icon-96.png`
+- `src/server/static/icons/icon-128.png`
+- `src/server/static/icons/icon-144.png`
+- `src/server/static/icons/icon-152.png`
+- `src/server/static/icons/icon-180.png`
+- `src/server/static/icons/icon-192.png`
+- `src/server/static/icons/icon-384.png`
+- `src/server/static/icons/icon-512.png`
+- `src/server/static/icons/icon-maskable-192.png`
+- `src/server/static/icons/icon-maskable-512.png`
+- `src/server/static/splash/iphone-1179x2556.png`
+- `src/server/static/splash/iphone-1284x2778.png`
+
 ---
 
 ## Third-Party Licenses
@@ -31,7 +56,7 @@ versions, SPDX license identifiers, and license texts.
 
 | Module | Version | License | License text |
 |---|---:|---|---|
-| `github.com/ProtonMail/go-crypto` | v1.4.1 | BSD-3-Clause | [LICENSE](https://github.com/ProtonMail/go-crypto/blob/v1.4.1/LICENSE) |
+| `github.com/ProtonMail/go-crypto` | v1.5.2 | BSD-3-Clause | [LICENSE](https://github.com/ProtonMail/go-crypto/blob/v1.5.2/LICENSE) |
 | `github.com/atotto/clipboard` | v0.1.4 | BSD-3-Clause | [LICENSE](https://github.com/atotto/clipboard/blob/v0.1.4/LICENSE) |
 | `github.com/aymanbagabas/go-osc52/v2` | v2.0.1 | MIT | [LICENSE](https://github.com/aymanbagabas/go-osc52/blob/v2.0.1/LICENSE) |
 | `github.com/aymerick/douceur` | v0.2.0 | MIT | [LICENSE](https://github.com/aymerick/douceur/blob/v0.2.0/LICENSE) |
@@ -67,22 +92,22 @@ versions, SPDX license identifiers, and license texts.
 | `github.com/mattn/go-isatty` | v0.0.24 | MIT | [LICENSE](https://github.com/mattn/go-isatty/blob/v0.0.24/LICENSE) |
 | `github.com/mattn/go-runewidth` | v0.0.19 | MIT | [LICENSE](https://github.com/mattn/go-runewidth/blob/v0.0.19/LICENSE) |
 | `github.com/microcosm-cc/bluemonday` | v1.0.27 | BSD-3-Clause | [LICENSE](https://github.com/microcosm-cc/bluemonday/blob/v1.0.27/LICENSE.md) |
-| `github.com/muesli/ansi` | 276c6243b2f6 | MIT | [LICENSE](https://github.com/muesli/ansi/blob/276c6243b2f6/LICENSE) |
+| `github.com/muesli/ansi` | v0.0.0-20230316100256-276c6243b2f6 | MIT | [LICENSE](https://github.com/muesli/ansi/blob/276c6243b2f6/LICENSE) |
 | `github.com/muesli/cancelreader` | v0.2.2 | MIT | [LICENSE](https://github.com/muesli/cancelreader/blob/v0.2.2/LICENSE) |
 | `github.com/muesli/termenv` | v0.16.0 | MIT | [LICENSE](https://github.com/muesli/termenv/blob/v0.16.0/LICENSE) |
-| `github.com/munnerz/goautoneg` | a7dc8b61c822 | BSD-3-Clause | [LICENSE](https://github.com/munnerz/goautoneg/blob/a7dc8b61c822/LICENSE) |
+| `github.com/munnerz/goautoneg` | v0.0.0-20191010083416-a7dc8b61c822 | BSD-3-Clause | [LICENSE](https://github.com/munnerz/goautoneg/blob/a7dc8b61c822/LICENSE) |
 | `github.com/oschwald/maxminddb-golang` | v1.13.1 | ISC | [LICENSE](https://github.com/oschwald/maxminddb-golang/blob/v1.13.1/LICENSE) |
 | `github.com/pires/go-proxyproto` | v0.15.0 | Apache-2.0 | [LICENSE](https://github.com/pires/go-proxyproto/blob/v0.15.0/LICENSE) |
 | `github.com/prometheus/client_golang` | v1.24.1 | Apache-2.0 | [LICENSE](https://github.com/prometheus/client_golang/blob/v1.24.1/LICENSE) |
 | `github.com/prometheus/client_model` | v0.6.2 | Apache-2.0 | [LICENSE](https://github.com/prometheus/client_model/blob/v0.6.2/LICENSE) |
 | `github.com/prometheus/common` | v0.70.1 | Apache-2.0 | [LICENSE](https://github.com/prometheus/common/blob/v0.70.1/LICENSE) |
 | `github.com/prometheus/procfs` | v0.21.1 | Apache-2.0 | [LICENSE](https://github.com/prometheus/procfs/blob/v0.21.1/LICENSE) |
-| `github.com/remyoudompheng/bigfft` | 24d4a6f8daec | BSD-3-Clause | [LICENSE](https://github.com/remyoudompheng/bigfft/blob/24d4a6f8daec/LICENSE) |
+| `github.com/remyoudompheng/bigfft` | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause | [LICENSE](https://github.com/remyoudompheng/bigfft/blob/24d4a6f8daec/LICENSE) |
 | `github.com/rivo/uniseg` | v0.4.7 | MIT | [LICENSE](https://github.com/rivo/uniseg/blob/v0.4.7/LICENSE.txt) |
 | `github.com/shirou/gopsutil/v3` | v3.24.5 | BSD-3-Clause | [LICENSE](https://github.com/shirou/gopsutil/blob/v3.24.5/LICENSE) |
 | `github.com/tklauser/go-sysconf` | v0.3.12 | BSD-3-Clause | [LICENSE](https://github.com/tklauser/go-sysconf/blob/v0.3.12/LICENSE) |
 | `github.com/tklauser/numcpus` | v0.6.1 | Apache-2.0 | [LICENSE](https://github.com/tklauser/numcpus/blob/v0.6.1/LICENSE) |
-| `github.com/xo/terminfo` | abceb7e1c41e | MIT | [LICENSE](https://github.com/xo/terminfo/blob/abceb7e1c41e/LICENSE) |
+| `github.com/xo/terminfo` | v0.0.0-20220910002029-abceb7e1c41e | MIT | [LICENSE](https://github.com/xo/terminfo/blob/abceb7e1c41e/LICENSE) |
 | `github.com/yuin/goldmark/v2` | v2.1.16 | MIT | [LICENSE](https://github.com/yuin/goldmark/blob/v2.1.16/LICENSE) |
 | `golang.org/x/crypto` | v0.58.0 | BSD-3-Clause | [LICENSE](https://cs.opensource.google/go/x/crypto/+/v0.58.0:LICENSE) |
 | `golang.org/x/image` | v0.45.0 | BSD-3-Clause | [LICENSE](https://cs.opensource.google/go/x/image/+/v0.45.0:LICENSE) |
@@ -90,7 +115,7 @@ versions, SPDX license identifiers, and license texts.
 | `golang.org/x/sys` | v0.49.0 | BSD-3-Clause | [LICENSE](https://cs.opensource.google/go/x/sys/+/v0.49.0:LICENSE) |
 | `golang.org/x/term` | v0.47.0 | BSD-3-Clause | [LICENSE](https://cs.opensource.google/go/x/term/+/v0.47.0:LICENSE) |
 | `golang.org/x/text` | v0.43.0 | BSD-3-Clause | [LICENSE](https://cs.opensource.google/go/x/text/+/v0.43.0:LICENSE) |
-| `google.golang.org/protobuf` | v1.36.11 | BSD-3-Clause | [LICENSE](https://github.com/protocolbuffers/protobuf-go/blob/v1.36.11/LICENSE) |
+| `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | [LICENSE](https://github.com/protocolbuffers/protobuf-go/blob/v1.36.12/LICENSE) |
 | `gopkg.in/yaml.v3` | v3.0.1 | MIT | [LICENSE](https://github.com/go-yaml/yaml/blob/v3.0.1/LICENSE) |
 | `modernc.org/libc` | v1.74.4 | MIT | [LICENSE](https://gitlab.com/cznic/libc/-/blob/v1.74.4/LICENSE-3RD-PARTY.md) |
 | `modernc.org/mathutil` | v1.7.1 | BSD-3-Clause | [LICENSE](https://gitlab.com/cznic/mathutil/-/blob/1dc74626/LICENSE) |
@@ -105,9 +130,20 @@ Full license: https://spdx.org/licenses/MIT.html
 
 ### GeoIP Data
 
-Country, ASN, and city data is provided by
-[sapics/ip-location-db](https://github.com/sapics/ip-location-db), under the
-licenses listed below.
+GeoIP databases are downloaded at runtime from the
+[sapics/ip-location-db](https://github.com/sapics/ip-location-db) GitHub
+release assets. The downloaded files are not bundled in this repository or
+binary. Each file's MMDB `build_epoch` identifies its upstream database build;
+`.last_updated` in the configured GeoIP data directory records the successful
+retrieval time. The downloaded bytes are validated and installed without
+content modification.
+
+| Item | Source and publisher | License | Version and retrieval record | Modifications |
+|---|---|---|---|---|
+| `iptoasn-asn.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-asn.mmdb); underlying data from iptoasn.com (RouteViews / RIR data) | PDDL | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
+| `iptoasn-country.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-country.mmdb); underlying data from iptoasn.com (RIR data) | PDDL | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
+| `dbip-city-ipv4.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv4.mmdb); underlying data from DB-IP | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
+| `dbip-city-ipv6.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv6.mmdb); underlying data from DB-IP | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
 
 <a href="https://db-ip.com/">IP Geolocation by DB-IP</a>
 

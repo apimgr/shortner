@@ -17,7 +17,7 @@
 - Keep MkDocs Material and ReadTheDocs configuration/pages current for installation, configuration, API, CLI, security, integrations, development, and translation.
 - Maintain locale parity and WCAG 2.1 AA behavior, including keyboard and screen-reader support.
 - Format request-aware dates in UTC for Tor requests and in the configured server timezone for other requests; requestless code must pass an explicit IANA zone and never use the host's implicit local timezone.
-- Keep test runtime data in `${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX/` and clean only artifacts created by this task.
+- Keep shared Go caches in `$PROJECT_TMP_DIR/go/mod/` and `$PROJECT_TMP_DIR/go/build/`; keep test runtime data under `$PROJECT_TMP_DIR/runs/{run-id}/`, remove each run on exit, and check for active processes before pruning stale runs.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |

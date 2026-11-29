@@ -27,7 +27,8 @@ and `.claude/rules/*.md` are condensed quick references to `AI.md`.
 | `docker/` | `Dockerfile`, `Dockerfile.dev`, compose files, and the runtime rootfs overlay. |
 | `docs/` | This ReadTheDocs documentation set — nothing else belongs here. |
 | `scripts/` | Helper scripts. |
-| `binaries/`, `releases/` | Build output (git-ignored). |
+| `${TMPDIR:-$HOME/.local/tmp}/apimgr/shortner/go/` | Persistent Go module/build caches and local build/release outputs. |
+| `${TMPDIR:-$HOME/.local/tmp}/apimgr/shortner/runs/` | Disposable coverage, runtime, test, and log data. |
 
 Key packages under `src/`:
 
@@ -63,11 +64,11 @@ All build and test `make` targets run inside `casjaysdev/go:latest` with
 
 | Target | Description |
 |--------|-------------|
-| `make build` | Build debug binaries for all 8 target platforms into `binaries/` |
+| `make build` | Build debug binaries for all 8 target platforms into `$PROJECT_TMP_DIR/go/bin/` |
 | `make test` | Run lint and vulnerability checks, Go tests with the 60% coverage gate, then `tests/run_tests.sh` |
-| `make release` | Build production binaries, source archive, and checksums in `releases/`; it does not tag or publish |
+| `make release` | Build production binaries, source archive, and checksums in `$PROJECT_TMP_DIR/go/release/`; it does not tag or publish |
 | `make docker` | Build the host-platform container image locally without pushing |
-| `make clean` | Remove `binaries/` and `releases/` |
+| `make clean` | Remove `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` |
 | `make help` | List the supported targets (also the default target) |
 
 Target platforms are `linux`, `darwin`, `windows`, and `freebsd`, each on
@@ -83,23 +84,30 @@ use the pushed tag with the leading `v` removed. `CommitID`, `BuildEpoch`, and
 
 ### Building without Make
 
-The Makefile is a local convenience only. The equivalent explicit command,
-which is what CI uses:
+CI uses explicit toolchain commands rather than Make targets. To reproduce its
+binary build locally while keeping caches and outputs outside the checkout:
 
 ```bash
 PROJECT_NAME=shortner
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/$PROJECT_NAME}"
-mkdir -p "$GO_CACHE" "$GO_BUILD"
+PROJECT_ORG=apimgr
+INTERNAL_NAME=shortner
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/$PROJECT_ORG/$INTERNAL_NAME"
+GO_CACHE="${GO_CACHE:-$PROJECT_TMP_DIR/go/mod}"
+GO_BUILD="${GO_BUILD:-$PROJECT_TMP_DIR/go/build}"
+BIN_DIR="$PROJECT_TMP_DIR/go/bin"
+mkdir -p "$BIN_DIR" "$GO_CACHE" "$GO_BUILD"
 timeout -k 30 "${DOCKER_TIMEOUT:-3600}" docker run --rm --no-healthcheck \
   --name "$(basename "$PWD")-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$PWD:/app" \
+  -v "$PROJECT_TMP_DIR:$PROJECT_TMP_DIR" \
   -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
   -v "$GO_BUILD:/usr/local/share/go/cache" \
   -w /app \
+  -e PROJECT_TMP_DIR="$PROJECT_TMP_DIR" \
+  -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache \
   -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
   casjaysdev/go:latest \
-  go build -buildvcs=false -trimpath -o binaries/shortner ./src
+  go build -buildvcs=false -trimpath -o "$BIN_DIR/shortner" ./src
 ```
 
 ### Docker image
@@ -118,26 +126,27 @@ tools, health route, and Tor/I2P bootstrap behavior.
 ## Run a Debug Build in Docker
 
 ```bash
-mkdir -p "${TMPDIR:-/tmp}/apimgr"
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/apimgr/shortner"
 umask 077
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/apimgr/shortner-XXXXXX")
-mkdir -p "$TEMP_DIR/config" "$TEMP_DIR/data"
+mkdir -p "$PROJECT_TMP_DIR/runs"
+RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/shortner-XXXXXX")
+mkdir -p "$RUN_DIR/config" "$RUN_DIR/data"
 docker run --rm --no-healthcheck \
   --name "shortner-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -p 8080:8080 \
-  -v "$PWD/binaries:/app:ro" \
-  -v "$TEMP_DIR/config:/config" \
-  -v "$TEMP_DIR/data:/data" \
+  -v "$PROJECT_TMP_DIR/go/bin:/app:ro" \
+  -v "$RUN_DIR/config:/config" \
+  -v "$RUN_DIR/data:/data" \
   alpine:latest /app/shortner --debug --mode development \
   --config /config --data /data --address 0.0.0.0 --port 8080
 ```
 
 The server runs inside a disposable `alpine:latest` container; never execute
 the project binary directly on the host. On first run it creates `server.yml`
-and private `secrets.yml` under `TEMP_DIR/config`, generates the operator
+and private `secrets.yml` under `RUN_DIR/config`, generates the operator
 token, and prints the startup banner. See
 [Configuration](configuration.md) for platform paths. Stop the container with
-Ctrl+C, then remove only this disposable `TEMP_DIR` when finished.
+Ctrl+C, then remove only this disposable `RUN_DIR` when finished.
 
 ## Testing
 
@@ -163,8 +172,9 @@ The shell entry points in `tests/` layer integration testing on top:
 | `tests/e2e.sh` + `tests/e2e/` | chromedp browser suite behind the `e2e` build tag; standalone, never invoked by `run_tests.sh` |
 
 `tests/assert.sh` and `tests/common.sh` hold shared helpers. All runtime
-and test data goes to `${TMPDIR:-/tmp}/apimgr/shortner-XXXXXX/` — never the
-project directory.
+and test data goes to `$PROJECT_TMP_DIR/runs/{run-id}/` — never the project
+directory. The shared Go caches use `$PROJECT_TMP_DIR/go/mod/` and
+`$PROJECT_TMP_DIR/go/build/`.
 
 `tests/incus.sh` is the explicit Incus full-app suite. The e2e suite is tagged so `go test ./...` still builds without a browser:
 
@@ -176,15 +186,21 @@ bash tests/e2e.sh
 
 ```bash
 PROJECT_NAME=shortner
-GO_CACHE="${GO_CACHE:-$HOME/go/pkg/mod}"
-GO_BUILD="${GO_BUILD:-$HOME/.cache/go-build/$PROJECT_NAME}"
+PROJECT_ORG=apimgr
+INTERNAL_NAME=shortner
+PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/$PROJECT_ORG/$INTERNAL_NAME"
+GO_CACHE="${GO_CACHE:-$PROJECT_TMP_DIR/go/mod}"
+GO_BUILD="${GO_BUILD:-$PROJECT_TMP_DIR/go/build}"
 mkdir -p "$GO_CACHE" "$GO_BUILD"
 docker run --rm --no-healthcheck \
   --name "$(basename "$PWD")-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
   -v "$PWD:/app" \
+  -v "$PROJECT_TMP_DIR:$PROJECT_TMP_DIR" \
   -v "$GO_CACHE:/usr/local/share/go/pkg/mod" \
   -v "$GO_BUILD:/usr/local/share/go/cache" \
   -w /app \
+  -e PROJECT_TMP_DIR="$PROJECT_TMP_DIR" \
+  -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache \
   -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
   casjaysdev/go:latest sh -c 'gofmt -l ./src && go vet ./... && staticcheck ./...'
 ```

@@ -5,6 +5,7 @@
 ## CRITICAL - NEVER DO
 - Never place Docker files outside `docker/` or runtime data in the source tree.
 - Never invent project variables, official URLs, license details, or product behavior.
+- Keep LICENSE.md current with code dependency licenses; review bundled content item by item for its license and provenance before distribution.
 - Never add a forbidden or duplicate project file; inspect the allowed/forbidden file rules first.
 - Never change frozen `internal_name` or `internal_org` values without explicit direction and a full migration plan.
 

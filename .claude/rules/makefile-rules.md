@@ -10,7 +10,8 @@
 ## CRITICAL - ALWAYS DO
 - Use Makefile targets for local development/build/test entry points as specified.
 - Run Go toolchain work through the approved `casjaysdev/go:latest` Docker image.
-- Keep build outputs in the configured ignored binary/release directories and runtime data in project-scoped OS temp paths.
+- Keep local binaries and release outputs under `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/`; keep the shared module and build caches under `$PROJECT_TMP_DIR/go/mod/` and `$PROJECT_TMP_DIR/go/build/`.
+- Keep coverage, runtime data, logs, and disposable outputs under `$PROJECT_TMP_DIR/runs/{run-id}/`; never create generated output in the checkout.
 - Keep target names, help output, and documented commands accurate.
 - For release archives, create SHA-256 and SHA-512 manifests from the staged asset list, including every other release asset and excluding both manifests themselves.
 - `make test` runs local toolchain checks and the basic binary tier; provider-specific security and policy jobs are CI-only, so a green local gate does not claim CI is green.

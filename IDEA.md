@@ -65,6 +65,10 @@ owner_token: shortner_owner_token_zgnygola
 - Operators can export an owner's resource and token metadata without token secrets,
   delete owner data, and generate an aggregate compliance summary.
 
+### Original bundled artwork
+- The favicon, PWA icons, and iOS splash-screen artwork are original project
+  content released under the project's MIT license.
+
 ### Trust boundaries & external services
 - GeoIP database (PART 19): local/offline lookup only, used to derive approximate click
   location from the already-anonymized IP — not a live third-party API call per click.

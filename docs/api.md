@@ -153,18 +153,19 @@ forms.
 
 ## Content Negotiation
 
-Every endpoint can answer in JSON, plain text, or (for browser-facing
-routes) HTML. The format is chosen in this order:
+API routes can answer in JSON or plain text; frontend routes return HTML.
+The format is chosen in this order:
 
 1. **API `.txt` suffix** forces plain text. There is no `.json` API suffix;
    JSON is the default.
 2. **`Accept` header** — explicit `application/json` selects JSON,
    `text/html` selects the browser representation where one exists, and
-   `text/plain` selects text.
+   `text/plain` selects text. An explicit `Accept` header takes priority over
+   client detection.
 3. **User-Agent** — non-interactive HTTP tools (`curl`, `wget`, `httpie`,
    common HTTP libraries) and an empty User-Agent get text. The interactive
    `shortner-cli` gets JSON; browser clients get JSON from API routes and
-   HTML from frontend routes. Text browsers receive server-rendered HTML.
+   HTML from frontend routes. Text browsers receive no-JavaScript HTML.
 
 So `curl` gets readable text without flags, while an ordinary browser gets
 HTML from frontend routes and JSON from API routes.
@@ -416,15 +417,18 @@ Every field is safe for anyone to see. Response:
   "mode": "production",
   "timestamp": "2026-01-15T10:30:00Z",
   "features": {
-    "tor": { "enabled": false, "running": false, "status": "", "hostname": "" },
-    "i2p": { "enabled": false, "running": false, "status": "", "hostname": "", "provider": "none" },
+    "tor": { "enabled": false, "running": false, "state": "disabled", "status": "disabled", "hostname": "" },
+    "i2p": { "enabled": false, "running": false, "state": "disabled", "status": "disabled", "hostname": "", "provider": "none" },
     "geoip": true
   },
   "checks": {
     "database": "ok",
     "cache": "ok",
     "disk": "ok",
-    "scheduler": "ok"
+    "scheduler": "ok",
+    "geoip_country": "ok",
+    "blocklist_ads": "ok",
+    "data_countries": "degraded"
   },
   "stats": {
     "requests_total": 10000,

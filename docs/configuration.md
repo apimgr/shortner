@@ -773,11 +773,15 @@ server:
       city: true
 ```
 
-Databases are downloaded from sapics/ip-location-db GitHub release assets on
-first run in the background. Published SHA-256 checksums are verified before
-replacement; failed updates keep the last good file, and a valid but
-unverified first-run file is reported as degraded. The built-in
-`geoip_update` task refreshes them weekly. `deny_countries` and
+Databases are downloaded from the `latest` sapics/ip-location-db GitHub release
+assets on first run in the background. The server validates each MMDB's type,
+metadata, and a known public-address lookup before atomic replacement; it does
+not use the upstream `.sha256` files. Failed updates keep the last good file
+and mark the affected dataset degraded. If no valid file exists, GeoIP remains
+unavailable and does not prevent server startup. The MMDB `build_epoch`
+identifies each database build, and `.last_updated` records a successful
+refresh time. The built-in `geoip_update` task refreshes them weekly.
+`deny_countries` and
 `allow_countries` take ISO 3166-1 alpha-2 codes and drive optional
 country-blocking middleware. GeoIP is also what populates the country and
 region fields in click analytics. See

@@ -11,6 +11,7 @@
 ## CRITICAL - ALWAYS DO
 - Keep GitHub, GitLab, Gitea, Forgejo, and Jenkins workflows aligned with the same explicit build/test/security behavior.
 - Build with `CGO_ENABLED=0` for Linux, macOS, Windows, and FreeBSD on amd64 and arm64.
+- Set Go module and build caches to `$PROJECT_TMP_DIR/go/mod/` and `$PROJECT_TMP_DIR/go/build/` in every CI Go container; keep coverage and disposable run data under `$PROJECT_TMP_DIR/runs/{run-id}/`.
 - Run vet, staticcheck, coverage tests, vulnerability scans, secret scans, workflow policy, and image security checks as specified.
 - Pin actions to verified full commit SHAs and use least-privilege permissions.
 - Publish only verified artifacts with checksums, SBOM, release notes, and provenance/attestation where required.
