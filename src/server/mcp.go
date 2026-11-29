@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apimgr/shortner/src/apperr"
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/common/sanitize"
 	"github.com/apimgr/shortner/src/db"
@@ -32,7 +33,7 @@ func mcpMethodNotAllowed(w http.ResponseWriter, r *http.Request) {
 		mcpHTTPError(w, http.StatusMethodNotAllowed, -32600, "MethodNotAllowed", "POST is required")
 		return
 	}
-	http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	sendError(w, r, apperr.New(apperr.CodeMethodNotAllowed))
 }
 
 type mcpMessage struct {

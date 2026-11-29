@@ -143,8 +143,18 @@ func TestValidateNotifications(t *testing.T) {
 			mutate:   func(n *Notifications) { n.WebUI.Duration = -1 },
 			wantWarn: true,
 			wantCheck: func(t *testing.T, n Notifications) {
-				if n.WebUI.Duration != 5 {
-					t.Errorf("duration = %d, want the default 5", n.WebUI.Duration)
+				if n.WebUI.Duration != 3 {
+					t.Errorf("duration = %d, want the default 3", n.WebUI.Duration)
+				}
+			},
+		},
+		{
+			name:     "a negative warning duration falls back",
+			mutate:   func(n *Notifications) { n.WebUI.WarningDuration = -1 },
+			wantWarn: true,
+			wantCheck: func(t *testing.T, n Notifications) {
+				if n.WebUI.WarningDuration != 5 {
+					t.Errorf("warning duration = %d, want the default 5", n.WebUI.WarningDuration)
 				}
 			},
 		},

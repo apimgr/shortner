@@ -7,21 +7,23 @@ import (
 )
 
 // The event ids of AI.md PART 17 "Default Templates". Each id is also the
-// template file name (`{id}.tmpl`) and the key under
-// `server.notifications.email.events`.
+// template file name (`{id}.tmpl`). Operator events additionally have a
+// switch under `server.notifications.email.events`; researcher status
+// notices are sent to the report contact and have no operator switch.
 const (
-	EventSecurityAlert    = "security_alert"
-	EventBackupComplete   = "backup_complete"
-	EventBackupFailed     = "backup_failed"
-	EventSSLExpiring      = "ssl_expiring"
-	EventSSLRenewed       = "ssl_renewed"
-	EventSSLRenewalFailed = "ssl_renewal_failed"
-	EventSchedulerError   = "scheduler_error"
-	EventDiskLow          = "disk_low"
-	EventDatabaseError    = "database_error"
-	EventUpdateAvailable  = "update_available"
-	EventUpdateInstalled  = "update_installed"
-	EventTest             = "test"
+	EventSecurityAlert        = "security_alert"
+	EventSecurityReportStatus = "security_report_status"
+	EventBackupComplete       = "backup_complete"
+	EventBackupFailed         = "backup_failed"
+	EventSSLExpiring          = "ssl_expiring"
+	EventSSLRenewed           = "ssl_renewed"
+	EventSSLRenewalFailed     = "ssl_renewal_failed"
+	EventSchedulerError       = "scheduler_error"
+	EventDiskLow              = "disk_low"
+	EventDatabaseError        = "database_error"
+	EventUpdateAvailable      = "update_available"
+	EventUpdateInstalled      = "update_installed"
+	EventTest                 = "test"
 )
 
 // EventStartup and EventShutdown back the `startup`/`shutdown` switches
@@ -64,15 +66,16 @@ var globalVariables = []string{
 // eventVariables is AI.md PART 17 "Template-Specific Variables", keyed by
 // event id. A template may use its own entries plus every global.
 var eventVariables = map[string][]string{
-	EventSecurityAlert:    {"event", "ip", "details"},
-	EventBackupComplete:   {"filename", "size"},
-	EventBackupFailed:     {"filename", "size", "error"},
-	EventSSLExpiring:      {"expires_in", "expiry_date"},
-	EventSSLRenewed:       {"expires_in", "expiry_date", "valid_until"},
-	EventSSLRenewalFailed: {"error", "expires_in", "expiry_date", "next_retry"},
-	EventSchedulerError:   {"task_name", "error", "next_run"},
-	EventDiskLow:          {"path", "used_percent", "free_bytes"},
-	EventDatabaseError:    {"since", "error"},
+	EventSecurityAlert:        {"event", "ip", "details"},
+	EventSecurityReportStatus: {"tracking_id", "status"},
+	EventBackupComplete:       {"filename", "size"},
+	EventBackupFailed:         {"filename", "size", "error"},
+	EventSSLExpiring:          {"expires_in", "expiry_date"},
+	EventSSLRenewed:           {"expires_in", "expiry_date", "valid_until"},
+	EventSSLRenewalFailed:     {"error", "expires_in", "expiry_date", "next_retry"},
+	EventSchedulerError:       {"task_name", "error", "next_run"},
+	EventDiskLow:              {"path", "used_percent", "free_bytes"},
+	EventDatabaseError:        {"since", "error"},
 	// AI.md PART 17 "Sane Defaults": update_available "Includes current
 	// version, new version, and channel"; update_installed "Includes
 	// previous version and new version".

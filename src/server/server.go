@@ -47,6 +47,7 @@ type Server struct {
 	listeners             map[string]net.Listener
 	stats                 *Stats
 	blocks                *BlockStore
+	reportLimiter         *reportLimiter
 	allowlist             *AllowlistLookup
 	resolver              *ProxyResolver
 	contactDeps           *frontendDeps
@@ -152,7 +153,7 @@ func New(opts Options) *Server {
 		sqlDB:           opts.DB,
 		store:           opts.Store,
 		resolver:        resolver,
-		rateLimiter:     newRateLimiter(cfg.Server.RateLimit, opts.Cache, opts.Metrics),
+		rateLimiter:     newRateLimiter(cfg.Server.RateLimit, opts.Cache, opts.Metrics, opts.InstallSecret, opts.DB),
 		stats:           stats,
 		access:          opts.AccessLog,
 		accessLogFormat: cfg.Server.Logs.Access.Format,
@@ -209,7 +210,7 @@ func New(opts Options) *Server {
 
 	d.headers.branding = brandState
 	d.runtimeConfig = brandState
-	rd := newReportDeps(cfg, resolver, opts.AuditLog)
+	rd := newReportDeps(cfg, resolver, opts.AuditLog, reportLimiterOptions{secret: opts.InstallSecret, store: opts.DB, backend: opts.Cache})
 	fd := &frontendDeps{
 		cfg:                   cfg,
 		version:               opts.Version,
@@ -302,8 +303,8 @@ func New(opts Options) *Server {
 	r.Post("/server/preferences/tokens/{id}/update", fd.tokenLinkedUpdateHandler)
 	r.Post("/server/preferences/tokens/{id}/revoke", fd.tokenLinkedRevokeHandler)
 
-	r.Get("/static/css/accent.css", fd.accentCSSHandler)
-	r.Head("/static/css/accent.css", fd.accentCSSHandler)
+	r.Get("/static/css/runtime.css", fd.runtimeCSSHandler)
+	r.Head("/static/css/runtime.css", fd.runtimeCSSHandler)
 	r.Handle("/static/*", staticAssetHandler(assetStamp(opts.Version, opts.CommitID)))
 
 	// AI.md PART 30: the WebUI's JavaScript reads the same embedded locale
@@ -358,6 +359,7 @@ func New(opts Options) *Server {
 	}
 	s := &Server{
 		stats:         stats,
+		reportLimiter: rd.limiter,
 		blocks:        blocks,
 		allowlist:     allowlist,
 		resolver:      resolver,
@@ -461,9 +463,7 @@ func apiRouteHandlers(fd *frontendDeps, hd *healthDeps, ld *linkDeps, rd *report
 		"getDPO":                  fd.dpoAPIHandler,
 		"getContactForm":          fd.contactAPIHandler,
 		"submitContactForm":       fd.contactAPIHandler,
-		"reportCSP":               rd.handler("csp"),
-		"reportNEL":               rd.handler("nel"),
-		"reportDefault":           rd.handler("default"),
+		"report":                  rd.handler(""),
 		"listLinks":               ld.listLinksHandler,
 		"createLink":              ld.requireLinkWriteScope(ld.createLinkHandler),
 		"getLink":                 ld.getLinkHandler,
@@ -534,7 +534,7 @@ func mountVersionedAPIRoutes(router chi.Router, registry *routecontract.Registry
 	}
 }
 
-func newRateLimiter(cfg config.RateLimit, backend cache.Cache, m *metrics.Metrics) *RateLimiter {
+func newRateLimiter(cfg config.RateLimit, backend cache.Cache, m *metrics.Metrics, secret string, store db.Handle) *RateLimiter {
 	if observer, ok := backend.(interface {
 		SetLookupObserver(cache.CacheLookupObserver)
 	}); ok {
@@ -543,10 +543,12 @@ func newRateLimiter(cfg config.RateLimit, backend cache.Cache, m *metrics.Metric
 	if counter, ok := backend.(rateCounter); ok {
 		rl := NewRateLimiter(cfg, counter)
 		rl.SetMetrics(m)
+		rl.ConfigurePersistence(secret, store)
 		return rl
 	}
 	rl := NewRateLimiter(cfg)
 	rl.SetMetrics(m)
+	rl.ConfigurePersistence(secret, store)
 	return rl
 }
 
@@ -676,6 +678,16 @@ func (s *Server) Shutdown() error {
 	}
 	if err := s.stats.Stop(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("flush request statistics: %w", err))
+	}
+	if s.reportLimiter != nil {
+		if err := s.reportLimiter.stopPersistence(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("flush report rate-limit counters: %w", err))
+		}
+	}
+	if s.runtimeDeps != nil && s.runtimeDeps.rateLimiter != nil {
+		if err := s.runtimeDeps.rateLimiter.stopPersistence(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("flush API rate-limit counters: %w", err))
+		}
 	}
 	return errors.Join(errs...)
 }

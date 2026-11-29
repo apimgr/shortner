@@ -270,10 +270,10 @@
 
   function toastDuration(kind) {
     if (kind === "error") return 0;
-    if (kind === "warning") return 5000;
-    var container = document.getElementById("toast-container");
-    var configured = Number(container && container.getAttribute("data-duration"));
-    return Number.isFinite(configured) && configured >= 0 ? configured * 1000 : 3000;
+    var body = document.body;
+    var configured = Number(body && body.getAttribute(kind === "warning" ? "data-toast-warning-duration" : "data-toast-duration"));
+    var fallback = kind === "warning" ? 5 : 3;
+    return Number.isFinite(configured) && configured >= 0 ? configured * 1000 : fallback * 1000;
   }
 
   function renderToast(item) {
@@ -308,7 +308,6 @@
     item.startedAt = Date.now();
     activeToasts.set(item.id, item);
     if (item.duration > 0) {
-      progress.style.animationDuration = item.duration + "ms";
       item.timer = window.setTimeout(function () { dismissToast(item.id); }, item.duration);
     } else {
       progress.hidden = true;
@@ -323,7 +322,6 @@
     toast.addEventListener("mouseleave", function () {
       if (item.duration <= 0 || item.timer) return;
       item.startedAt = Date.now();
-      progress.style.animationDelay = "-" + Math.max(0, item.duration - item.remaining) + "ms";
       progress.style.animationPlayState = "running";
       item.timer = window.setTimeout(function () { dismissToast(item.id); }, item.remaining);
     });
@@ -333,12 +331,12 @@
     });
   }
 
-  function showToast(message, kind, duration) {
+  function showToast(message, kind) {
     var container = document.getElementById("toast-container");
     if (!container) return null;
     var type = ["success", "error", "warning", "info"].indexOf(kind) >= 0 ? kind : "info";
     var item = { id: "toast-" + (++toastCounter), message: String(message), kind: type,
-      duration: Number.isFinite(duration) ? Math.max(0, duration) : toastDuration(type) };
+      duration: toastDuration(type) };
     if (activeToasts.size >= maxVisibleToasts) toastQueue.push(item);
     else renderToast(item);
     return item.id;

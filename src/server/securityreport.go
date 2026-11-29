@@ -43,7 +43,7 @@ type securityReportForm struct {
 	SubmittedAt      string `json:"submitted_at"`
 	RequestUA        string `json:"request_user_agent"`
 	AgreedDisclosure bool   `json:"agreed_disclosure"`
-	SecurityID       string `json:"security_id,omitempty"`
+	SecurityID       string `json:"-"`
 }
 
 // securitySeverities and securityCreditPrefs are the closed vocabularies
@@ -503,6 +503,11 @@ func containsString(allowed []string, want string) bool {
 // configured, or seals it under server.security.encryption_key otherwise,
 // per AI.md PART 11 "Submission Flow" step 3.
 func (fd *frontendDeps) storeSecurityReport(ctx context.Context, f securityReportForm) (string, string, error) {
+	createdAt := time.Now().UTC()
+	idWindow, validID := security.SecurityIDWindowWithPrevious(fd.installSecret, fd.previousInstallSecret, f.SecurityID, createdAt)
+	if !validID {
+		return "", "", errors.New("security report identifier is invalid or expired")
+	}
 	unlock, err := pgp.NewStore(fd.configDir).LockShared()
 	if err != nil {
 		return "", "", err
@@ -570,8 +575,8 @@ func (fd *frontendDeps) storeSecurityReport(ctx context.Context, f securityRepor
 	}
 	rep := db.SecurityReport{
 		TrackingID:   trackingID,
-		SecurityID:   f.SecurityID,
-		CreatedAt:    time.Now().UTC(),
+		IDWindow:     idWindow,
+		CreatedAt:    createdAt,
 		Severity:     strings.ToLower(strings.TrimSpace(f.Severity)),
 		Component:    f.Component,
 		Sealed:       sealed,

@@ -106,6 +106,33 @@ func TestMetricsAuthAllowUnauthenticatedSkipsCheck(t *testing.T) {
 	}
 }
 
+func TestMetricsRoutesApplyFirewalledExceptionToEveryService(t *testing.T) {
+	paths := []string{"/server/metrics/prometheus", "/server/metrics/grafana", "/server/metrics/loki"}
+	metricsSet := metrics.New(config.Default("").Server.Metrics)
+
+	openCfg := testMetricsConfig("", "", "", true)
+	openRouter := chi.NewRouter()
+	RegisterMetricsRoutes(openRouter, openCfg, metricsSet, nil)
+	for _, path := range paths {
+		rec := httptest.NewRecorder()
+		openRouter.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("allow_unauthenticated %s status = %d, want 200", path, rec.Code)
+		}
+	}
+
+	closedCfg := testMetricsConfig("prom-token", "grafana-token", "loki-token", false)
+	closedRouter := chi.NewRouter()
+	RegisterMetricsRoutes(closedRouter, closedCfg, metricsSet, nil)
+	for _, path := range paths {
+		rec := httptest.NewRecorder()
+		closedRouter.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("default auth %s status = %d, want 401 without a bearer token", path, rec.Code)
+		}
+	}
+}
+
 func TestGrafanaDashboardHandler(t *testing.T) {
 	rec := httptest.NewRecorder()
 	grafanaDashboardHandler()(rec, httptest.NewRequest(http.MethodGet, "/server/metrics/grafana", nil))

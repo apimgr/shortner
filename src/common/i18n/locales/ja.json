@@ -6,6 +6,14 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "format": {
+    "date": "2006/01/02",
+    "time": "15:04",
+    "datetime": "2006/01/02 15:04",
+    "am": "午前",
+    "pm": "午後",
+    "digits": "0123456789"
+  },
   "common": {
     "select_language": "言語を選択",
     "language_automatic": "自動（{language}）",
@@ -669,7 +677,13 @@
     "built": "ビルド日時：{build_date}",
     "commit": "コミット：{commit}",
     "go": "Go：{go_version}",
-    "os_arch": "OS/アーキテクチャ：{goos}/{goarch}"
+    "os_arch": "OS/アーキテクチャ：{goos}/{goarch}",
+    "server": "サーバー: {url}",
+    "server_version": "サーバーバージョン: {version}（{compatibility}）",
+    "compatible": "互換性あり",
+    "major_mismatch": "メジャーバージョンの不一致",
+    "compatibility_unknown": "互換性不明",
+    "warning_major_mismatch": "警告: クライアントのメジャーバージョン {cli_major} はサーバーのメジャーバージョン {server_major} と異なります。"
   },
   "confirm": {
     "delete_title": "削除の確認",

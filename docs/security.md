@@ -122,15 +122,10 @@ reveal copy. Startup logs only an aggregate warning for unrecoverable records; i
 no row IDs, token prefixes, or secret values.
 
 The browser owner credential uses the fixed cookie name
-`shortner_owner_token_zgnygola` from IDEA.md. For compatibility, the server
-reads the prior mixed-case `shortner_owner_token_Lu2YwQRQ` only when the new
-cookie is absent. A valid legacy token is upgraded by setting the new cookie
-and expiring the old one; an invalid legacy token is cleared. When both
-cookies are present, the new cookie takes precedence. If it is invalid, both
-cookies are cleared and the legacy value is never tried. Creation, restoration,
-and rotation issue only the new cookie name and clear the legacy cookie.
-Legacy fallback remains available without a cutoff so existing browser
-copies can continue to upgrade. API authentication ignores both cookies.
+`shortner_owner_token_zgnygola` from IDEA.md. The server accepts only this
+configured owner-cookie name; unconfigured historical cookie names never grant
+access. API authentication ignores cookies and requires the Authorization
+header.
 
 Configuration and backup passwords use **Argon2id**, not bcrypt. The two
 uses are deliberately different: SHA-256 for high-entropy random tokens
@@ -183,8 +178,9 @@ In development mode the policy downgrades to report-only unless
 silently ship a weaker policy to production.
 
 Violations are posted by the browser to
-`https://csj.lol/api/v1/server/reports/csp`, which always answers `204` with an empty
-body.
+`https://csj.lol/api/v1/server/reports/csp`. Accepted reports receive `204`
+with an empty body; requests over either configured weighted rate limit
+receive `429` with a `Retry-After` header. Both limits count every attempt.
 
 ### HSTS
 

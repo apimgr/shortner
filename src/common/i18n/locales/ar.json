@@ -6,6 +6,14 @@
     "direction": "rtl",
     "version": "1.0.0"
   },
+  "format": {
+    "date": "02/01/2006",
+    "time": "3:04 PM",
+    "datetime": "02/01/2006 3:04 PM",
+    "am": "ص",
+    "pm": "م",
+    "digits": "٠١٢٣٤٥٦٧٨٩"
+  },
   "common": {
     "select_language": "اختر اللغة",
     "language_automatic": "تلقائي ({language})",
@@ -696,7 +704,13 @@
     "built": "تاريخ البناء: {build_date}",
     "commit": "الالتزام: {commit}",
     "go": "Go: {go_version}",
-    "os_arch": "نظام التشغيل/المعمارية: {goos}/{goarch}"
+    "os_arch": "نظام التشغيل/المعمارية: {goos}/{goarch}",
+    "server": "الخادم: {url}",
+    "server_version": "إصدار الخادم: {version} ({compatibility})",
+    "compatible": "متوافق",
+    "major_mismatch": "اختلاف الإصدار الرئيسي",
+    "compatibility_unknown": "التوافق غير معروف",
+    "warning_major_mismatch": "تحذير: الإصدار الرئيسي للعميل {cli_major} يختلف عن إصدار الخادم {server_major}."
   },
   "confirm": {
     "delete_title": "تأكيد الحذف",

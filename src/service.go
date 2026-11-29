@@ -184,6 +184,18 @@ func ensureServicePrivilege(binaryName string, userLevel bool) (bool, int) {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, (&service.NoEscalationError{Action: action}).Error())
 		return false, 1
 	}
+	if runtime.GOOS == "windows" && !service.WindowsInteractiveDesktop() {
+		answer, err := promptLine("Use the Windows runas command-line fallback? [y/N]: ")
+		if err != nil || (!strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes")) {
+			fmt.Fprintf(os.Stderr, "%s: Windows runas fallback declined\n", binaryName)
+			return false, 1
+		}
+		if err := service.ExecElevatedWithRunas(os.Args[1:]); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+			return false, 1
+		}
+		return false, 0
+	}
 
 	fmt.Printf("%s requires administrator privileges.\n", action)
 	answer, err := promptLine("Re-run with elevated privileges? [Y/n]: ")

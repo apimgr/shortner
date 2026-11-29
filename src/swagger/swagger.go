@@ -59,14 +59,22 @@ func DocumentWithRegistry(registry *routecontract.Registry, serverURL string, la
 		}
 		responses := map[string]any{status: success, "400": errorResponse, "401": errorResponse, "403": errorResponse, "404": errorResponse, "500": errorResponse}
 		if status == "204" {
-			responses = map[string]any{"204": map[string]any{"description": "Report accepted"}}
+			responses = map[string]any{"204": map[string]any{"description": "Report accepted"}, "404": errorResponse, "405": errorResponse}
+			if strings.Contains(route.Path, "/server/reports/") {
+				responses["429"] = map[string]any{"description": "Rate limited; empty response body; retry after the indicated delay"}
+				responses["415"] = errorResponse
+			}
 		}
 		description := i18n.Translate(lang, "swagger.description.operation")
 		op := operation{Summary: route.Summary, Description: description, XDescription: description, OperationID: route.OperationID, Tags: []string{operationTag(route.Path)}, Responses: responses}
 		for _, part := range strings.Split(route.Path, "/") {
 			if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
 				name := strings.TrimSuffix(strings.TrimPrefix(part, "{"), "}")
-				op.Parameters = append(op.Parameters, map[string]any{"name": name, "in": "path", "required": true, "schema": map[string]string{"type": "string"}})
+				schema, ok := route.PathParams[name].(map[string]any)
+				if !ok {
+					schema = map[string]any{"type": "string"}
+				}
+				op.Parameters = append(op.Parameters, map[string]any{"name": name, "in": "path", "required": true, "schema": schema})
 			}
 		}
 		if route.OperationID == "listLinks" {

@@ -103,12 +103,23 @@ func TestDocumentIncludesRegisteredAliasesAndContractDetails(t *testing.T) {
 	if aliasExample := document.Paths["/api/graphql"]["post"]["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["example"]; aliasExample == nil {
 		t.Error("GraphQL alias request example is missing")
 	}
-	reportContent := document.Paths["/api/{api_version}/server/reports/nel"]["post"]["requestBody"].(map[string]any)["content"].(map[string]any)
+	reportPath := document.Paths["/api/{api_version}/server/reports/{name}"]["post"]
+	reportContent := reportPath["requestBody"].(map[string]any)["content"].(map[string]any)
+	if _, ok := reportContent["application/csp-report"]; !ok {
+		t.Error("legacy reporting media type is missing")
+	}
 	if _, ok := reportContent["application/reports+json"]; !ok {
 		t.Error("modern reporting media type is missing")
 	}
-	if _, ok := reportContent["application/csp-report"]; !ok {
-		t.Error("legacy reporting media type is missing")
+	pathParameters := reportPath["parameters"].([]any)
+	nameParameter := pathParameters[1].(map[string]any)
+	if nameParameter["name"] != "name" || nameParameter["required"] != true {
+		t.Fatalf("report path parameter = %v, want required name", nameParameter)
+	}
+	nameSchema := nameParameter["schema"].(map[string]any)
+	values, ok := nameSchema["enum"].([]any)
+	if !ok || len(values) != 3 || values[0] != "csp" || values[1] != "nel" || values[2] != "default" {
+		t.Fatalf("report name enum = %v", values)
 	}
 	reportSchema := document.Components.Schemas["ReportPayload"].(map[string]any)
 	variants, ok := reportSchema["oneOf"].([]any)
@@ -161,9 +172,18 @@ func TestDocumentIncludesRegisteredAliasesAndContractDetails(t *testing.T) {
 	if patchSchema["$ref"] != "#/components/schemas/UpdateLinkResponse" {
 		t.Errorf("patch response schema ref = %v", patchSchema["$ref"])
 	}
-	reportResponses := document.Paths["/api/{api_version}/server/reports/csp"]["post"]["responses"].(map[string]any)
+	reportResponses := reportPath["responses"].(map[string]any)
 	if _, ok := reportResponses["204"]; !ok {
 		t.Fatal("report endpoint must document its actual 204 status")
+	}
+	if _, ok := reportResponses["429"]; !ok {
+		t.Fatal("report endpoint must document rate limiting with 429")
+	}
+	if _, ok := reportResponses["415"]; !ok {
+		t.Fatal("report endpoint must document unsupported media types with 415")
+	}
+	if response := reportResponses["429"].(map[string]any); response["content"] != nil {
+		t.Fatal("report endpoint's 429 response must document an empty body")
 	}
 	if _, ok := reportResponses["201"]; ok {
 		t.Fatal("report endpoint must not document 201")

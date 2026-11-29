@@ -306,14 +306,16 @@ csj.lol {
 Modern browsers post structured reports to:
 
 ```
-POST https://csj.lol/api/v1/server/reports/csp
-POST https://csj.lol/api/v1/server/reports/nel
-POST https://csj.lol/api/v1/server/reports/default
+POST https://csj.lol/api/v1/server/reports/{name}
 ```
 
-These are unauthenticated because the browser sends them, and they
-**always return `204` with an empty body** — nothing the caller submits is
-ever echoed, so they cannot be turned into an open reflector.
+The accepted `{name}` values are `csp`, `nel`, and `default`; reporting
+headers use the corresponding concrete URL.
+
+These are unauthenticated because the browser sends them. Accepted reports
+return `204` with an empty body; requests over either per-IP weighted limit
+return `429` with `Retry-After`. Every attempt counts toward both limits,
+and no submitted content is echoed.
 
 Network Error Logging is enabled by default with a 30-day max age and full
 sampling; both are tunable under `web.headers.nel`.

@@ -58,6 +58,11 @@ func CheckPIDFile(pidPath string) (isRunning bool, pid int, err error) {
 	return true, pid, nil
 }
 
+// IsProcessRunning reports whether pid belongs to a live process.
+func IsProcessRunning(pid int) bool {
+	return pid > 0 && isProcessRunning(pid)
+}
+
 func removeStalePIDFile(pidPath string) error {
 	if err := os.Remove(pidPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("removing stale pid file: %w", err)

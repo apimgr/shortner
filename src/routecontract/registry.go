@@ -21,6 +21,7 @@ type Route struct {
 	Listed      bool
 	Internal    bool
 	DebugOnly   bool
+	PathParams  map[string]any
 	Request     any
 	Response    any
 	Primary     string
@@ -112,6 +113,30 @@ func (r *Registry) Add(route Route) error {
 	if !strings.HasPrefix(route.Path, "/") || strings.ContainsAny(route.Path, "?#") {
 		return fmt.Errorf("routecontract: invalid path %q", route.Path)
 	}
+	pathNames := make(map[string]struct{})
+	for _, segment := range strings.Split(route.Path, "/") {
+		if strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}") {
+			name := strings.TrimSuffix(strings.TrimPrefix(segment, "{"), "}")
+			if name == "" {
+				return fmt.Errorf("routecontract: invalid path placeholder in %q", route.Path)
+			}
+			pathNames[name] = struct{}{}
+		}
+	}
+	if len(pathNames) != len(route.PathParams) {
+		return fmt.Errorf("routecontract: path %q has %d placeholders but %d path parameter schemas", route.Path, len(pathNames), len(route.PathParams))
+	}
+	for name := range pathNames {
+		schema, ok := route.PathParams[name].(map[string]any)
+		if !ok || schema["type"] == nil {
+			return fmt.Errorf("routecontract: path placeholder %q has no required schema", name)
+		}
+	}
+	for name := range route.PathParams {
+		if _, ok := pathNames[name]; !ok {
+			return fmt.Errorf("routecontract: path parameter %q is not a placeholder in %q", name, route.Path)
+		}
+	}
 	switch route.Method {
 	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead, http.MethodOptions:
 	default:
@@ -195,6 +220,9 @@ func (r *Registry) Snapshot() []Route {
 }
 
 func cloneRoute(route Route) Route {
+	if route.PathParams != nil {
+		route.PathParams = cloneMap(route.PathParams)
+	}
 	if model, ok := route.Request.(ModelRef); ok {
 		model.Fields = append([]string(nil), model.Fields...)
 		model.Schema = cloneMap(model.Schema)

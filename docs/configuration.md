@@ -130,6 +130,11 @@ cookie; automatic detection does not. `/server/preferences/sync` can carry
 theme, language, and application preference cookies to another device, but
 never consent or credential cookies.
 
+Human-readable dates use the selected locale's date/time layouts and the
+server timezone from `TZ` (default `America/New_York`). Pages served over Tor
+use UTC so the operator's local timezone is not exposed. Machine-readable API
+timestamps remain RFC 3339.
+
 ## Core Server Settings
 
 ```yaml
@@ -312,14 +317,25 @@ server:
     health:
       requests: 120
       window: 60
+    strict:
+      requests: 10
+      window: 900
+    auth_failures:
+      requests: 5
+      window: 900
     global_burst: 240
 ```
 
-Limits are per client IP, counted in a sliding window, with independent
-counters for reads (`GET`/`HEAD`), writes
-(`POST`/`PUT`/`PATCH`/`DELETE`), and health checks. `global_burst` is a
-ceiling across all classes. Exceeding a limit returns `429 Too Many
-Requests` with a `Retry-After` header. See
+Read, write, health, and global counters use weighted sliding windows.
+Anonymous requests and failed authentication are keyed per client IP;
+requests with a valid bearer token are keyed per token. `strict` limits
+token issue, reveal, rotate, primary revoke, and restore actions to 10 per
+owner per 15 minutes (or per IP without a valid owner). `auth_failures`
+locks out an IP at five failed authentications in 15 minutes, including
+requests that later present a valid token. Exceeding a limit returns
+`429 Too Many Requests` with a `Retry-After` header. Counters are HMAC-keyed
+and persisted in `server.db` in 30-second batches; Valkey/Redis can provide
+shared counters. See
 [API Reference](api.md#rate-limiting).
 
 ### Log configuration
@@ -720,7 +736,7 @@ I2P health tasks are added when those networks are enabled:
 | Task | Default schedule | Status |
 |------|------------------|--------|
 | `token_cleanup` | every 15 minutes | Active |
-| `log_rotation` | daily at 00:00 | Active |
+| `log_rotation` | daily at 00:00 UTC | Active; this task always uses UTC regardless of `server.scheduler.timezone` |
 | `healthcheck_self` | every 5 minutes | Active |
 | `disk_check` | every 5 minutes | Active |
 | `database_check` | every minute | Active — probes both database handles and triggers the database outage notification |
@@ -826,6 +842,14 @@ limit; an older backup that exceeds its category limit is deleted rather than
 reclassified into another category. A backup is skipped when disk usage
 exceeds `disk_threshold` percent. See [CLI Reference](cli.md#backup-and-restore).
 
+The daily and hourly incremental archives each occupy one rolling slot and
+protect the full archive named by their own `base_backup` manifest entry. The
+two incrementals may therefore protect different full archives. Both rolling
+files and both bases count toward `max_total_size`; pruning removes the oldest
+unprotected full archives first. If the protected restore sets alone exceed
+the target, they remain intact and the server logs
+`backup.cap_exceeded_protected_restore_set`.
+
 The restore limits apply before extraction and while streaming archive content.
 The compressed archive, combined expanded contents (including an incremental's
 base), file count, single-file size, and expansion ratio are all bounded.
@@ -918,7 +942,8 @@ server:
   notifications:
     webui:
       position: "top-right"
-      duration: 5
+      duration: 3
+      warning_duration: 5
     email:
       enabled: false
       smtp:
@@ -1012,7 +1037,15 @@ web:
     mode: "enforce"
     reports_enabled: true
     reports_sample_rate: 1.0
+  reports:
+    rate_limit_per_minute: 60
+    rate_limit_per_ip_burst: 10
 ```
+
+Browser report intake applies both per-IP weighted limits at once: 60
+reports per minute and 10 per 10 seconds. Every attempt counts toward both;
+accepted reports receive `204` and rate-limited requests receive `429` with
+`Retry-After`.
 
 The CSP is assembled from a secure baseline. Each of the fourteen
 directives has both an `_extra` key, which appends sources to the

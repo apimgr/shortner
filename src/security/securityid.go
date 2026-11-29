@@ -49,24 +49,31 @@ func ValidSecurityID(installationSecret, id string, at time.Time) bool {
 // ValidSecurityIDWithPrevious accepts the current key and a still-retained
 // previous key during the explicit rotation grace interval.
 func ValidSecurityIDWithPrevious(installationSecret, previousSecret, id string, at time.Time) bool {
-	if validSecurityIDForSecret(installationSecret, id, at) {
-		return true
-	}
-	return previousSecret != "" && validSecurityIDForSecret(previousSecret, id, at)
+	_, valid := SecurityIDWindowWithPrevious(installationSecret, previousSecret, id, at)
+	return valid
 }
 
-func validSecurityIDForSecret(installationSecret, id string, at time.Time) bool {
+// SecurityIDWindowWithPrevious returns the 48-hour window index whose token
+// matches id, including the retained previous installation secret.
+func SecurityIDWindowWithPrevious(installationSecret, previousSecret, id string, at time.Time) (int64, bool) {
+	if window, ok := securityIDWindowForSecret(installationSecret, id, at); ok {
+		return window, true
+	}
+	if previousSecret != "" {
+		return securityIDWindowForSecret(previousSecret, id, at)
+	}
+	return 0, false
+}
+func securityIDWindowForSecret(installationSecret, id string, at time.Time) (int64, bool) {
 	if installationSecret == "" || len(id) != securityIDLength {
-		return false
+		return 0, false
 	}
 	window := at.Unix() / securityIDWindow
-	for _, candidate := range []string{
-		securityIDForWindow(installationSecret, window),
-		securityIDForWindow(installationSecret, window-1),
-	} {
+	for _, candidateWindow := range []int64{window, window - 1} {
+		candidate := securityIDForWindow(installationSecret, candidateWindow)
 		if candidate != "" && subtle.ConstantTimeCompare([]byte(candidate), []byte(id)) == 1 {
-			return true
+			return candidateWindow, true
 		}
 	}
-	return false
+	return 0, false
 }

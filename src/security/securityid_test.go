@@ -93,3 +93,15 @@ func TestValidSecurityIDWithPreviousSecret(t *testing.T) {
 		t.Fatal("unretained previous secret was accepted")
 	}
 }
+
+func TestSecurityIDWindowWithPreviousReturnsMatchedWindow(t *testing.T) {
+	at := time.Unix(securityIDWindow*900+12, 0).UTC()
+	previousWindow := SecurityID("old", at.Add(-time.Duration(securityIDWindow)*time.Second))
+	got, ok := SecurityIDWindowWithPrevious("new", "old", previousWindow, at)
+	if !ok || got != 899 {
+		t.Fatalf("SecurityIDWindowWithPrevious() = (%d, %t), want (899, true)", got, ok)
+	}
+	if _, ok := SecurityIDWindowWithPrevious("new", "", previousWindow, at); ok {
+		t.Fatal("SecurityIDWindowWithPrevious() accepted an id from an unavailable key")
+	}
+}

@@ -9,6 +9,8 @@
 
 ## CRITICAL - ALWAYS DO
 - Follow the privilege transition and least-privilege startup sequence in PART 23.
+- On Windows, request UAC only for an explicitly requested operation in an interactive desktop; offer console `runas` only after explicit choice in an interactive console, never capture or pass passwords.
+- On Unix, `su` is never evidence that escalation is available and never independently triggers a prompt; it is only a final post-consent terminal fallback after detected methods fail.
 - Provide and maintain the supported systemd, OpenRC/runit, SysV, and launchd service integrations from PART 24.
 - Test service lifecycle behavior in the prescribed isolated environment.
 - Keep generated unit files, CLI help, installation docs, and platform support aligned.

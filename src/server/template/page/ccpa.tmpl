@@ -3,7 +3,7 @@
 <a href="/server/privacy">{{t $lang "ccpa.privacy_policy_link"}}</a>.
 {{t $lang "ccpa.intro_after"}}</p></header>
 
-<section class="section-card" aria-labelledby="ccpa-choice"><h2 id="ccpa-choice">{{t $lang "ccpa.do_not_sell"}}</h2>
+<section class="section-card" aria-labelledby="ccpa-choice"><h2 class="section-card-title" id="ccpa-choice">{{t $lang "ccpa.do_not_sell"}}</h2>
 <form method="POST" action="/server/consent" class="ccpa-form" data-action="ccpa-form">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="decision" value="custom">

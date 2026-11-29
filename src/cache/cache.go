@@ -41,6 +41,14 @@ type Cache interface {
 	GetOrSet(ctx context.Context, key string, ttl time.Duration, fn func() (any, error)) (any, error)
 }
 
+// RateLimitState is the current and previous aligned window snapshot for one
+// HMAC-keyed counter, shared by Redis and the persistent DB fallback.
+type RateLimitState struct {
+	Count       int64
+	PrevCount   int64
+	WindowStart int64
+}
+
 // Key builds a hierarchical, colon-separated cache key from parts, per
 // AI.md PART 9 "Cache Key Naming" ("Use colons as separators, lowercase
 // only"). Each part is lowercased individually.

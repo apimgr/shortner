@@ -1,6 +1,6 @@
 {{define "content"}}
 <header class="page-header"><h1 class="page-title">{{t .Base.Lang "api_docs.swagger_title"}}</h1><p class="page-lead">{{t .Base.Lang "api_docs.openapi_json"}}: <a href="{{.Endpoint}}">{{.Endpoint}}</a></p></header>
-<noscript><section class="section-card" aria-labelledby="openapi-noscript-title"><h2 id="openapi-noscript-title">{{t .Base.Lang "api_docs.operation_js_note"}}</h2><p><a href="{{.Endpoint}}">{{t .Base.Lang "api_docs.openapi_json"}}</a></p></section></noscript>
+<noscript><section class="section-card" aria-labelledby="openapi-noscript-title"><h2 class="section-card-title" id="openapi-noscript-title">{{t .Base.Lang "api_docs.operation_js_note"}}</h2><p><a href="{{.Endpoint}}">{{t .Base.Lang "api_docs.openapi_json"}}</a></p></section></noscript>
 <section class="section-card" aria-labelledby="openapi-title">
 <label for="openapi-token">{{t .Base.Lang "api_docs.api_token"}}</label>
 <input id="openapi-token" type="password" autocomplete="off" spellcheck="false" aria-describedby="openapi-token-help">
@@ -19,7 +19,7 @@
   data-label-try="{{t .Base.Lang "api_docs.try_operation"}}"
   data-label-required="{{t .Base.Lang "api_docs.required"}}"
   data-label-response="{{t .Base.Lang "api_docs.response"}}">
-<h2 id="openapi-title">{{t .Base.Lang "api_docs.generated_openapi"}}</h2>
+<h2 class="section-card-title" id="openapi-title">{{t .Base.Lang "api_docs.generated_openapi"}}</h2>
 <p id="openapi-status" role="status" aria-live="polite">{{t .Base.Lang "api_docs.operation_js_note"}}</p>
 <div id="openapi-operations" class="openapi-operations">
 <ul>

@@ -200,6 +200,9 @@ func TestRunUpdateBranchPersists(t *testing.T) {
 	if !strings.Contains(out, "Update branch set to beta") {
 		t.Errorf("output = %q, want confirmation message", out)
 	}
+	if !strings.Contains(out, filepath.Join(p.Config, "yaml.d", "maintenance.yml")) {
+		t.Errorf("output = %q, want the maintenance area file path", out)
+	}
 
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(p.ConfigFile), "yaml.d", "maintenance.yml"))
 	if err != nil {

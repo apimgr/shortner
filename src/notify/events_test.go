@@ -92,6 +92,7 @@ func TestEventEnabled(t *testing.T) {
 		want  bool
 	}{
 		{"all on: security_alert", all, EventSecurityAlert, true},
+		{"security report status is not an operator event", config.EmailEvents{}, EventSecurityReportStatus, false},
 		{"all on: backup_failed", all, EventBackupFailed, true},
 		{"all on: update_installed", all, EventUpdateInstalled, true},
 		{"all off: security_alert", config.EmailEvents{}, EventSecurityAlert, false},
@@ -124,6 +125,9 @@ func TestEveryEventHasASwitch(t *testing.T) {
 		UpdateInstalled:  true,
 	}
 	for _, name := range EventNames() {
+		if name == EventSecurityReportStatus {
+			continue
+		}
 		if !EventEnabled(all, name) {
 			t.Errorf("event %q has no entry in EventEnabled", name)
 		}

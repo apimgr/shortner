@@ -11,6 +11,7 @@
 
 ## CRITICAL - ALWAYS DO
 - Read the relevant complete AI.md PART and its FINAL checklist before changing code or docs.
+- After AI.md changes, refresh every rule guide when AI.md is newer; treat the current AI.md as authoritative while doing so.
 - Treat IDEA.md as product intent and variables; AI.md controls implementation. Do not edit project variables without user confirmation.
 - Search before adding; preserve existing user work and make targeted changes.
 - Keep implementation, server-rendered pages, API schemas, docs, tests, and deployment files synchronized.
@@ -23,6 +24,7 @@
 | Which specification wins? | AI.md; it is read-only. | PART 0 |
 | Where do project features and variables come from? | IDEA.md; variables are user-confirmed. | PART 0 |
 | What if AI.md contradicts itself? | Record the AI.md-only defect in the named API-template issue log after searching it. | PART 0 |
+| How should cross-references be handled? | Read the referenced PART, then return and finish the original PART. | PART 0 |
 
 ## TERMINOLOGY
 | Term | Meaning |

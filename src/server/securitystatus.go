@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/apimgr/shortner/src/apperr"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/security"
 )
@@ -96,12 +97,12 @@ func (fd *frontendDeps) securityReportStatusHandler(w http.ResponseWriter, r *ht
 		StatusLabel: t(r, "security.report_state_"+status),
 		Severity:    rep.Severity,
 		Component:   rep.Component,
-		ReceivedAt:  rep.ReceivedAt.Format(time.RFC3339),
+		ReceivedAt:  i18n.FormatTime(r, rep.ReceivedAt, langFromContext(r)),
 		Comments:    splitComments(rep.Comments),
 		PolicyURL:   "/server/security/policy",
 	}
 	if !rep.DisclosureAt.IsZero() {
-		data.DisclosureAt = rep.DisclosureAt.Format("2006-01-02")
+		data.DisclosureAt = i18n.FormatDateInZone(rep.DisclosureAt, langFromContext(r))
 	}
 	_ = renderPage(w, http.StatusOK, "security_report_status", data)
 }

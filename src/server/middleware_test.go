@@ -64,6 +64,49 @@ func testDeps(t *testing.T) *deps {
 	}
 }
 
+func TestRateLimitIdentityUsesValidTokensAndFallsBackToIPForInvalidTokens(t *testing.T) {
+	d := &deps{operatorTok: "adm_valid-token"}
+	first, _, failed := d.rateLimitIdentities(t.Context(), "192.0.2.1", "adm_valid-token")
+	if failed {
+		t.Fatal("valid operator token was classified as failed authentication")
+	}
+	second, _, failed := d.rateLimitIdentities(t.Context(), "198.51.100.2", "adm_valid-token")
+	if failed || first != second {
+		t.Fatalf("valid token identities = (%q, %q), failed=%t; want same token identity across IPs", first, second, failed)
+	}
+	invalidFirst, _, failed := d.rateLimitIdentities(t.Context(), "192.0.2.1", "own_invalid")
+	if !failed || invalidFirst != "ip:192.0.2.1" {
+		t.Fatalf("invalid token identity = %q, failed=%t; want first client IP and failure", invalidFirst, failed)
+	}
+	invalidSecond, _, failed := d.rateLimitIdentities(t.Context(), "198.51.100.2", "own_invalid")
+	if !failed || invalidSecond != "ip:198.51.100.2" || invalidFirst == invalidSecond {
+		t.Fatalf("invalid token identities = (%q, %q), failed=%t; want independent IP identities", invalidFirst, invalidSecond, failed)
+	}
+}
+
+func TestStrictRateLimitPathsCoverTokenIssueRevealRotateRevokeAndRestore(t *testing.T) {
+	for _, route := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/server/preferences/token/create"},
+		{http.MethodPost, "/server/preferences/token/restore"},
+		{http.MethodPost, "/server/preferences/tokens"},
+		{http.MethodPost, "/api/v1/server/preferences/tokens/primary/reveal"},
+		{http.MethodPost, "/api/v1/server/preferences/tokens/primary/rotate"},
+		{http.MethodDelete, "/api/v1/server/preferences/tokens/primary"},
+		{http.MethodPost, "/api/v1/server/preferences/tokens/token-id/reveal"},
+		{http.MethodPost, "/api/v1/server/preferences/tokens/token-id/rotate"},
+	} {
+		if !strictRateLimitPath(route.path, route.method) {
+			t.Errorf("strictRateLimitPath(%q, %q) = false", route.path, route.method)
+		}
+	}
+	if strictRateLimitPath("/api/v1/server/preferences/tokens", http.MethodGet) {
+		t.Error("token list GET must not use the strict action limiter")
+	}
+}
+
 func okHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -156,7 +199,9 @@ func TestCSRFMiddlewareAllowsMatchingCookieAndHeader(t *testing.T) {
 	h := d.csrfMiddleware(okHandler())
 	req := httptest.NewRequest(http.MethodPost, "/server/consent", nil)
 	current, _ := d.secretKeys.CSRFKeys()
-	csrfToken := signCSRFCookie(current, "abc123")
+	owner := "own_example-owner-token"
+	req.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: owner})
+	csrfToken := signCSRFCookie(current, owner, make([]byte, 32))
 	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: csrfToken})
 	req.Header.Set("X-CSRF-Token", csrfToken)
 	rec := httptest.NewRecorder()
@@ -164,6 +209,22 @@ func TestCSRFMiddlewareAllowsMatchingCookieAndHeader(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", rec.Code)
+	}
+}
+
+func TestCSRFMiddlewareBindsTokenToOwnerCookie(t *testing.T) {
+	d := testDeps(t)
+	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token"}
+	current, _ := d.secretKeys.CSRFKeys()
+	csrfToken := signCSRFCookie(current, "own_first", make([]byte, 32))
+	req := httptest.NewRequest(http.MethodPost, "/server/consent", nil)
+	req.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: "own_second"})
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: csrfToken})
+	req.Header.Set("X-CSRF-Token", csrfToken)
+	rec := httptest.NewRecorder()
+	d.csrfMiddleware(okHandler()).ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403 for token bound to another owner cookie", rec.Code)
 	}
 }
 

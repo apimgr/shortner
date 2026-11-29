@@ -14,12 +14,18 @@
 - Run vet, staticcheck, coverage tests, vulnerability scans, secret scans, workflow policy, and image security checks as specified.
 - Pin actions to verified full commit SHAs and use least-privilege permissions.
 - Publish only verified artifacts with checksums, SBOM, release notes, and provenance/attestation where required.
+- Filter markdown-only/documentation-only branch push and pull-request events before jobs start; retain tag, manual, and scheduled triggers, including the weekly full-history secret scan.
+- Check CI only for pushes that start a branch workflow; after any such push, resolve failures and verify the resulting run.
+- Generate both checksum manifests from the same staged asset list; each covers all other release assets and neither includes either manifest.
+- Keep the 03:00 rolling devel platform-binary release separate from the 04:00 `:devel` container image; only the Docker workflow/job builds or publishes that image.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |
 |---|---|---|
 | CI uses Makefile? | No; commands are explicit. | PART 27 |
 | Required platform matrix? | Eight OS/architecture pairs. | PART 7, 27 |
+| Do documentation-only branch events start CI? | No; branch workflows filter them before jobs, while scheduled and tag runs remain active. | PART 27 |
+| Which workflow produces the rolling `devel` platform artifacts? | `devel.yml`; the `:devel` container image belongs only to `docker.yml`'s dedicated job. | PART 27 |
 
 ## QUICK REFERENCE
 After pushing, inspect the provider run, resolve failures, and verify the final run is green.

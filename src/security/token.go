@@ -6,6 +6,7 @@
 package security
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -88,6 +89,15 @@ func RandomString(alphabet string, n int) (string, error) {
 func HashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
+}
+
+// RateLimitKey derives the opaque storage key for one canonical identity and
+// endpoint class, per AI.md PART 12. The returned key never contains the raw
+// IP address, token, or token prefix.
+func RateLimitKey(installationSecret, identity, endpointClass string) string {
+	mac := hmac.New(sha256.New, []byte(installationSecret))
+	_, _ = mac.Write([]byte(identity + "|" + endpointClass))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // TokenPrefix returns the first 12 characters of raw, used for log

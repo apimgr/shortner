@@ -189,13 +189,33 @@ func TestPlanSizeCapOverridesCountLimits(t *testing.T) {
 	}
 }
 
-func TestPlanSizeCapNeverDeletesTheLastBackup(t *testing.T) {
+func TestPlanSizeCapDeletesLastUnprotectedBackup(t *testing.T) {
 	files := []File{
 		planFile("shortner_backup_2025-01-15.tar.gz", KindFull, day(2025, time.January, 15), 1000),
 	}
 	keep, remove := Plan(files, Policy{MaxBackups: 1, MaxTotalBytes: 1})
-	if len(keep) != 1 || len(remove) != 0 {
-		t.Fatalf("keep = %v, remove = %v, want the only backup kept", names(keep), names(remove))
+	if len(keep) != 0 || len(remove) != 1 {
+		t.Fatalf("keep = %v, remove = %v, want the only over-cap unprotected backup deleted", names(keep), names(remove))
+	}
+}
+
+func TestPlanSizeCapPreservesIndependentRollingRestoreSets(t *testing.T) {
+	baseDaily := planFile("shortner_backup_2025-01-13.tar.gz", KindFull, day(2025, time.January, 13), 100)
+	baseHourly := planFile("shortner_backup_2025-01-14.tar.gz", KindFull, day(2025, time.January, 14), 100)
+	daily := planFile("shortner-daily.tar.gz", KindDaily, day(2025, time.January, 15), 80)
+	daily.BaseBackup = baseDaily.Name
+	hourly := planFile("shortner-hourly.tar.gz", KindHourly, day(2025, time.January, 15), 60)
+	hourly.BaseBackup = baseHourly.Name
+	unprotected := planFile("shortner_backup_2025-01-15.tar.gz", KindFull, day(2025, time.January, 15), 50)
+
+	keep, remove := Plan([]File{baseDaily, baseHourly, daily, hourly, unprotected}, Policy{MaxBackups: 1, MaxTotalBytes: 100})
+	keptNames := names(keep)
+	if len(keptNames) != 4 || !contains(keptNames, baseDaily.Name) || !contains(keptNames, baseHourly.Name) || !contains(keptNames, daily.Name) || !contains(keptNames, hourly.Name) {
+		t.Fatalf("keep = %v, want both rolling restore sets protected", keptNames)
+	}
+	removedNames := names(remove)
+	if len(removedNames) != 1 || removedNames[0] != unprotected.Name {
+		t.Fatalf("remove = %v, want only the unprotected archive", removedNames)
 	}
 }
 

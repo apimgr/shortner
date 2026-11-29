@@ -23,6 +23,8 @@ type SchedulerTask struct {
 	LastError  string
 	RunCount   int64
 	FailCount  int64
+	LockedBy   string
+	LockedAt   *time.Time
 }
 
 // UpsertSchedulerTask inserts task if it does not already exist, or updates
@@ -47,7 +49,7 @@ func GetSchedulerTask(ctx context.Context, sqlDB Handle, id string) (*SchedulerT
 	defer cancel()
 
 	row := sqlDB.QueryRowContext(ctx, `
-		SELECT id, name, enabled, schedule, last_run, next_run, last_status, last_error, run_count, fail_count
+		SELECT id, name, enabled, schedule, last_run, next_run, last_status, last_error, run_count, fail_count, locked_by, locked_at
 		FROM scheduler_tasks WHERE id = ?`, id)
 	return scanSchedulerTask(row)
 }
@@ -58,7 +60,7 @@ func ListSchedulerTasks(ctx context.Context, sqlDB Handle) ([]SchedulerTask, err
 	defer cancel()
 
 	rows, err := sqlDB.QueryContext(ctx, `
-		SELECT id, name, enabled, schedule, last_run, next_run, last_status, last_error, run_count, fail_count
+		SELECT id, name, enabled, schedule, last_run, next_run, last_status, last_error, run_count, fail_count, locked_by, locked_at
 		FROM scheduler_tasks ORDER BY id`)
 	if err != nil {
 		return nil, HandleQueryError(err)
@@ -104,12 +106,35 @@ func MarkSchedulerTaskRunning(ctx context.Context, sqlDB Handle, id string, star
 	return HandleQueryError(err)
 }
 
+// AcquireSchedulerTaskLock atomically takes a free or expired task lease.
+func AcquireSchedulerTaskLock(ctx context.Context, sqlDB Handle, id, holder string, now time.Time, lease time.Duration) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if lease < 10*time.Minute {
+		lease = 10 * time.Minute
+	}
+	res, err := sqlDB.ExecContext(ctx, `UPDATE scheduler_tasks SET locked_by=?, locked_at=?, last_status=CASE WHEN last_status='running' THEN 'interrupted' ELSE last_status END WHERE id=? AND (locked_by IS NULL OR locked_at < ?)`, holder, now.Unix(), id, now.Add(-lease).Unix())
+	if err != nil {
+		return false, HandleQueryError(err)
+	}
+	changed, err := res.RowsAffected()
+	return changed == 1, HandleQueryError(err)
+}
+
+// ReleaseSchedulerTaskLock clears a lease only when it is still owned by holder.
+func ReleaseSchedulerTaskLock(ctx context.Context, sqlDB Handle, id, holder string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err := sqlDB.ExecContext(ctx, `UPDATE scheduler_tasks SET locked_by=NULL, locked_at=NULL WHERE id=? AND locked_by=?`, id, holder)
+	return HandleQueryError(err)
+}
+
 // MarkRunningSchedulerTasksInterrupted recovers tasks left active by a crash.
 // It deliberately leaves fail_count and last_error unchanged.
 func MarkRunningSchedulerTasksInterrupted(ctx context.Context, sqlDB Handle) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	_, err := sqlDB.ExecContext(ctx, `UPDATE scheduler_tasks SET last_status = 'interrupted' WHERE last_status = 'running'`)
+	_, err := sqlDB.ExecContext(ctx, `UPDATE scheduler_tasks SET last_status = 'interrupted', locked_by=NULL, locked_at=NULL WHERE last_status = 'running' AND locked_by IS NULL`)
 	return HandleQueryError(err)
 }
 
@@ -118,7 +143,7 @@ func MarkRunningSchedulerTasksInterrupted(ctx context.Context, sqlDB Handle) err
 func MarkSchedulerTaskInterrupted(ctx context.Context, sqlDB Handle, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	_, err := sqlDB.ExecContext(ctx, `UPDATE scheduler_tasks SET last_status = 'interrupted' WHERE id = ? AND last_status = 'running'`, id)
+	_, err := sqlDB.ExecContext(ctx, `UPDATE scheduler_tasks SET last_status = 'interrupted', locked_by=NULL, locked_at=NULL WHERE id = ? AND last_status = 'running'`, id)
 	return HandleQueryError(err)
 }
 
@@ -145,7 +170,7 @@ func RecordSchedulerRun(ctx context.Context, sqlDB Handle, id string, startedAt,
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE scheduler_tasks
 			SET last_run = ?, next_run = ?, last_status = ?, last_error = ?,
-			    run_count = run_count + ?, fail_count = fail_count + ?
+			    run_count = run_count + ?, fail_count = fail_count + ?, locked_by=NULL, locked_at=NULL
 			WHERE id = ?`,
 			startedAt.Unix(), nextRunVal, status, nullIfEmpty(errMsg), runIncr, failIncr, id); err != nil {
 			return err
@@ -233,7 +258,9 @@ func scanSchedulerTask(row rowScanner) (*SchedulerTask, error) {
 	var enabled int
 	var lastRun, nextRun sql.NullInt64
 	var lastStatus, lastError sql.NullString
-	if err := row.Scan(&t.ID, &t.Name, &enabled, &t.Schedule, &lastRun, &nextRun, &lastStatus, &lastError, &t.RunCount, &t.FailCount); err != nil {
+	var lockedBy sql.NullString
+	var lockedAt sql.NullInt64
+	if err := row.Scan(&t.ID, &t.Name, &enabled, &t.Schedule, &lastRun, &nextRun, &lastStatus, &lastError, &t.RunCount, &t.FailCount, &lockedBy, &lockedAt); err != nil {
 		return nil, HandleQueryError(err)
 	}
 	t.Enabled = enabled != 0
@@ -247,5 +274,10 @@ func scanSchedulerTask(row rowScanner) (*SchedulerTask, error) {
 	}
 	t.LastStatus = lastStatus.String
 	t.LastError = lastError.String
+	t.LockedBy = lockedBy.String
+	if lockedAt.Valid {
+		v := time.Unix(lockedAt.Int64, 0).UTC()
+		t.LockedAt = &v
+	}
 	return &t, nil
 }

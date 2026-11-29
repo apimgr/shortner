@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -92,12 +93,10 @@ func TestFooterBuildDateTimeOverlayIsUTC(t *testing.T) {
 	zone := time.FixedZone("TEST", 5*3600)
 	build := time.Date(2026, time.August, 20, 12, 0, 0, 0, zone).Format(time.RFC3339)
 
-	overlayText := footerBuildDateTime(build, true)
-	if !strings.Contains(overlayText, "UTC") {
-		t.Fatalf("overlay footer timestamp %q is not UTC", overlayText)
-	}
-	if !strings.Contains(overlayText, "07:00:00") {
-		t.Fatalf("overlay footer timestamp %q was not converted to UTC", overlayText)
+	req, _ := http.NewRequest(http.MethodGet, "http://shortner.example/", nil)
+	req.Host = "shortner.example.onion"
+	if got, want := footerBuildDateTime(build, req, "en"), "08/20/2026 7:00 AM"; got != want {
+		t.Fatalf("overlay footer timestamp = %q, want %q", got, want)
 	}
 }
 
@@ -105,7 +104,7 @@ func TestFooterBuildDateTimeOverlayIsUTC(t *testing.T) {
 // where BuildEpoch is unset and the value must pass through untouched
 // rather than rendering a fabricated date.
 func TestFooterBuildDateTimeUnparseable(t *testing.T) {
-	if got := footerBuildDateTime("N/A", false); got != "N/A" {
+	if got := footerBuildDateTime("N/A", nil, "en"); got != "N/A" {
 		t.Fatalf("footerBuildDateTime(\"N/A\") = %q, want \"N/A\"", got)
 	}
 }

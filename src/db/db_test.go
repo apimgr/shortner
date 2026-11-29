@@ -64,12 +64,48 @@ func openTestDB(t *testing.T) *Store {
 
 func TestOpenCreatesSchema(t *testing.T) {
 	sqlDB := openTestDB(t)
-	for _, table := range []string{"links", "clicks", "api_tokens", "app_secrets"} {
+	for _, table := range []string{"links", "clicks", "api_tokens", "app_secrets", "rate_limits"} {
 		var name string
 		err := sqlDB.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name)
 		if err != nil {
 			t.Errorf("table %s missing: %v", table, err)
 		}
+	}
+}
+
+func TestRateLimitCountersLoadAndSaveSnapshot(t *testing.T) {
+	store := openTestDB(t)
+	want := []RateLimitCounter{{Key: strings.Repeat("a", 64), Count: 7, PrevCount: 3, WindowStart: time.Now().Unix()}}
+	ctx := context.Background()
+	if err := SaveRateLimitCounters(ctx, store, want); err != nil {
+		t.Fatalf("SaveRateLimitCounters(): %v", err)
+	}
+	got, err := LoadRateLimitCounters(ctx, store)
+	if err != nil {
+		t.Fatalf("LoadRateLimitCounters(): %v", err)
+	}
+	if len(got) != 1 || got[0].Key != want[0].Key || got[0].Count != want[0].Count || got[0].PrevCount != want[0].PrevCount || got[0].WindowStart != want[0].WindowStart {
+		t.Fatalf("loaded counters = %+v, want %+v", got, want)
+	}
+}
+
+func TestRateLimitCounterCleanupPreservesMaximumWindow(t *testing.T) {
+	store := openTestDB(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	counters := []RateLimitCounter{
+		{Key: strings.Repeat("a", 64), Count: 1, WindowStart: now - int64(47*time.Hour.Seconds())},
+		{Key: strings.Repeat("b", 64), Count: 1, WindowStart: now - int64(49*time.Hour.Seconds())},
+	}
+	if err := SaveRateLimitCounters(ctx, store, counters); err != nil {
+		t.Fatalf("SaveRateLimitCounters(): %v", err)
+	}
+	got, err := LoadRateLimitCounters(ctx, store)
+	if err != nil {
+		t.Fatalf("LoadRateLimitCounters(): %v", err)
+	}
+	if len(got) != 1 || got[0].Key != counters[0].Key {
+		t.Fatalf("loaded counters = %+v, want only active 23-hour counter", got)
 	}
 }
 
@@ -103,8 +139,8 @@ func TestEnsureSchemaMigratesLegacySecurityReportBodies(t *testing.T) {
 	}
 	legacyPGP := "-----BEGIN PGP MESSAGE-----\nlegacy ciphertext\n-----END PGP MESSAGE-----"
 	if _, err := sqlDB.Exec(`INSERT INTO security_reports (tracking_id, received_at, severity, component, sealed) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)`,
-		"sec_aaaaaaaaaaaaaaaa", 1, "high", "api", legacyPGP,
-		"sec_bbbbbbbbbbbbbbbb", 2, "low", "api", "legacy-aes-ciphertext"); err != nil {
+		"sec_aaaaaaaaaaaaaaaa", 172801, "high", "api", legacyPGP,
+		"sec_bbbbbbbbbbbbbbbb", 345602, "low", "api", "legacy-aes-ciphertext"); err != nil {
 		t.Fatal(err)
 	}
 	if err := EnsureSchema(context.Background(), sqlDB); err != nil {
@@ -123,8 +159,50 @@ func TestEnsureSchemaMigratesLegacySecurityReportBodies(t *testing.T) {
 			t.Errorf("migrated report %s = (%q, %q), want (%q, %q)", want.id, body, algorithm, want.body, want.algorithm)
 		}
 	}
+	for _, want := range []struct {
+		id     string
+		window int64
+	}{
+		{"sec_aaaaaaaaaaaaaaaa", 1},
+		{"sec_bbbbbbbbbbbbbbbb", 2},
+	} {
+		var got int64
+		if err := sqlDB.QueryRow(`SELECT id_window FROM security_reports WHERE tracking_id = ?`, want.id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want.window {
+			t.Errorf("report %s id_window = %d, want %d", want.id, got, want.window)
+		}
+	}
 	if columnExists(context.Background(), sqlDB, "security_reports", "sealed") {
 		t.Fatal("legacy sealed column remains after migration")
+	}
+}
+
+func TestEnsureSchemaRejectsUnparseableSecurityReportWindowAtomically(t *testing.T) {
+	sqlDB, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if _, err := sqlDB.Exec(`CREATE TABLE security_reports (
+		tracking_id TEXT PRIMARY KEY,
+		received_at INTEGER NOT NULL,
+		created_at TEXT NOT NULL,
+		severity TEXT NOT NULL,
+		component TEXT NOT NULL,
+		sealed TEXT NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`INSERT INTO security_reports (tracking_id, received_at, created_at, severity, component, sealed) VALUES ('sec_badcreatedat', 1, 'not-a-time', 'low', 'api', 'ciphertext')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureSchema(context.Background(), sqlDB); err == nil {
+		t.Fatal("EnsureSchema() succeeded with an unparseable created_at")
+	}
+	if columnExists(context.Background(), sqlDB, "security_reports", "id_window") {
+		t.Fatal("failed schema migration left id_window behind; want transactional rollback")
 	}
 }
 

@@ -5073,12 +5073,12 @@
         }
       }
     },
-    "/api/{api_version}/server/reports/csp": {
+    "/api/{api_version}/server/reports/{name}": {
       "post": {
         "summary": "Read service metrics",
         "description": "Documented API operation.",
         "x-description": "Documented API operation.",
-        "operationId": "reportCSP",
+        "operationId": "report",
         "tags": [
           "Security Reports"
         ],
@@ -5088,6 +5088,19 @@
             "name": "api_version",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "enum": [
+                "csp",
+                "nel",
+                "default"
+              ],
               "type": "string"
             }
           }
@@ -5101,106 +5114,6 @@
                   "violated-directive": "script-src"
                 }
               },
-              "schema": {
-                "$ref": "#/components/schemas/ReportPayload"
-              }
-            },
-            "application/reports+json": {
-              "example": [
-                {
-                  "body": {
-                    "effectiveDirective": "script-src"
-                  },
-                  "type": "csp-violation",
-                  "url": "https://example.com/"
-                }
-              ],
-              "schema": {
-                "$ref": "#/components/schemas/ReportPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Report accepted"
-          }
-        }
-      }
-    },
-    "/api/{api_version}/server/reports/default": {
-      "post": {
-        "summary": "Read service metrics",
-        "description": "Documented API operation.",
-        "x-description": "Documented API operation.",
-        "operationId": "reportDefault",
-        "tags": [
-          "Security Reports"
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "api_version",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/csp-report": {
-              "schema": {
-                "$ref": "#/components/schemas/ReportPayload"
-              }
-            },
-            "application/reports+json": {
-              "example": [
-                {
-                  "body": {
-                    "effectiveDirective": "script-src"
-                  },
-                  "type": "csp-violation",
-                  "url": "https://example.com/"
-                }
-              ],
-              "schema": {
-                "$ref": "#/components/schemas/ReportPayload"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Report accepted"
-          }
-        }
-      }
-    },
-    "/api/{api_version}/server/reports/nel": {
-      "post": {
-        "summary": "Read service metrics",
-        "description": "Documented API operation.",
-        "x-description": "Documented API operation.",
-        "operationId": "reportNEL",
-        "tags": [
-          "Security Reports"
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "api_version",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/csp-report": {
               "schema": {
                 "$ref": "#/components/schemas/ReportPayload"
               }
@@ -5225,6 +5138,39 @@
         "responses": {
           "204": {
             "description": "Report accepted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "description": "Rate limited; empty response body; retry after the indicated delay"
           }
         }
       }

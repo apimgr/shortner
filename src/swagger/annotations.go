@@ -101,9 +101,7 @@ func RouteRegistry() *routecontract.Registry {
 		{Path: "/metrics/prometheus", Method: "get", Summary: "Get Prometheus metrics", OperationID: "getRootPrometheusMetrics", Response: routecontract.ModelRef{ContentType: "text/plain"}},
 		{Path: "/metrics/grafana", Method: "get", Summary: "Get Grafana metrics", OperationID: "getRootGrafanaMetrics", Response: routecontract.ModelRef{ContentType: "application/json"}},
 		{Path: "/metrics/loki", Method: "get", Summary: "Get Loki metrics", OperationID: "getRootLokiMetrics", Response: routecontract.ModelRef{ContentType: "application/json"}},
-		{Path: "/api/{api_version}/server/reports/csp", Method: "post", Summary: "Receive CSP reports", OperationID: "reportCSP", Request: routecontract.ModelRef{Name: "ReportPayload"}, Response: routecontract.ModelRef{Status: "204", ContentType: ""}, ContentTypes: reportContentTypes(), Examples: map[string]any{"application/csp-report": map[string]any{"csp-report": map[string]any{"document-uri": "https://example.com/", "violated-directive": "script-src"}}, "application/reports+json": []any{map[string]any{"type": "csp-violation", "url": "https://example.com/", "body": map[string]any{"effectiveDirective": "script-src"}}}}},
-		{Path: "/api/{api_version}/server/reports/nel", Method: "post", Summary: "Receive NEL reports", OperationID: "reportNEL", Request: routecontract.ModelRef{Name: "ReportPayload"}, Response: routecontract.ModelRef{Status: "204", ContentType: ""}, ContentTypes: reportContentTypes(), Examples: map[string]any{"application/reports+json": []any{map[string]any{"type": "network-error", "url": "https://example.com/", "body": map[string]any{"type": "tcp.reset"}}}}},
-		{Path: "/api/{api_version}/server/reports/default", Method: "post", Summary: "Receive security reports", OperationID: "reportDefault", Request: routecontract.ModelRef{Name: "ReportPayload"}, Response: routecontract.ModelRef{Status: "204", ContentType: ""}, ContentTypes: reportContentTypes(), Examples: map[string]any{"application/reports+json": []any{map[string]any{"type": "csp-violation", "url": "https://example.com/", "body": map[string]any{"effectiveDirective": "script-src"}}}}},
+		{Path: "/api/{api_version}/server/reports/{name}", Method: "post", Summary: "Receive browser reports", OperationID: "report", PathParams: map[string]any{"name": map[string]any{"type": "string", "enum": []string{"csp", "nel", "default"}}}, Request: routecontract.ModelRef{Name: "ReportPayload"}, Response: routecontract.ModelRef{Status: "204", ContentType: ""}, ContentTypes: reportContentTypes(), Examples: map[string]any{"application/csp-report": map[string]any{"csp-report": map[string]any{"document-uri": "https://example.com/", "violated-directive": "script-src"}}, "application/reports+json": []any{map[string]any{"type": "network-error", "url": "https://example.com/", "body": map[string]any{"type": "tcp.reset"}}}}},
 		{Path: "/api/{api_version}/links", Method: "get", Summary: "List links", OperationID: "listLinks", Response: routecontract.ModelRef{Name: "LinkList", ContentType: "application/json"}},
 		{Path: "/api/{api_version}/links", Method: "post", Summary: "Create a link", OperationID: "createLink", Request: routecontract.ModelRef{Name: "CreateLinkRequest", ContentType: "application/json"}, Response: routecontract.ModelRef{Name: "CreateLinkResponse", Status: "201", ContentType: "application/json"}, Primary: "short_url", Example: map[string]any{"url": "https://example.com/article", "slug": "article"}},
 		{Path: "/api/{api_version}/links/{slug}", Method: "get", Summary: "Get a link", OperationID: "getLink", Response: routecontract.ModelRef{Name: "GetLinkResponse", ContentType: "application/json"}},
@@ -123,6 +121,17 @@ func RouteRegistry() *routecontract.Registry {
 		}
 		if routes[i].Response == nil {
 			routes[i].Response = routecontract.ModelRef{Name: "APIEnvelope", ContentType: "application/json"}
+		}
+		if routes[i].PathParams == nil {
+			routes[i].PathParams = make(map[string]any)
+		}
+		for _, segment := range strings.Split(routes[i].Path, "/") {
+			if strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}") {
+				name := strings.TrimSuffix(strings.TrimPrefix(segment, "{"), "}")
+				if _, ok := routes[i].PathParams[name]; !ok {
+					routes[i].PathParams[name] = map[string]any{"type": "string"}
+				}
+			}
 		}
 		routes[i].Listed = !routes[i].Internal && routes[i].Auth != routecontract.AuthOperator && routes[i].Auth != routecontract.AuthService
 		if err := registry.Add(routes[i]); err != nil {
@@ -207,15 +216,15 @@ func summaryCategory(id string) string {
 	}
 }
 
-func reportContentTypes() []string {
-	return []string{"application/csp-report", "application/reports+json"}
-}
-
 // IsReadPath reports whether path is a documented GET endpoint that is safe
 // to expose through the query-only GraphQL API. The preferences import route
 // is deliberately excluded because its GET handler writes preference cookies.
 func IsReadPath(path string) bool {
 	return IsReadPathInRegistry(RouteRegistry(), path)
+}
+
+func reportContentTypes() []string {
+	return []string{"application/csp-report", "application/reports+json"}
 }
 
 // IsReadPathInRegistry reports whether path is a documented read-only API

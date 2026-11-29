@@ -48,6 +48,24 @@ func TestStoreRawPrefersCustom(t *testing.T) {
 	}
 }
 
+func TestSecurityReportStatusTemplateContainsOnlyMetadata(t *testing.T) {
+	tmpl, err := NewStore("").Load(EventSecurityReportStatus)
+	if err != nil {
+		t.Fatalf("Load(security report status): %v", err)
+	}
+	subject, body := tmpl.Render(map[string]string{
+		"app_name":    "Shortner",
+		"tracking_id": "sec_0123456789abcdef",
+		"status":      "triaged",
+	})
+	if subject != "Security Report Status - Shortner" {
+		t.Errorf("subject = %q", subject)
+	}
+	if body != "Tracking ID: sec_0123456789abcdef\nStatus: triaged\n" {
+		t.Errorf("body = %q, want tracking id and status only", body)
+	}
+}
+
 func TestStoreRejectsUnsafeNames(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)

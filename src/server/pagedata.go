@@ -29,11 +29,6 @@ import (
 // Footer". Taken from the repository's own origin remote.
 const footerRepoURL = "https://github.com/apimgr/shortner"
 
-// footerTimeLayout is AI.md PART 16's user-facing timestamp format
-// (`%B %d, %Y at %H:%M:%S %Z`). RFC 3339 is reserved for machine-readable
-// output (API responses, logs, health endpoints).
-const footerTimeLayout = "January 02, 2006 at 15:04:05 MST"
-
 // PageData holds the shared branding/footer/consent fields.
 type PageData struct {
 	Title          string
@@ -72,6 +67,8 @@ type PageData struct {
 	OwnerTokenCookieExists bool
 	ToastPosition          string
 	ToastDuration          int
+	ToastWarningDuration   int
+	RuntimeCSSStamp        string
 
 	// Lang and Dir drive translated templates and the document's language
 	// metadata. LangName is the active locale's native name for the footer.
@@ -186,6 +183,9 @@ func (fd *frontendDeps) setContactAntispam(settings config.ContactAntispam) {
 func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, description string) PageData {
 	cfg := fd.cfg
 	settings := fd.branding.load(cfg)
+	if settings.Config != nil {
+		cfg = settings.Config
+	}
 	brandConfig, seoConfig := settings.Branding, settings.SEO
 	resolver := fd.resolver
 	if resolver == nil {
@@ -279,9 +279,9 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 		ProjectVersion:         fd.version,
 		AssetStamp:             assetStamp(fd.version, fd.commitID),
 		BuildDate:              fd.buildDate,
-		BuildDateTime:          footerBuildDateTime(fd.buildDate, overlay),
+		BuildDateTime:          footerBuildDateTime(fd.buildDate, r, lang),
 		RepoURL:                footerRepoURL,
-		CurrentYear:            overlayTime(time.Now(), overlay).Year(),
+		CurrentYear:            i18n.TimeInRequestZone(r, time.Now()).Year(),
 		Theme:                  requestThemeDefault(r, settings.Theme),
 		CurrentPath:            currentPath,
 		CSRFToken:              csrfToken,
@@ -289,6 +289,8 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 		OwnerTokenCookieExists: ownerTokenCookiePresent(r),
 		ToastPosition:          cfg.Server.Notifications.WebUI.Position,
 		ToastDuration:          cfg.Server.Notifications.WebUI.Duration,
+		ToastWarningDuration:   cfg.Server.Notifications.WebUI.WarningDuration,
+		RuntimeCSSStamp:        fd.runtimeCSSStamp(r),
 
 		Lang:               lang,
 		LangName:           i18n.MetaFor(lang).NativeName,
@@ -434,12 +436,12 @@ func validAnnouncementID(id string) bool {
 // overlay forces UTC: AI.md PART 31 "Tor Timestamp Normalization" treats
 // the server's local zone as a deanonymization vector, since it narrows the
 // operator's location for anyone reading an onion page.
-func footerBuildDateTime(buildDate string, overlay bool) string {
+func footerBuildDateTime(buildDate string, r *http.Request, lang string) string {
 	t, err := time.Parse(time.RFC3339, buildDate)
 	if err != nil {
 		return buildDate
 	}
-	return overlayTime(t, overlay).Format(footerTimeLayout)
+	return i18n.FormatTime(r, t, lang)
 }
 
 // footerVariables holds the values for AI.md PART 16 "Available Footer

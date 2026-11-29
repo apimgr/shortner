@@ -6,6 +6,14 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "format": {
+    "date": "2006/01/02",
+    "time": "15:04",
+    "datetime": "2006/01/02 15:04",
+    "am": "上午",
+    "pm": "下午",
+    "digits": "0123456789"
+  },
   "common": {
     "select_language": "选择语言",
     "language_automatic": "自动（{language}）",
@@ -669,7 +677,13 @@
     "built": "构建时间：{build_date}",
     "commit": "提交：{commit}",
     "go": "Go：{go_version}",
-    "os_arch": "系统/架构：{goos}/{goarch}"
+    "os_arch": "系统/架构：{goos}/{goarch}",
+    "server": "服务器：{url}",
+    "server_version": "服务器版本：{version}（{compatibility}）",
+    "compatible": "兼容",
+    "major_mismatch": "主版本不兼容",
+    "compatibility_unknown": "兼容性未知",
+    "warning_major_mismatch": "警告：客户端主版本 {cli_major} 与服务器主版本 {server_major} 不同。"
   },
   "confirm": {
     "delete_title": "确认删除",

@@ -202,6 +202,22 @@ func LookupTokenByRaw(ctx context.Context, sqlDB Handle, raw string, encryptionK
 	return tok, nil
 }
 
+// LookupTokenForRateLimit validates a presented token without touching
+// last_used metadata or writing to the database before rate limiting.
+func LookupTokenForRateLimit(ctx context.Context, sqlDB Handle, raw string) (*APIToken, error) {
+	if !strings.HasPrefix(raw, "own_") {
+		return nil, ErrNotFound
+	}
+	tok, err := tokenByHash(ctx, sqlDB, security.TokenPrefix(raw), security.HashToken(raw))
+	if err != nil {
+		return nil, err
+	}
+	if !tok.IsActive() {
+		return nil, ErrNotFound
+	}
+	return tok, nil
+}
+
 // BackfillTokenLast4 fills the display suffix for rows whose encrypted token
 // copy is available. Older hash-only rows cannot be reconstructed and are
 // completed the next time their raw token is successfully presented.

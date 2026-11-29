@@ -23,9 +23,8 @@ import (
 )
 
 const (
-	ownerTokenCookieName       = "shortner_owner_token_zgnygola"
-	legacyOwnerTokenCookieName = "shortner_owner_token_Lu2YwQRQ"
-	tokenViewCookieName        = "shortner_token_view"
+	ownerTokenCookieName = "shortner_owner_token_zgnygola"
+	tokenViewCookieName  = "shortner_token_view"
 )
 
 type tokenCard struct {
@@ -733,14 +732,8 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(token)
 }
 
-// ownerTokenCookie gives the current cookie strict precedence. The legacy
-// cookie is read only when the current cookie is absent, so an invalid new
-// value can never fall back to a different credential.
 func ownerTokenCookie(r *http.Request) (*http.Cookie, bool) {
-	if cookie, err := r.Cookie(ownerTokenCookieName); err == nil {
-		return cookie, true
-	}
-	cookie, err := r.Cookie(legacyOwnerTokenCookieName)
+	cookie, err := r.Cookie(ownerTokenCookieName)
 	return cookie, err == nil
 }
 
@@ -752,15 +745,9 @@ func ownerTokenCookiePresent(r *http.Request) bool {
 func setOwnerTokenCookie(w http.ResponseWriter, r *http.Request, cfg *config.Config, resolver *ProxyResolver, raw string) {
 	maxAge := cfg.Server.Tokens.CookieMaxAgeSeconds()
 	w.Header().Add("Set-Cookie", (&http.Cookie{Name: ownerTokenCookieName, Value: raw, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}).String())
-	clearLegacyOwnerTokenCookie(w)
 }
 func clearOwnerTokenCookie(w http.ResponseWriter, r *http.Request, cfg *config.Config, resolver *ProxyResolver) {
 	w.Header().Add("Set-Cookie", (&http.Cookie{Name: ownerTokenCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}).String())
-	clearLegacyOwnerTokenCookie(w)
-}
-
-func clearLegacyOwnerTokenCookie(w http.ResponseWriter) {
-	w.Header().Add("Set-Cookie", (&http.Cookie{Name: legacyOwnerTokenCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}).String())
 }
 
 func setTokenViewCookie(w http.ResponseWriter, keys *security.SecretKeyring, card string) {

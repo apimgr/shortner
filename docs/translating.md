@@ -20,6 +20,12 @@ and `other`; Italian uses `one`, `many`, and `other`; Arabic uses `zero`,
 `one`, `two`, `few`, `many`, and `other`; Chinese and Japanese use `other`.
 An explicit `zero` form is also allowed for another locale.
 
+Each locale also defines `format.date`, `format.time`, and `format.datetime`
+using Go reference-time layouts. `format.am`, `format.pm`, and `format.digits`
+are optional. Keep these values natural for the locale; Arabic uses its own
+day-period words and Arabic-Indic digits. Server pages apply `TZ` (default
+`America/New_York`) to ordinary requests and UTC to Tor requests.
+
 ## Glossary
 
 Reuse these terms consistently when translating the corresponding concepts:

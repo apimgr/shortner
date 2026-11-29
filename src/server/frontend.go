@@ -33,6 +33,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/apimgr/shortner/src/apperr"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/sanitize"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
@@ -1128,14 +1129,16 @@ func (fd *frontendDeps) ccpaHandler(w http.ResponseWriter, r *http.Request) {
 
 // healthzPageData is the data bound to page/healthz.tmpl.
 type healthzPageData struct {
-	Base           PageData
-	Health         HealthResponse
-	UptimeHuman    string
-	TimestampHuman string
-	BuildDateHuman string
-	RequestsTotal  string
-	Requests24h    string
-	ActiveConns    string
+	Base                  PageData
+	Health                HealthResponse
+	UptimeHuman           string
+	TimestampHuman        string
+	BuildDateHuman        string
+	MaintenanceSinceHuman string
+	NextRetryHuman        string
+	RequestsTotal         string
+	Requests24h           string
+	ActiveConns           string
 }
 
 // healthzHTMLHandler renders the HTML health page for browsers, per AI.md
@@ -1157,14 +1160,28 @@ func (fd *frontendDeps) healthzHTMLHandler(hd *healthDeps) http.HandlerFunc {
 			Base:           fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "health.title"), fd.cfg.Server.Branding.Description),
 			Health:         resp,
 			UptimeHuman:    formatHumanUptime(parseCompactUptime(resp.Uptime)),
-			TimestampHuman: resp.Timestamp.UTC().Format("January 02, 2006 at 15:04:05 MST"),
-			BuildDateHuman: humanHealthTimestamp(resp.Build.Date),
+			TimestampHuman: i18n.FormatTime(r, resp.Timestamp, langFromContext(r)),
+			BuildDateHuman: formatRequestHealthTimestamp(r, resp.Build.Date, langFromContext(r)),
 			RequestsTotal:  groupHealthCount(resp.Stats.RequestsTotal),
 			Requests24h:    groupHealthCount(resp.Stats.Requests24h),
 			ActiveConns:    groupHealthCount(int64(resp.Stats.ActiveConns)),
 		}
+		if resp.Maintenance != nil {
+			data.MaintenanceSinceHuman = formatRequestHealthTimestamp(r, resp.Maintenance.Since, langFromContext(r))
+			if resp.Maintenance.SelfHealing.NextAttempt != nil {
+				data.NextRetryHuman = i18n.FormatTime(r, *resp.Maintenance.SelfHealing.NextAttempt, langFromContext(r))
+			}
+		}
 		_ = renderPage(w, status, "healthz", data)
 	}
+}
+
+func formatRequestHealthTimestamp(r *http.Request, value, lang string) string {
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return value
+	}
+	return i18n.FormatTime(r, parsed, lang)
 }
 
 // statsPageData is the data bound to page/stats.tmpl.
@@ -1199,6 +1216,16 @@ func (fd *frontendDeps) statsHTMLHandler(ld *linkDeps) http.HandlerFunc {
 			return
 		}
 		resp := buildStatsResponse(link, clicks)
+		for i := range resp.TimeSeries {
+			if day, err := time.Parse("2006-01-02", resp.TimeSeries[i].Date); err == nil {
+				resp.TimeSeries[i].Date = i18n.FormatDateInZone(day, langFromContext(r))
+			}
+		}
+		for i := range resp.Recent {
+			if stamp, err := time.Parse(time.RFC3339, resp.Recent[i].Timestamp); err == nil {
+				resp.Recent[i].Timestamp = i18n.FormatTime(r, stamp, langFromContext(r))
+			}
+		}
 		data := statsPageData{
 			Base:           fd.newPageData(r, requestCSRFToken(r, fd.cfg), tf(r, "stats.title_short", map[string]string{"code": resp.ShortCode}), fd.cfg.Server.Branding.Description),
 			Stats:          resp,
@@ -1238,10 +1265,16 @@ func (fd *frontendDeps) listHTMLHandler(ld *linkDeps) http.HandlerFunc {
 			sendError(w, r, apperr.Wrap(apperr.CodeServerError, err))
 			return
 		}
+		links := append([]LinkResponse(nil), resp.Data...)
+		for i := range links {
+			if createdAt, err := time.Parse(time.RFC3339, links[i].CreatedAt); err == nil {
+				links[i].CreatedAt = i18n.FormatTime(r, createdAt, langFromContext(r))
+			}
+		}
 
 		data := listPageData{
 			Base:       fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "list.title"), fd.cfg.Server.Branding.Description),
-			Links:      resp.Data,
+			Links:      links,
 			Pagination: resp.Pagination,
 			PrevPage:   page - 1,
 			NextPage:   page + 1,

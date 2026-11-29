@@ -6,7 +6,7 @@
 <div class="info-row"><span class="info-label">{{t $lang "stats.total_clicks"}}</span><span class="info-value">{{.Stats.TotalClicks}}</span></div>
 </div>
 
-<section class="section-card" aria-labelledby="stats-by-day"><h2 id="stats-by-day">{{t $lang "stats.clicks_by_day"}}</h2>
+<section class="section-card" aria-labelledby="stats-by-day"><h2 class="section-card-title" id="stats-by-day">{{t $lang "stats.clicks_by_day"}}</h2>
 {{if .Stats.TimeSeries}}
 <div class="table-wrapper">
 <table class="data-table">
@@ -19,7 +19,7 @@
 {{else}}<p>{{t $lang "stats.no_clicks"}}</p>{{end}}
 </section>
 
-<section class="section-card" aria-labelledby="stats-referrers"><h2 id="stats-referrers">{{t $lang "stats.top_referrers"}}</h2>
+<section class="section-card" aria-labelledby="stats-referrers"><h2 class="section-card-title" id="stats-referrers">{{t $lang "stats.top_referrers"}}</h2>
 {{if .Stats.Referrers}}
 <div class="table-wrapper">
 <table class="data-table">
@@ -32,7 +32,7 @@
 {{else}}<p>{{t $lang "stats.no_referrers"}}</p>{{end}}
 </section>
 
-<section class="section-card" aria-labelledby="stats-recent"><h2 id="stats-recent">{{t $lang "stats.recent_clicks"}}</h2>
+<section class="section-card" aria-labelledby="stats-recent"><h2 class="section-card-title" id="stats-recent">{{t $lang "stats.recent_clicks"}}</h2>
 {{if .Stats.Recent}}
 <div class="table-wrapper">
 <table class="data-table">

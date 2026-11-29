@@ -11,9 +11,13 @@
 ## CRITICAL - ALWAYS DO
 - Render pages with Go templates and progressively enhance forms and interactions.
 - Use mobile-first responsive CSS and WCAG 2.1 AA accessible markup.
+- Use the documented mobile-first breakpoints at 640px, 768px, 1024px, and 1280px.
+- Format visible dates with the locale catalog and request-aware timezone helper; Tor pages use UTC.
 - Keep touch targets at least 44x44px and provide keyboard-visible focus.
 - Source about/help content from IDEA.md and render accurate privacy, terms, contact, and status pages.
 - Ensure all core forms and routes work without JavaScript.
+- Protect mutating browser forms with the signed double-submit CSRF token bound to the current owner-cookie context; validate canonical encoding, size, cookie equality, and MAC in constant time.
+- Keep generated runtime CSS limited to valid accent variables and non-default toast settings, and never use inline styles to inject branding values.
 
 ## PAGE CONTENT SOURCING
 | Page | Source |

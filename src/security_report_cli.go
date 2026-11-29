@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/fqdn"
+	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/pgp"
 	"github.com/apimgr/shortner/src/security"
@@ -222,13 +224,19 @@ func sendSecurityReportStatusNotice(cfg *config.Config, p paths.Paths, rep *db.S
 	if err := json.Unmarshal(plain, &contact); err != nil || strings.TrimSpace(contact.Email) == "" {
 		return
 	}
-	body := fmt.Sprintf("Security report %s status changed to %s.\n", rep.TrackingID, rep.Status)
-	if rep.Comments != "" {
-		body += "Researcher comment: " + rep.Comments + "\n"
+	store := notify.NewStore(p.Config)
+	tmpl, err := store.Load(notify.EventSecurityReportStatus)
+	if err != nil && tmpl.Name == "" {
+		return
 	}
-	if !rep.DisclosureAt.IsZero() {
-		body += "Expected disclosure date: " + rep.DisclosureAt.UTC().Format("2006-01-02") + "\n"
+	if err != nil {
+		log.Printf("notify: template %s: %v", notify.EventSecurityReportStatus, err)
 	}
+	subject, body := tmpl.Render(map[string]string{
+		"app_name":    appName(cfg),
+		"tracking_id": rep.TrackingID,
+		"status":      rep.Status,
+	})
 	if contact.GPG != "" {
 		recipients, err := pgp.ParsePublic(contact.GPG)
 		if err != nil {
@@ -244,7 +252,7 @@ func sendSecurityReportStatusNotice(cfg *config.Config, p paths.Paths, rep *db.S
 	if !n.Startup(fqdn.GetFQDN(internalName)).Enabled {
 		return
 	}
-	_ = n.SendRaw([]string{contact.Email}, "Security report status updated - "+rep.TrackingID, body)
+	_ = n.SendRaw([]string{contact.Email}, subject, body)
 }
 
 func stringPointer(value string) *string { return &value }

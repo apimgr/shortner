@@ -221,9 +221,11 @@ func Validate(cfg *Config) []string {
 	}
 
 	for name, class := range map[string]*RateLimitClass{
-		"read":   &cfg.Server.RateLimit.Read,
-		"write":  &cfg.Server.RateLimit.Write,
-		"health": &cfg.Server.RateLimit.Health,
+		"read":          &cfg.Server.RateLimit.Read,
+		"write":         &cfg.Server.RateLimit.Write,
+		"health":        &cfg.Server.RateLimit.Health,
+		"strict":        &cfg.Server.RateLimit.Strict,
+		"auth_failures": &cfg.Server.RateLimit.AuthFailures,
 	} {
 		def := defaultRateLimitClass(name, defaults)
 		if class.Requests <= 0 {
@@ -1059,7 +1061,7 @@ func defaultTimeout(name string, defaults *Config) string {
 	}
 }
 
-// defaultRateLimitClass returns the framework default for one of the three
+// defaultRateLimitClass returns the framework default for one of the
 // server.rate_limit.* classes, by name.
 func defaultRateLimitClass(name string, defaults *Config) RateLimitClass {
 	switch name {
@@ -1067,6 +1069,10 @@ func defaultRateLimitClass(name string, defaults *Config) RateLimitClass {
 		return defaults.Server.RateLimit.Read
 	case "write":
 		return defaults.Server.RateLimit.Write
+	case "strict":
+		return defaults.Server.RateLimit.Strict
+	case "auth_failures":
+		return defaults.Server.RateLimit.AuthFailures
 	default:
 		return defaults.Server.RateLimit.Health
 	}

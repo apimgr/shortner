@@ -51,7 +51,7 @@ type readCache struct {
 	maintenanceOnly    bool
 }
 
-var cacheTables = []string{"server_stats", "server_stats_hourly", "owners", "links", "clicks", "api_tokens", "captcha_challenges", "scheduler_tasks", "scheduler_history", "backups", "security_reports", "security_thanks", "pgp_keys"}
+var cacheTables = []string{"server_stats", "server_stats_hourly", "owners", "links", "clicks", "api_tokens", "captcha_challenges", "scheduler_tasks", "scheduler_history", "backups", "security_reports", "security_thanks", "pgp_keys", "server_state"}
 
 var excludedCacheTables = []string{"app_secrets", "audit_log"}
 

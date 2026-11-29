@@ -56,6 +56,9 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("registered/static GET %s status = %d, want 200: %s", path, rec.Code, rec.Body.String())
 			}
+			if path == "/server/preferences" && strings.Contains(rec.Body.String(), `id="cookie-consent"`) {
+				t.Error("preferences page must not render the cookie-consent banner")
+			}
 			root, err := html.Parse(strings.NewReader(rec.Body.String()))
 			if err != nil {
 				t.Fatalf("parse %s: %v", path, err)

@@ -14,7 +14,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
+	"encoding/base64"
+	"encoding/binary"
+	"hash"
 	"net"
 	"net/http"
 	"path"
@@ -306,7 +308,7 @@ func (d *deps) csrfMiddleware(next http.Handler) http.Handler {
 		if submitted == "" {
 			submitted = r.FormValue("csrf_token")
 		}
-		if submitted == "" || subtle.ConstantTimeCompare([]byte(submitted), []byte(cookie.Value)) != 1 || !validCSRFCookie(cookie.Value, d.secretKeys) {
+		if submitted == "" || subtle.ConstantTimeCompare([]byte(submitted), []byte(cookie.Value)) != 1 || !validCSRFCookie(cookie.Value, ownerCookieValue(r), d.secretKeys) {
 			d.logCSRFFailure(r, "token mismatch")
 			sendError(w, r, apperr.New(apperr.CodeCSRFFailed))
 			return
@@ -334,23 +336,17 @@ func ensureCSRFCookie(w http.ResponseWriter, r *http.Request, csrf config.CSRF, 
 		cookieName = "csrf_token"
 	}
 	current, _ := keys.CSRFKeys()
-	if cookie, err := r.Cookie(cookieName); err == nil && validCSRFCookie(cookie.Value, keys) {
+	if cookie, err := r.Cookie(cookieName); err == nil && validCSRFCookie(cookie.Value, ownerCookieValue(r), keys) {
 		return
 	}
-
-	length := csrf.TokenLength
-	if length <= 0 {
-		length = 32
+	if len(current) == 0 {
+		return
 	}
-	buf := make([]byte, length)
+	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return
 	}
-	nonce := hex.EncodeToString(buf)
-	token := signCSRFCookie(current, nonce)
-	if len(current) == 0 {
-		token = nonce
-	}
+	token := signCSRFCookie(current, ownerCookieValue(r), buf)
 
 	// AI.md PART 31 "Tor HTTP Semantics" keeps the Secure flag on for
 	// overlay requests: a `.onion` is a W3C potentially-trustworthy origin,
@@ -369,33 +365,48 @@ func ensureCSRFCookie(w http.ResponseWriter, r *http.Request, csrf config.CSRF, 
 	r.AddCookie(issued)
 }
 
-func signCSRFCookie(key []byte, nonce string) string {
+func signCSRFCookie(key []byte, owner string, nonce []byte) string {
 	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte(nonce))
-	return nonce + "." + hex.EncodeToString(mac.Sum(nil))
+	_, _ = mac.Write([]byte("csrf-v1\x00"))
+	writeCSRFField(mac, []byte(owner))
+	writeCSRFField(mac, nonce)
+	return base64.RawURLEncoding.EncodeToString(append(append([]byte(nil), nonce...), mac.Sum(nil)...))
 }
 
-func validCSRFCookie(token string, keys *security.SecretKeyring) bool {
-	parts := strings.Split(token, ".")
-	if len(parts) != 2 || len(parts[1]) != sha256.Size*2 {
+func validCSRFCookie(token, owner string, keys *security.SecretKeyring) bool {
+	decoded, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(decoded) != 64 || base64.RawURLEncoding.EncodeToString(decoded) != token {
 		return false
 	}
-	provided, err := hex.DecodeString(parts[1])
-	if err != nil {
-		return false
-	}
+	nonce, provided := decoded[:32], decoded[32:]
 	current, previous := keys.CSRFKeys()
 	for _, key := range [][]byte{current, previous} {
 		if len(key) == 0 {
 			continue
 		}
 		mac := hmac.New(sha256.New, key)
-		_, _ = mac.Write([]byte(parts[0]))
+		_, _ = mac.Write([]byte("csrf-v1\x00"))
+		writeCSRFField(mac, []byte(owner))
+		writeCSRFField(mac, nonce)
 		if subtle.ConstantTimeCompare(provided, mac.Sum(nil)) == 1 {
 			return true
 		}
 	}
 	return false
+}
+
+func writeCSRFField(mac hash.Hash, value []byte) {
+	var size [4]byte
+	binary.BigEndian.PutUint32(size[:], uint32(len(value)))
+	_, _ = mac.Write(size[:])
+	_, _ = mac.Write(value)
+}
+
+func ownerCookieValue(r *http.Request) string {
+	if cookie, ok := ownerTokenCookie(r); ok {
+		return cookie.Value
+	}
+	return ""
 }
 
 // corsMiddleware sets frontend CORS headers per AI.md PART 16 "CORS".
@@ -527,7 +538,32 @@ func (d *deps) rateLimitMiddleware(next http.Handler) http.Handler {
 
 		ip := d.resolver.ResolveClientIP(r)
 		class := classify(r.Method, r.URL.Path)
-		allowed, retryAfter := d.rateLimiter.Allow(ip, class)
+		token := ExtractToken(r)
+		identity, ownerIdentity, failedAuth := d.rateLimitIdentities(r.Context(), ip, token)
+		if d.sqlDB != nil && strictRateLimitPath(r.URL.Path, r.Method) && token == "" && !strings.HasPrefix(r.URL.Path, "/api/") {
+			if cookie, ok := ownerTokenCookie(r); ok {
+				if cookieOwner, err := db.LookupTokenForRateLimit(r.Context(), d.sqlDB, cookie.Value); err == nil && cookieOwner.Kind == "primary" {
+					ownerIdentity = "owner:" + cookieOwner.OwnerID
+				}
+			}
+		}
+		allowed, retryAfter := d.rateLimiter.AllowIdentity(identity, class)
+		authAllowed, authRetry := d.rateLimiter.AllowAuthFailure(ip, failedAuth)
+		if !authAllowed {
+			allowed = false
+			if authRetry > retryAfter {
+				retryAfter = authRetry
+			}
+		}
+		if strictRateLimitPath(r.URL.Path, r.Method) {
+			strictAllowed, strictRetry := d.rateLimiter.AllowStrict(ownerIdentity)
+			if !strictAllowed {
+				allowed = false
+				if strictRetry > retryAfter {
+					retryAfter = strictRetry
+				}
+			}
+		}
 		if !allowed {
 			if d.metrics != nil {
 				d.metrics.RateLimitRequestsTotal.WithLabelValues(class.String(), "limited").Inc()
@@ -542,6 +578,53 @@ func (d *deps) rateLimitMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (d *deps) rateLimitIdentities(ctx context.Context, ip, raw string) (identity, ownerIdentity string, failedAuth bool) {
+	identity = "ip:" + ip
+	ownerIdentity = identity
+	if raw == "" {
+		return identity, ownerIdentity, false
+	}
+	if strings.HasPrefix(raw, "adm_") && security.CompareServerToken(raw, d.operatorTok) {
+		identity = "token:" + security.HashToken(raw)
+		return identity, identity, false
+	}
+	if d.sqlDB == nil {
+		return identity, ownerIdentity, true
+	}
+	token, err := db.LookupTokenForRateLimit(ctx, d.sqlDB, raw)
+	if err != nil {
+		return identity, ownerIdentity, true
+	}
+	identity = "token:" + security.HashToken(raw)
+	ownerIdentity = "owner:" + token.OwnerID
+	return identity, ownerIdentity, false
+}
+
+func strictRateLimitPath(path, method string) bool {
+	if method != http.MethodPost && method != http.MethodDelete {
+		return false
+	}
+	for _, suffix := range []string{
+		"/server/preferences/token/create",
+		"/server/preferences/token/restore",
+		"/server/preferences/token/reveal",
+		"/server/preferences/token/rotate",
+		"/server/preferences/token/revoke",
+		"/server/preferences/tokens",
+		"/server/preferences/tokens/primary",
+		"/server/preferences/tokens/primary/reveal",
+		"/server/preferences/tokens/primary/rotate",
+	} {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	if strings.HasPrefix(path, "/api/") && strings.Contains(path, "/server/preferences/tokens/") && (strings.HasSuffix(path, "/reveal") || strings.HasSuffix(path, "/rotate")) {
+		return true
+	}
+	return false
 }
 
 // geoIPMiddleware evaluates country-blocking rules (execution position 8),

@@ -77,9 +77,9 @@ func methodAvailable(method EscalationMethod) bool {
 		// The GUI authorization prompt needs a window server session.
 		return hasBinary("osascript") && os.Getenv("SSH_CONNECTION") == ""
 	case MethodUAC:
-		return inAdminLikeGroup()
+		return inAdminLikeGroup() && windowsInteractiveDesktop()
 	case MethodRunas:
-		return hasBinary("runas") && inAdminLikeGroup()
+		return hasBinary("runas") && windowsInteractiveConsole()
 	default:
 		return false
 	}
@@ -163,6 +163,9 @@ func (e *NoEscalationError) Error() string {
 // first available escalation method, streaming the child's I/O to the
 // caller's terminal. args are the arguments after the program name.
 func ExecElevated(args []string) error {
+	if runtime.GOOS == "windows" {
+		return execElevatedWindows(args, false)
+	}
 	methods := AvailableEscalationMethods()
 	if len(methods) == 0 {
 		return &NoEscalationError{Action: "This command"}
@@ -197,6 +200,18 @@ func ExecElevated(args []string) error {
 		lastErr = fmt.Errorf("service: no escalation method succeeded")
 	}
 	return lastErr
+}
+
+// ExecElevatedWithRunas re-executes on Windows through the command-line
+// fallback after the caller has obtained the user's explicit choice.
+func ExecElevatedWithRunas(args []string) error {
+	if runtime.GOOS != "windows" {
+		return fmt.Errorf("service: runas fallback is only available on Windows")
+	}
+	if !windowsInteractiveConsole() || !hasBinary("runas") {
+		return fmt.Errorf("service: Windows runas fallback requires an interactive console")
+	}
+	return execElevatedWindows(args, true)
 }
 
 // elevationCommand builds the command line for one escalation method.

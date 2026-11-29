@@ -2,6 +2,7 @@ package backup
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -278,8 +279,8 @@ func applySizeCap(keep []File, maxTotal int64, protected map[string]bool) ([]Fil
 
 	var kept, removed []File
 	// Oldest first; keep is already ordered oldest-first by Plan.
-	for i, f := range keep {
-		if total > maxTotal && !f.Kind.Incremental() && !protected[f.Name] && i < len(keep)-1 {
+	for _, f := range keep {
+		if total > maxTotal && !f.Kind.Incremental() && !protected[f.Name] {
 			total -= f.Size
 			removed = append(removed, f)
 			continue
@@ -298,7 +299,28 @@ func Apply(dir, prefix string, p Policy) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, remove := Plan(files, p)
+	keep, remove := Plan(files, p)
+	if p.MaxTotalBytes > 0 && TotalSize(keep) > p.MaxTotalBytes {
+		protected := make(map[string]bool)
+		for _, file := range keep {
+			if file.Kind.Incremental() {
+				protected[file.Name] = true
+				if file.BaseBackup != "" {
+					protected[file.BaseBackup] = true
+				}
+			}
+		}
+		allProtected := true
+		for _, file := range keep {
+			if !file.Kind.Incremental() && !protected[file.Name] {
+				allProtected = false
+				break
+			}
+		}
+		if allProtected {
+			log.Printf("WARN backup.cap_exceeded_protected_restore_set: protected backup restore sets exceed max_total_size (%d > %d bytes)", TotalSize(keep), p.MaxTotalBytes)
+		}
+	}
 
 	var deleted []File
 	for _, f := range remove {

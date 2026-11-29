@@ -5,6 +5,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/apimgr/shortner/src/applog"
+	"github.com/apimgr/shortner/src/common/pidfile"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/metrics"
@@ -27,6 +29,7 @@ type TaskDef struct {
 	Enabled     bool
 	RetryOnFail bool
 	RetryDelay  time.Duration
+	Timeout     time.Duration
 	Run         TaskFunc
 }
 
@@ -47,6 +50,7 @@ type Scheduler struct {
 	loopDone   chan struct{}
 	metrics    *metrics.Metrics
 	notifier   *notify.Notifier
+	nodeID     string
 }
 
 type taskRun struct {
@@ -93,7 +97,7 @@ func New(sqlDB db.Handle, logger *applog.Logger, timezone, catchUpWindow string)
 		window = time.Hour
 	}
 	return &Scheduler{
-		sqlDB: sqlDB, logger: logger, location: loc, catchUpWindow: window,
+		sqlDB: sqlDB, logger: logger, location: loc, catchUpWindow: window, nodeID: schedulerNodeID(),
 		tasks: make(map[string]*TaskDef), nextRuns: make(map[string]time.Time),
 		running: make(map[string]*taskRun), loopDone: make(chan struct{}),
 	}, nil
@@ -129,7 +133,7 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	now := time.Now().In(s.location)
 	if schedulerDatabaseOffline(s.sqlDB) {
 		for id, task := range s.tasks {
-			s.nextRuns[id] = nextScheduled(task.Schedule, now, s.location)
+			s.nextRuns[id] = nextScheduled(task.Schedule, now, s.locationFor(id))
 		}
 		s.wasOffline = true
 		loopCtx, cancel := context.WithCancel(context.Background())
@@ -138,15 +142,23 @@ func (s *Scheduler) Start(ctx context.Context) error {
 		go s.loop(loopCtx)
 		return nil
 	}
-	if err := db.MarkRunningSchedulerTasksInterrupted(ctx, s.sqlDB); err != nil {
-		return fmt.Errorf("scheduler: recover interrupted tasks: %w", err)
-	}
 	for id, task := range s.tasks {
 		row, err := db.GetSchedulerTask(ctx, s.sqlDB, id)
 		if err != nil {
 			return fmt.Errorf("scheduler: load task %s: %w", id, err)
 		}
-		next := nextScheduled(task.Schedule, now, s.location)
+		if row != nil && row.LastStatus == "running" {
+			stale := row.LockedBy == "" || row.LockedAt == nil || now.Sub(*row.LockedAt) > schedulerLease(task.Timeout)
+			if stale || row.LockedBy == s.nodeID || deadLocalTaskHolder(row.LockedBy) {
+				if err := db.MarkSchedulerTaskInterrupted(ctx, s.sqlDB, id); err != nil {
+					return fmt.Errorf("scheduler: mark stale task %s interrupted: %w", id, err)
+				}
+				row.LastStatus = "interrupted"
+				row.LockedBy = ""
+				row.LockedAt = nil
+			}
+		}
+		next := nextScheduled(task.Schedule, now, s.locationFor(id))
 		if row != nil && row.LastStatus == "interrupted" && row.Enabled && task.Enabled {
 			s.nextRuns[id] = next
 			go s.runTask(id)
@@ -213,7 +225,7 @@ func (s *Scheduler) fireDue(now time.Time) {
 			continue
 		}
 		task := s.tasks[id]
-		s.nextRuns[id] = nextScheduled(task.Schedule, now, s.location)
+		s.nextRuns[id] = nextScheduled(task.Schedule, now, s.locationFor(id))
 		_, _ = s.sqlDB.ExecContext(context.Background(), `UPDATE scheduler_tasks SET next_run = ? WHERE id = ?`, s.nextRuns[id].Unix(), id)
 		go s.runTask(id)
 	}
@@ -226,13 +238,20 @@ func (s *Scheduler) restoreAfterDatabaseRecovery(now time.Time) error {
 		if err := db.UpsertSchedulerTask(context.Background(), s.sqlDB, id, task.Name, task.Schedule); err != nil {
 			return err
 		}
-		s.nextRuns[id] = nextScheduled(task.Schedule, now, s.location)
+		s.nextRuns[id] = nextScheduled(task.Schedule, now, s.locationFor(id))
 		if _, err := s.sqlDB.ExecContext(context.Background(), `UPDATE scheduler_tasks SET next_run = ? WHERE id = ?`, s.nextRuns[id].Unix(), id); err != nil {
 			return err
 		}
 	}
 	s.wasOffline = false
 	return nil
+}
+
+func (s *Scheduler) locationFor(taskID string) *time.Location {
+	if taskID == "log_rotation" {
+		return time.UTC
+	}
+	return s.location
 }
 
 func schedulerDatabaseOffline(handle db.Handle) bool {
@@ -302,8 +321,32 @@ func (s *Scheduler) runTask(id string) {
 	s.running[id] = run
 	s.mu.Unlock()
 	defer cancel()
-	if err := db.MarkSchedulerTaskRunning(ctx, s.sqlDB, id, run.startedAt); err != nil && s.logger != nil {
-		_ = s.logger.WriteLine(applog.LevelError, fmt.Sprintf("scheduler: mark task %s running: %v\n", id, err))
+	if !schedulerDatabaseOffline(s.sqlDB) {
+		acquired, err := db.AcquireSchedulerTaskLock(ctx, s.sqlDB, id, s.nodeID, run.startedAt.UTC(), schedulerLease(task.Timeout))
+		if err != nil || !acquired {
+			s.mu.Lock()
+			delete(s.running, id)
+			s.mu.Unlock()
+			if err != nil && s.logger != nil {
+				_ = s.logger.WriteLine(applog.LevelError, fmt.Sprintf("scheduler: acquire task %s lock: %v\n", id, err))
+			}
+			return
+		}
+	}
+	if task.Timeout > 0 {
+		var timeoutCancel context.CancelFunc
+		ctx, timeoutCancel = context.WithTimeout(ctx, task.Timeout)
+		defer timeoutCancel()
+	}
+	if err := db.MarkSchedulerTaskRunning(ctx, s.sqlDB, id, run.startedAt); err != nil {
+		if s.logger != nil {
+			_ = s.logger.WriteLine(applog.LevelError, fmt.Sprintf("scheduler: mark task %s running: %v\n", id, err))
+		}
+		_ = db.ReleaseSchedulerTaskLock(context.Background(), s.sqlDB, id, s.nodeID)
+		s.mu.Lock()
+		delete(s.running, id)
+		s.mu.Unlock()
+		return
 	}
 
 	row, err := db.GetSchedulerTask(ctx, s.sqlDB, id)
@@ -329,6 +372,7 @@ func (s *Scheduler) runTask(id string) {
 	next := s.nextRuns[id]
 	s.mu.Unlock()
 	if interrupted {
+		_ = db.MarkSchedulerTaskInterrupted(context.Background(), s.sqlDB, id)
 		s.mu.Lock()
 		delete(s.running, id)
 		s.mu.Unlock()
@@ -355,6 +399,12 @@ func (s *Scheduler) runTask(id string) {
 	}
 	if err := db.RecordSchedulerRun(context.Background(), s.sqlDB, id, run.startedAt, finished, nextRun, status, errMsg); err != nil && s.logger != nil {
 		_ = s.logger.WriteLine(applog.LevelError, fmt.Sprintf("scheduler: record run for %s: %v\n", id, err))
+	}
+	if !schedulerDatabaseOffline(s.sqlDB) {
+		_ = db.ReleaseSchedulerTaskLock(context.Background(), s.sqlDB, id, s.nodeID)
+	}
+	if !schedulerDatabaseOffline(s.sqlDB) {
+		_ = db.ReleaseSchedulerTaskLock(context.Background(), s.sqlDB, id, s.nodeID)
 	}
 	if s.logger != nil {
 		switch status {
@@ -431,7 +481,28 @@ func (s *Scheduler) RunNow(ctx context.Context, id string) error {
 	s.running[id] = run
 	s.mu.Unlock()
 	defer cancel()
+	holder := fmt.Sprintf("cli:%d", os.Getpid())
+	if !schedulerDatabaseOffline(s.sqlDB) {
+		acquired, err := db.AcquireSchedulerTaskLock(runCtx, s.sqlDB, id, holder, run.startedAt.UTC(), schedulerLease(task.Timeout))
+		if err != nil || !acquired {
+			s.mu.Lock()
+			delete(s.running, id)
+			s.mu.Unlock()
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("scheduler: task %q is locked by another run", id)
+		}
+	}
+	if task.Timeout > 0 {
+		var timeoutCancel context.CancelFunc
+		runCtx, timeoutCancel = context.WithTimeout(runCtx, task.Timeout)
+		defer timeoutCancel()
+	}
 	if err := db.MarkSchedulerTaskRunning(runCtx, s.sqlDB, id, run.startedAt); err != nil {
+		if !schedulerDatabaseOffline(s.sqlDB) {
+			_ = db.ReleaseSchedulerTaskLock(context.Background(), s.sqlDB, id, holder)
+		}
 		s.mu.Lock()
 		delete(s.running, id)
 		s.mu.Unlock()
@@ -445,6 +516,7 @@ func (s *Scheduler) RunNow(ctx context.Context, id string) error {
 	next := s.nextRuns[id]
 	s.mu.Unlock()
 	if interrupted {
+		_ = db.MarkSchedulerTaskInterrupted(context.Background(), s.sqlDB, id)
 		s.mu.Lock()
 		delete(s.running, id)
 		s.mu.Unlock()
@@ -459,6 +531,9 @@ func (s *Scheduler) RunNow(ctx context.Context, id string) error {
 		nextRun = &next
 	}
 	recordErr := db.RecordSchedulerRun(context.Background(), s.sqlDB, id, run.startedAt, finished, nextRun, status, errMsg)
+	if !schedulerDatabaseOffline(s.sqlDB) {
+		_ = db.ReleaseSchedulerTaskLock(context.Background(), s.sqlDB, id, holder)
+	}
 	s.mu.Lock()
 	delete(s.running, id)
 	s.mu.Unlock()
@@ -466,6 +541,39 @@ func (s *Scheduler) RunNow(ctx context.Context, id string) error {
 		return recordErr
 	}
 	return err
+}
+
+func schedulerNodeID() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "unknown"
+	}
+	return fmt.Sprintf("%s:%d", host, os.Getpid())
+}
+
+func deadLocalTaskHolder(holder string) bool {
+	var pid int
+	if strings.HasPrefix(holder, "cli:") {
+		pid, _ = strconv.Atoi(strings.TrimPrefix(holder, "cli:"))
+	} else if host, rawPID, ok := strings.Cut(holder, ":"); ok {
+		currentHost, err := os.Hostname()
+		if err != nil || host != currentHost {
+			return false
+		}
+		pid, _ = strconv.Atoi(rawPID)
+	}
+	return pid > 0 && !pidfile.IsProcessRunning(pid)
+}
+
+func schedulerLease(timeout time.Duration) time.Duration {
+	if timeout <= 0 {
+		timeout = time.Hour
+	}
+	lease := timeout * 2
+	if lease < 10*time.Minute {
+		return 10 * time.Minute
+	}
+	return lease
 }
 
 func (s *Scheduler) SetEnabled(ctx context.Context, id string, enabled bool) error {

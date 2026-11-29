@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIsSupported(t *testing.T) {
@@ -420,5 +421,22 @@ func TestLanguagesMetadata(t *testing.T) {
 		if l.Code == "" || l.Name == "" || l.NativeName == "" {
 			t.Errorf("language %+v has empty metadata", l)
 		}
+	}
+}
+
+func TestFormatTimeUsesLocaleZoneAndTorUTC(t *testing.T) {
+	instant := time.Date(2025, time.January, 2, 0, 0, 0, 0, time.UTC)
+	if got, want := FormatTimeInZone(instant, "en", "America/New_York"), "01/01/2025 7:00 PM"; got != want {
+		t.Errorf("FormatTimeInZone() = %q, want %q", got, want)
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://example.onion/", nil)
+	if got, want := FormatTime(req, instant, "en"), "01/02/2025 12:00 AM"; got != want {
+		t.Errorf("FormatTime(Tor) = %q, want %q", got, want)
+	}
+	if got, want := FormatDateInZone(instant, "de"), "02.01.2025"; got != want {
+		t.Errorf("FormatDateInZone() = %q, want %q", got, want)
+	}
+	if got, want := FormatDateInZone(instant, "ar"), "٠٢/٠١/٢٠٢٥"; got != want {
+		t.Errorf("FormatDateInZone(Arabic) = %q, want %q", got, want)
 	}
 }

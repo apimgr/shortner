@@ -62,7 +62,8 @@ The generated OpenAPI document includes concrete request and response
 schemas for link creation, listing, lookup, updates, and statistics; health
 checks; CLI autodiscovery; preferences; token management; and GraphQL
 requests. Link creation returns HTTP `201`; link updates return `200`; and
-security-report intake returns `204`. The list-links operation documents
+accepted browser reports return `204` while rate-limited reports return
+`429`. The list-links operation documents
 its `page` and `limit` query parameters. Metrics responses are documented
 as plain text, and CLI binary downloads as octet streams. Successful
 responses that use the API envelope are described with their operation
@@ -484,18 +485,22 @@ See [Integrations](integrations.md#metrics).
 ## Browser Reporting
 
 ```
-POST https://csj.lol/api/v1/server/reports/csp
-POST https://csj.lol/api/v1/server/reports/nel
-POST https://csj.lol/api/v1/server/reports/default
+POST https://csj.lol/api/v1/server/reports/{name}
 ```
+
+`{name}` is `csp`, `nel`, or `default`; the browser reporting headers resolve
+these names to their concrete URLs.
 
 Receives Content Security Policy violation reports, Network Error Logging
 reports, and the default reporting group. These are unauthenticated by
 necessity — the browser sends them.
 
-**They always return `204 No Content` with an empty body.** Nothing the
-caller sent is ever echoed back, so the endpoints cannot be used as an
-open reflector.
+Accepted report requests return `204 No Content` with an empty body. A
+request over either per-IP weighted limit returns `429 Too Many Requests`
+with `Retry-After` and an empty body; rejected attempts still count against
+both limits. Unsupported media types return `415`.
+Nothing the caller sent is ever echoed back, so the endpoints cannot be used
+as an open reflector.
 
 ## Web Interface Routes
 
@@ -576,8 +581,9 @@ canonical path with `301`.
 
 ## Rate Limiting
 
-Limits are per client IP, tracked in a sliding window with separate
-counters per class:
+Limits use weighted sliding windows and separate counters per class. Requests
+without a valid bearer token are keyed per client IP; requests with a valid
+bearer token are keyed per token:
 
 | Class | Methods | Default |
 |-------|---------|---------|
@@ -585,14 +591,20 @@ counters per class:
 | Write | `POST`, `PUT`, `PATCH`, `DELETE` | 10 per 60 seconds |
 | Health | health endpoints | 120 per 60 seconds |
 | Global burst | all requests | 240 per minute |
+| Strict | token issue, reveal, rotate, primary revoke, restore | 10 per 15 minutes per owner or IP |
+| Failed authentication | invalid, revoked, or expired token | 5 per 15 minutes per IP |
 
 When a limit is exceeded the server responds `429 Too Many Requests` with
 a `Retry-After` header giving whole seconds until the window reopens (at
 least 1).
 
 The client IP is resolved through the trusted proxy chain, so put your
-reverse proxy in `server.trusted_proxies.additional` or every request will
-be attributed to the proxy.
+reverse proxy in `server.trusted_proxies.additional` or every anonymous and
+failed-authentication request will be attributed to the proxy. Valid bearer
+tokens use a token-specific HMAC identity. Rate-limit counters are HMAC-keyed,
+stored in `server.db`, flushed every 30 seconds and on shutdown, and shared
+through Valkey/Redis when configured. Failed-authentication lockout blocks
+every request from an affected IP, even when it later presents a valid token.
 
 `X-RateLimit-*` response headers are not currently emitted on successful
 requests.

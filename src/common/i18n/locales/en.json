@@ -6,6 +6,14 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "format": {
+    "date": "01/02/2006",
+    "time": "3:04 PM",
+    "datetime": "01/02/2006 3:04 PM",
+    "am": "AM",
+    "pm": "PM",
+    "digits": "0123456789"
+  },
   "common": {
     "select_language": "Select language",
     "language_automatic": "Automatic ({language})",
@@ -675,7 +683,13 @@
     "built": "Built: {build_date}",
     "commit": "Commit: {commit}",
     "go": "Go: {go_version}",
-    "os_arch": "OS/Arch: {goos}/{goarch}"
+    "os_arch": "OS/Arch: {goos}/{goarch}",
+    "server": "Server: {url}",
+    "server_version": "Server Version: {version} ({compatibility})",
+    "compatible": "compatible",
+    "major_mismatch": "major version mismatch",
+    "compatibility_unknown": "compatibility unknown",
+    "warning_major_mismatch": "Warning: CLI major version {cli_major} differs from server major version {server_major}."
   },
   "confirm": {
     "delete_title": "Confirm delete",

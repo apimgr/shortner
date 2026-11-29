@@ -149,6 +149,12 @@ textarea:focus-visible,
 .container-md { max-width: 56rem; }
 .container-lg { max-width: 72rem; }
 
+@media (min-width: 640px) {
+  .container {
+    max-width: 608px;
+  }
+}
+
 @media (min-width: 768px) {
   .container {
     max-width: 720px;
@@ -158,6 +164,12 @@ textarea:focus-visible,
 @media (min-width: 1024px) {
   .container {
     max-width: 960px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .container {
+    max-width: 1200px;
   }
 }
 

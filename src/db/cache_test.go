@@ -71,7 +71,7 @@ func TestReadCacheExcludesSecretsAndAuditsAndSyncsChangedRows(t *testing.T) {
 	if _, err := remote.ExecContext(ctx, `INSERT INTO audit_log(category,action) VALUES('auth','login')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := remote.ExecContext(ctx, `INSERT INTO security_reports(tracking_id,severity,component,updated_at) VALUES('sec_one','low','api',1)`); err != nil {
+	if _, err := remote.ExecContext(ctx, `INSERT INTO security_reports(tracking_id,id_window,severity,component,updated_at) VALUES('sec_one',1,'low','api',1)`); err != nil {
 		t.Fatal(err)
 	}
 	c := &readCache{db: local.r, writer: local.w, maxAge: time.Hour}

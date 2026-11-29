@@ -9,7 +9,7 @@
 <a href="/server/security/policy">{{t $lang "security_report.policy_link"}}</a>.</p>
 {{else if .Review}}
 <section class="section-card" aria-labelledby="security-review-title">
-<h2 id="security-review-title">{{t $lang "contact.review_title"}}</h2>
+<h2 class="section-card-title" id="security-review-title">{{t $lang "contact.review_title"}}</h2>
 <p>{{t $lang "contact.review_description"}}</p>
 {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
 <p>{{t $lang "security_report.email"}}: <strong>{{.Form.Email}}</strong></p>

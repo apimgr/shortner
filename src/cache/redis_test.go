@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,6 +33,44 @@ func TestRedisOptionsURLParsing(t *testing.T) {
 				t.Errorf("pool/time options not applied: %+v", opts)
 			}
 		})
+	}
+}
+
+func TestRedisURLTakesPrecedenceOverIndividualConnectionSettings(t *testing.T) {
+	opts, err := redisOptions(RedisOptions{
+		URL:      "rediss://url-user:url-password@redis.example.test:6381/3",
+		Host:     "ignored.example.test",
+		Port:     6379,
+		Username: "ignored-user",
+		Password: "ignored-password",
+		DB:       9,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Addr != "redis.example.test:6381" || opts.Username != "url-user" || opts.Password != "url-password" || opts.DB != 3 {
+		t.Fatalf("URL options = %+v, want URL host/credentials/database to take precedence", opts)
+	}
+}
+
+func TestWeightedRateLimitScriptsUseSlidingWindowsAndCountDeniedAttempts(t *testing.T) {
+	for name, script := range map[string]string{
+		"api":     weightedRateLimitLua,
+		"reports": reportRateLimitLua,
+	} {
+		if !strings.Contains(script, "math.floor(now / window) * window") || !strings.Contains(script, "previous * (1 - elapsed / window) + current") {
+			t.Errorf("%s script is missing the weighted current/previous window calculation", name)
+		}
+		setIndex := strings.Index(script, "redis.call('SET'")
+		limitIndex := strings.Index(script, "weighted <= limit")
+		if setIndex < 0 || limitIndex < 0 || setIndex > limitIndex {
+			t.Errorf("%s script must increment the counter before deciding whether to reject", name)
+		}
+	}
+	incrementIndex := strings.Index(specialRateLimitLua, "current = current + 1")
+	limitIndex := strings.Index(specialRateLimitLua, "weighted < limit")
+	if incrementIndex < 0 || limitIndex < 0 || incrementIndex > limitIndex {
+		t.Error("special script is missing failed-auth lockout semantics")
 	}
 }
 

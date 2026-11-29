@@ -280,7 +280,11 @@ failing with a permissions error. The chain is per-platform:
 | Linux | already root → `sudo` → `su` → `pkexec` → `doas` |
 | macOS | already root → `sudo` → `osascript` prompt |
 | BSD | already root → `doas` → `sudo` → `su` |
-| Windows | already Administrator → UAC prompt → `runas` |
+| Windows | already Administrator → UAC `runas` verb in an interactive desktop; otherwise the command-line `runas` fallback is offered only in an interactive console after you explicitly choose it |
+
+Windows never requests elevation from a background or non-interactive process.
+The command-line fallback leaves password entry to Windows; the application
+never accepts or stores that password.
 
 ## Reverse Proxy
 

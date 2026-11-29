@@ -123,6 +123,14 @@ func BuiltinTasks(cfg config.Scheduler, deps Deps) []TaskDef {
 				tasks[i].RetryDelay = delay
 			}
 		}
+		if s.Timeout != "" {
+			if timeout, err := time.ParseDuration(s.Timeout); err == nil && timeout > 0 {
+				tasks[i].Timeout = timeout
+			}
+		}
+		if tasks[i].Timeout <= 0 {
+			tasks[i].Timeout = time.Hour
+		}
 		if tasks[i].ID == "disk_check" && tasks[i].Schedule == "" {
 			interval := deps.DiskCheckInterval
 			if interval == "" {

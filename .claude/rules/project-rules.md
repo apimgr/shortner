@@ -13,12 +13,14 @@
 - Follow the exact source, docs, runtime-data, and build-output paths in AI.md.
 - Preserve project variables in IDEA.md; resolve template values from that file.
 - Use the platform-specific paths and permissions defined by the OS path rules.
+- Keep runtime state out of the source tree; persistent non-secret state belongs in its specified database table, not configuration or schema-version metadata.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |
 |---|---|---|
 | Where are container definitions? | Under `docker/`. | PART 3 |
 | Where does runtime data go? | OS-specific config/data/log/cache paths, never source files. | PART 4 |
+| Where do persistent owner-cookie migration deadlines live? | In the database `server_state` record, inserted once and never extended by restart/config changes. | PART 10, 11 |
 
 ## QUICK REFERENCE
 README is user-facing and current; docs are in `docs/` for ReadTheDocs; generated runtime configuration is not committed.

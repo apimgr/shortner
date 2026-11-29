@@ -7,7 +7,7 @@
 
 {{if .Link}}
 <section class="section-card" aria-labelledby="home-success-title">
-<h2 id="home-success-title">{{t .Base.Lang "home.success"}}</h2>
+<h2 class="section-card-title" id="home-success-title">{{t .Base.Lang "home.success"}}</h2>
 <div class="result-row">
 <span class="result-label">{{t .Base.Lang "home.your_short_url"}}</span>
 <div class="long-string monospace-data">
@@ -26,7 +26,7 @@
 <a href="/" class="btn btn-secondary">{{t .Base.Lang "home.create_another"}}</a>
  </section>
 {{else}}
-<section class="section-card" aria-labelledby="home-create-title"><h2 id="home-create-title">{{t .Base.Lang "home.submit"}}</h2><form method="POST" action="/" data-action="create-link-form" novalidate>
+<section class="section-card" aria-labelledby="home-create-title"><h2 class="section-card-title" id="home-create-title">{{t .Base.Lang "home.submit"}}</h2><form method="POST" action="/" data-action="create-link-form" novalidate>
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
 <div class="form-group">

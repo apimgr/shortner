@@ -2,12 +2,17 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	clientconfig "github.com/apimgr/shortner/src/client/config"
 	"github.com/apimgr/shortner/src/client/paths"
+	"github.com/apimgr/shortner/src/common/version"
 )
 
 // newTestIO builds an in-memory IO so Run never touches the process streams.
@@ -40,6 +45,51 @@ func TestRunVersion(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "shortner-cli") {
 		t.Fatalf("out = %q, want it to mention the binary name", out.String())
+	}
+}
+
+func TestRunVersionIncludesServerAndMajorMismatchWarning(t *testing.T) {
+	isolateHome(t)
+	originalVersion := version.Version
+	version.Version = "1.2.3"
+	t.Cleanup(func() { version.Version = originalVersion })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"version": "99.2.3"}})
+	}))
+	defer server.Close()
+	streams, out, errOut := newTestIO()
+	code := Run([]string{"--version", "--server", server.URL}, streams, "shortner-cli")
+	if code != ExitOK {
+		t.Fatalf("code = %d, want ExitOK", code)
+	}
+	if !strings.Contains(out.String(), "Server Version: 99.2.3 (major version mismatch)") {
+		t.Fatalf("out = %q, want server version and mismatch", out.String())
+	}
+	if !strings.Contains(errOut.String(), "major version") {
+		t.Fatalf("errOut = %q, want major-version warning", errOut.String())
+	}
+}
+
+func TestRunVersionDoesNotWarnForMinorOrPatchDifference(t *testing.T) {
+	parts, ok := versionParts(version.Version)
+	if !ok {
+		t.Skipf("compiled CLI version %q is not semantic", version.Version)
+	}
+	isolateHome(t)
+	serverVersion := fmt.Sprintf("%d.999.999", parts[0])
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"version": serverVersion}})
+	}))
+	defer server.Close()
+	streams, _, errOut := newTestIO()
+	code := Run([]string{"--version", "--server", server.URL}, streams, "shortner-cli")
+	if code != ExitOK {
+		t.Fatalf("code = %d, want ExitOK", code)
+	}
+	if errOut.Len() != 0 {
+		t.Fatalf("errOut = %q, want no warning for minor/patch differences", errOut.String())
 	}
 }
 

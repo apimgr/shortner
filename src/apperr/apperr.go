@@ -29,41 +29,43 @@ type Code string
 
 // Standard error codes and their canonical messages, per AI.md PART 9.
 const (
-	CodeBadRequest       Code = "BAD_REQUEST"
-	CodeValidationFailed Code = "VALIDATION_FAILED"
-	CodeUnauthorized     Code = "UNAUTHORIZED"
-	CodeTokenExpired     Code = "TOKEN_EXPIRED"
-	CodeTokenInvalid     Code = "TOKEN_INVALID"
-	CodeForbidden        Code = "FORBIDDEN"
-	CodeAccountLocked    Code = "ACCOUNT_LOCKED"
-	CodeCSRFFailed       Code = "CSRF_FAILED"
-	CodeNotFound         Code = "NOT_FOUND"
-	CodeMethodNotAllowed Code = "METHOD_NOT_ALLOWED"
-	CodeConflict         Code = "CONFLICT"
-	CodeRateLimited      Code = "RATE_LIMITED"
-	CodeServerError      Code = "SERVER_ERROR"
-	CodeMaintenance      Code = "MAINTENANCE"
-	CodeGone             Code = "GONE"
+	CodeBadRequest           Code = "BAD_REQUEST"
+	CodeValidationFailed     Code = "VALIDATION_FAILED"
+	CodeUnauthorized         Code = "UNAUTHORIZED"
+	CodeTokenExpired         Code = "TOKEN_EXPIRED"
+	CodeTokenInvalid         Code = "TOKEN_INVALID"
+	CodeForbidden            Code = "FORBIDDEN"
+	CodeAccountLocked        Code = "ACCOUNT_LOCKED"
+	CodeCSRFFailed           Code = "CSRF_FAILED"
+	CodeNotFound             Code = "NOT_FOUND"
+	CodeUnsupportedMediaType Code = "UNSUPPORTED_MEDIA_TYPE"
+	CodeMethodNotAllowed     Code = "METHOD_NOT_ALLOWED"
+	CodeConflict             Code = "CONFLICT"
+	CodeRateLimited          Code = "RATE_LIMITED"
+	CodeServerError          Code = "SERVER_ERROR"
+	CodeMaintenance          Code = "MAINTENANCE"
+	CodeGone                 Code = "GONE"
 )
 
 // defaultMessages holds the canonical human-readable message per code, per
 // AI.md PART 9 "Error Codes" table.
 var defaultMessages = map[Code]string{
-	CodeBadRequest:       "Invalid request format",
-	CodeValidationFailed: "Validation failed",
-	CodeUnauthorized:     "Authentication required",
-	CodeTokenExpired:     "Token has expired",
-	CodeTokenInvalid:     "Invalid token",
-	CodeForbidden:        "Permission denied",
-	CodeAccountLocked:    "Account locked",
-	CodeCSRFFailed:       "CSRF token validation failed",
-	CodeNotFound:         "Resource not found",
-	CodeMethodNotAllowed: "Method not allowed",
-	CodeConflict:         "Resource already exists",
-	CodeRateLimited:      "Too many requests",
-	CodeServerError:      "Internal server error",
-	CodeMaintenance:      "Service unavailable",
-	CodeGone:             "Resource is no longer available",
+	CodeBadRequest:           "Invalid request format",
+	CodeValidationFailed:     "Validation failed",
+	CodeUnauthorized:         "Authentication required",
+	CodeTokenExpired:         "Token has expired",
+	CodeTokenInvalid:         "Invalid token",
+	CodeForbidden:            "Permission denied",
+	CodeAccountLocked:        "Account locked",
+	CodeCSRFFailed:           "CSRF token validation failed",
+	CodeNotFound:             "Resource not found",
+	CodeUnsupportedMediaType: "Unsupported media type",
+	CodeMethodNotAllowed:     "Method not allowed",
+	CodeConflict:             "Resource already exists",
+	CodeRateLimited:          "Too many requests",
+	CodeServerError:          "Internal server error",
+	CodeMaintenance:          "Service unavailable",
+	CodeGone:                 "Resource is no longer available",
 }
 
 // DefaultMessage returns the canonical human-readable message for code, or
@@ -169,10 +171,12 @@ func MapCodeToHTTPStatus(code Code) int {
 		return http.StatusForbidden
 	case CodeNotFound:
 		return http.StatusNotFound
-	case CodeGone:
-		return http.StatusGone
+	case CodeUnsupportedMediaType:
+		return http.StatusUnsupportedMediaType
 	case CodeMethodNotAllowed:
 		return http.StatusMethodNotAllowed
+	case CodeGone:
+		return http.StatusGone
 	case CodeConflict:
 		return http.StatusConflict
 	case CodeRateLimited:

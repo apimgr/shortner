@@ -5,14 +5,14 @@
 {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
 {{if .Restore}}
 <section class="section-card" aria-labelledby="token-new-heading">
-<h2 id="token-new-heading">{{t .Base.Lang "token_page.new_title"}}</h2>
+<h2 class="section-card-title" id="token-new-heading">{{t .Base.Lang "token_page.new_title"}}</h2>
 <form method="post" action="/server/preferences/token/create">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <button type="submit">{{t .Base.Lang "token_page.create"}}</button>
 </form>
 </section>
 <section class="section-card" aria-labelledby="token-restore-heading">
-<h2 id="token-restore-heading">{{t .Base.Lang "token_page.restore_title"}}</h2>
+<h2 class="section-card-title" id="token-restore-heading">{{t .Base.Lang "token_page.restore_title"}}</h2>
 <form method="post" action="/server/preferences/token/restore">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <label for="restore-token">{{t .Base.Lang "token_page.primary_token"}}</label>
@@ -24,7 +24,7 @@
 {{else}}
 <div class="token-card-grid">
 <section class="section-card" id="primary" aria-labelledby="primary-heading">
-<h2 id="primary-heading">{{t .Base.Lang "token_page.primary_title"}}</h2>
+<h2 class="section-card-title" id="primary-heading">{{t .Base.Lang "token_page.primary_title"}}</h2>
 <p><span class="token-status token-status-active">{{t .Base.Lang "token_page.active"}}</span></p>
 {{if .Primary.Last4Available}}<code class="copy-value">{{if .Primary.Revealed}}{{.Primary.Revealed}}{{else}}{{.Primary.Masked}}{{end}}</code>{{else}}<p role="status">{{t .Base.Lang "token_page.last4_unavailable"}}</p>{{end}}{{if .Primary.Revealed}} <button type="button" data-copy="{{.Primary.Revealed}}">{{t .Base.Lang "common.copy"}}</button>{{end}}
 <p>{{t .Base.Lang "token_page.primary_help"}}</p>
@@ -36,12 +36,12 @@
 </section>
 
 <section class="section-card" id="linked" aria-labelledby="linked-heading">
-<h2 id="linked-heading">{{t .Base.Lang "token_page.linked_title"}} ({{len .Linked}})</h2>
+<h2 class="section-card-title" id="linked-heading">{{t .Base.Lang "token_page.linked_title"}} ({{len .Linked}})</h2>
 {{if .Linked}}
 <div class="linked-token-list">
 {{range .Linked}}
 <article class="linked-token-card" id="token-{{.ID}}">
-<h3>{{.Name}}</h3><p><span class="token-status token-status-{{.Status}}">{{if eq .Status "active"}}{{t $.Base.Lang "token_page.active"}}{{else if eq .Status "expired"}}{{t $.Base.Lang "token_page.expired"}}{{else}}{{t $.Base.Lang "token_page.revoked"}}{{end}}</span></p>
+<h3 class="section-card-title">{{.Name}}</h3><p><span class="token-status token-status-{{.Status}}">{{if eq .Status "active"}}{{t $.Base.Lang "token_page.active"}}{{else if eq .Status "expired"}}{{t $.Base.Lang "token_page.expired"}}{{else}}{{t $.Base.Lang "token_page.revoked"}}{{end}}</span></p>
 {{if .Last4Available}}<code class="copy-value">{{if .Revealed}}{{.Revealed}}{{else}}{{.Masked}}{{end}}</code>{{else}}<p role="status">{{t $.Base.Lang "token_page.last4_unavailable"}}</p>{{end}}{{if .Revealed}} <button type="button" data-copy="{{.Revealed}}">{{t $.Base.Lang "common.copy"}}</button>{{end}}
 <dl><dt>{{t $.Base.Lang "token_page.scope"}}</dt><dd>{{.Scope}}</dd><dt>{{t $.Base.Lang "token_page.created"}}</dt><dd>{{.Created}}</dd><dt>{{t $.Base.Lang "token_page.last_used"}}</dt><dd>{{.LastUsed}}</dd><dt>{{t $.Base.Lang "token_page.expires"}}</dt><dd>{{.Expires}}</dd></dl>
 <div class="token-actions">
@@ -57,7 +57,7 @@
 </section>
 
 <section class="section-card" id="create-linked" aria-labelledby="create-heading">
-<h2 id="create-heading">{{t .Base.Lang "token_page.create_title"}}</h2>
+<h2 class="section-card-title" id="create-heading">{{t .Base.Lang "token_page.create_title"}}</h2>
 <form method="post" action="/server/preferences/tokens">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <label>{{t .Base.Lang "token_page.name"}}<input name="name" maxlength="64" required></label>
@@ -70,14 +70,14 @@
 </section>
 
 <section class="section-card" id="token-browser" aria-labelledby="browser-heading">
-<h2 id="browser-heading">{{t .Base.Lang "token_page.this_browser"}}</h2>
+<h2 class="section-card-title" id="browser-heading">{{t .Base.Lang "token_page.this_browser"}}</h2>
 <p>{{tf .Base.Lang "token_page.resources_kept" "resources" .ResourceLabel}}</p>
 <button type="button" popovertarget="forget-token-confirm">{{t .Base.Lang "token_page.forget"}}</button>
 <div id="forget-token-confirm" popover><p>{{t .Base.Lang "token_page.forget_confirmation"}}</p><form method="post" action="/server/preferences/token/forget"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><button type="submit">{{t .Base.Lang "token_page.forget"}}</button></form><button type="button" popovertarget="forget-token-confirm" popovertargetaction="hide">{{t .Base.Lang "common.cancel"}}</button></div>
 </section>
 
 <section class="section-card" id="revoke-primary" aria-labelledby="revoke-primary-heading">
-<h2 id="revoke-primary-heading">{{t .Base.Lang "token_page.revoke_primary_title"}}</h2>
+<h2 class="section-card-title" id="revoke-primary-heading">{{t .Base.Lang "token_page.revoke_primary_title"}}</h2>
 <p>{{tf .Base.Lang "token_page.revoke_primary_summary" "linked" (printf "%d" (len .Linked)) "resources" (printf "%d" .ResourceCount)}}</p>
 <button type="button" class="btn-danger" popovertarget="revoke-primary-confirm">{{t .Base.Lang "token_page.revoke_primary"}}</button>
 <div id="revoke-primary-confirm" popover><p>{{tf .Base.Lang "token_page.revoke_primary_prompt" "last4" .Primary.Last4}}</p><form method="post" action="/server/preferences/token/revoke"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><label>{{t .Base.Lang "token_page.primary_token_last4"}}<input name="confirm" minlength="4" maxlength="4" pattern="[A-Za-z0-9]{4}" required autocomplete="off"></label><button type="submit" class="btn-danger">{{t .Base.Lang "token_page.revoke_primary"}}</button></form><button type="button" popovertarget="revoke-primary-confirm" popovertargetaction="hide">{{t .Base.Lang "common.cancel"}}</button></div>

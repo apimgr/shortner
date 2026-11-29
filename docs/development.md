@@ -198,11 +198,11 @@ Workflows live in `.github/workflows/`:
 
 | Workflow | Trigger | Jobs |
 |----------|---------|------|
-| `ci.yml` | push / PR, plus a weekly Monday cron | `lint`, `secret-scan`, `workflow-policy`, `test` (60% gate), `build`, `vuln-scan`, `image-scan` |
+| `ci.yml` | code-changing push / PR, plus a weekly Monday cron | Markdown/docs/`.claude`-only branch changes are filtered; weekly full-history security scanning remains enabled. Jobs: `lint`, `secret-scan`, `workflow-policy`, `test` (60% gate), `build`, `vuln-scan`, `image-scan` |
 | `release.yml` | tag push (`v*`) | 8-platform build matrix, SBOM, sha256/sha512 checksums, build provenance attestation, GitHub Release |
 | `beta.yml` | timestamped `*-beta` tag push | Prerelease build |
-| `devel.yml` | 3am UTC cron and push to the default branch | Rolling `devel` tag, deleted and recreated each run |
-| `docker.yml` | main push / version or beta tag / schedule / dispatch | Multi-arch (`linux/amd64`, `linux/arm64`) images pushed to `ghcr.io` |
+| `devel.yml` | 3am UTC cron and code-changing push to the default branch | Rolling platform-binary `devel` release artifacts; Markdown/docs/`.claude`-only pushes are filtered |
+| `docker.yml` | non-documentation main push / version or beta tag / 4am UTC schedule / dispatch | Multi-arch (`linux/amd64`, `linux/arm64`) standard and `:devel` images pushed to `ghcr.io` |
 
 Equivalent CI/CD pipelines are maintained for GitHub Actions, GitLab CI,
 Gitea Actions, Forgejo Actions, and Jenkins. Each provider runs explicit

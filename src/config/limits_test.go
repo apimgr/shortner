@@ -117,6 +117,8 @@ func TestValidateReplacesInvalidValues(t *testing.T) {
 	cfg.Server.Compression.Level = 99
 	cfg.Server.Compression.Types = nil
 	cfg.Server.RateLimit.Read.Requests = 0
+	cfg.Server.RateLimit.Strict.Window = 0
+	cfg.Server.RateLimit.AuthFailures.Requests = -1
 	cfg.Server.RateLimit.GlobalBurst = -1
 	cfg.Server.Cache.Type = "bogus"
 
@@ -146,6 +148,9 @@ func TestValidateReplacesInvalidValues(t *testing.T) {
 	}
 	if cfg.Server.RateLimit.Read.Requests != def.Server.RateLimit.Read.Requests {
 		t.Errorf("RateLimit.Read.Requests = %d, want default %d", cfg.Server.RateLimit.Read.Requests, def.Server.RateLimit.Read.Requests)
+	}
+	if cfg.Server.RateLimit.Strict.Window != def.Server.RateLimit.Strict.Window || cfg.Server.RateLimit.AuthFailures.Requests != def.Server.RateLimit.AuthFailures.Requests {
+		t.Errorf("strict/auth failure limits = %+v / %+v, want defaults %+v / %+v", cfg.Server.RateLimit.Strict, cfg.Server.RateLimit.AuthFailures, def.Server.RateLimit.Strict, def.Server.RateLimit.AuthFailures)
 	}
 	if cfg.Server.RateLimit.GlobalBurst != def.Server.RateLimit.GlobalBurst {
 		t.Errorf("RateLimit.GlobalBurst = %d, want default %d", cfg.Server.RateLimit.GlobalBurst, def.Server.RateLimit.GlobalBurst)

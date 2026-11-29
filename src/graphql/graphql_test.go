@@ -133,8 +133,15 @@ func TestHandlerGetWithoutQueryReturnsUsage(t *testing.T) {
 	handler := Handler(func(*http.Request) Resolver { return &testResolver{} })
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/server/graphql", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Supply query") {
-		t.Fatalf("GET without query = %d %q, want usage message", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusUnprocessableEntity || rec.Header().Get("Content-Type") != "application/graphql-response+json" {
+		t.Fatalf("GET without query = %d %q, want 422 GraphQL response", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["data"]; ok || !strings.Contains(string(body["errors"]), "Missing required query parameter: query") {
+		t.Fatalf("GET without query response = %s, want errors only", rec.Body.String())
 	}
 }
 

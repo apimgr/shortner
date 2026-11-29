@@ -97,6 +97,16 @@ func Run(args []string, streams IO, binaryName string) int {
 		if err := printVersion(streams.Out, binaryName, lang); err != nil {
 			return ExitError
 		}
+		if serverURL := versionServerURL(flags); serverURL != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			client := api.New(api.Options{BaseURL: serverURL, APIVersion: defaultAPIPrefix, UserAgent: UserAgent(), Timeout: time.Second})
+			if server, err := client.Autodiscover(ctx); err == nil && server.Version != "" {
+				if err := printVersionServer(streams.Out, streams.Err, lang, serverURL, server.Version); err != nil {
+					return ExitError
+				}
+			}
+		}
 		return ExitOK
 	}
 	if flags.ShellSet {
@@ -113,6 +123,22 @@ func Run(args []string, streams IO, binaryName string) int {
 		return r.fail(err)
 	}
 	return code
+}
+
+func versionServerURL(flags Flags) string {
+	if flags.Server != "" {
+		return strings.TrimSpace(flags.Server)
+	}
+	if value := strings.TrimSpace(os.Getenv(clientconfig.EnvPrefix + "_SERVER_PRIMARY")); value != "" {
+		return value
+	}
+	p := paths.Resolve(InternalOrg, InternalName, flags.Config)
+	cfg, err := clientconfig.Load(p.ConfigFile)
+	if err != nil {
+		return ""
+	}
+	cfg.ApplyEnv()
+	return strings.TrimSpace(cfg.Server.Primary)
 }
 
 // shellArgs splits `--shell CMD [SHELL]` into its command and optional shell

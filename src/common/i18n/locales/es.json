@@ -6,6 +6,14 @@
     "direction": "ltr",
     "version": "1.0.0"
   },
+  "format": {
+    "date": "02/01/2006",
+    "time": "15:04",
+    "datetime": "02/01/2006 15:04",
+    "am": "a. m.",
+    "pm": "p. m.",
+    "digits": "0123456789"
+  },
   "common": {
     "select_language": "Seleccionar idioma",
     "language_automatic": "Automático ({language})",
@@ -675,7 +683,13 @@
     "built": "Compilado: {build_date}",
     "commit": "Commit: {commit}",
     "go": "Go: {go_version}",
-    "os_arch": "SO/Arquitectura: {goos}/{goarch}"
+    "os_arch": "SO/Arquitectura: {goos}/{goarch}",
+    "server": "Servidor: {url}",
+    "server_version": "Versión del servidor: {version} ({compatibility})",
+    "compatible": "compatible",
+    "major_mismatch": "versiones principales incompatibles",
+    "compatibility_unknown": "compatibilidad desconocida",
+    "warning_major_mismatch": "Aviso: la versión principal del cliente {cli_major} difiere de la del servidor {server_major}."
   },
   "confirm": {
     "delete_title": "Confirmar la eliminación",

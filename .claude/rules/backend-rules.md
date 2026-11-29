@@ -15,6 +15,11 @@
 - Auto-enable Tor when available; compute I2P's default from the host/container context in PART 31.2.
 - Protect credentials and tokens in logs and errors; retain security auditability.
 - Keep the built-in scheduler responsible for periodic work.
+- Use the specified weighted fixed-window rate counter with an HMAC-SHA-256 canonical identity; never persist raw IPs, tokens, or token prefixes as rate-limit keys.
+- Evaluate log rotation in UTC, independent of the configurable scheduler timezone.
+- Persist cookie-migration deadlines atomically in non-secret `server_state`; keep audit records in the prescribed append-only, verifiable format.
+- Keep metrics bearer authentication enabled by default; the sole exception requires the explicit unauthenticated setting on a firewalled internal network.
+- Select display timezone from request context: Tor uses UTC; other requests use configured `TZ` (default `America/New_York`); requestless formatting takes an explicit IANA zone.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |
@@ -22,6 +27,7 @@
 | API token storage? | SHA-256 hash; never plaintext at rest. | PART 11 |
 | Tor default? | Auto-enable when available. | PART 31.1 |
 | I2P default? | Off on hosts/VMs; on by computed default in application containers. | PART 31.2 |
+| What identifies rate-limit buckets? | HMAC-SHA-256 of canonical identity and endpoint class. | PART 10, 11 |
 
 ## QUICK REFERENCE
 Database changes require safe migrations, tests, data-flow review, and matching operator documentation.

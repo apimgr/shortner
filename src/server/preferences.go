@@ -165,9 +165,12 @@ func (fd *frontendDeps) preferenceExport(r *http.Request, state preferenceSnapsh
 	code := base64.RawURLEncoding.EncodeToString([]byte(query))
 	path := "/server/preferences/sync/import?" + query
 	if fd.resolver != nil {
-		return fd.resolver.BuildURL(r, path), code
+		proto, host, _ := fd.resolver.GetURLVars(r)
+		if host != "" && (proto == "http" || proto == "https") {
+			return fd.resolver.BuildURL(r, path), code
+		}
 	}
-	return "https://" + r.Host + path, code
+	return "", code
 }
 
 func readPreferences(r *http.Request) preferenceSnapshot {

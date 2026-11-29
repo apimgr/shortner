@@ -101,7 +101,7 @@ func TestCreateLinkHandler_AutoCode(t *testing.T) {
 	}
 }
 
-func TestAPILinkCreateIgnoresCurrentAndLegacyOwnerCookies(t *testing.T) {
+func TestAPILinkCreateIgnoresOwnerCookie(t *testing.T) {
 	ld, sqlDB := testLinkDeps(t)
 	ownerID, err := db.CreateOwner(context.Background(), sqlDB)
 	if err != nil {
@@ -111,12 +111,10 @@ func TestAPILinkCreateIgnoresCurrentAndLegacyOwnerCookies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The current and legacy names represent the same existing owner's browser
-	// state; neither cookie may attach an API-created resource to that owner.
+	// Browser state must never attach an API-created resource to an existing owner.
 	req := newChiRequest(http.MethodPost, "/api/v1/links", []byte(`{"url":"https://example.com/new"}`), "")
 	req.Header.Set("Accept", "application/json")
 	req.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: currentRaw})
-	req.AddCookie(&http.Cookie{Name: legacyOwnerTokenCookieName, Value: currentRaw})
 	rec := httptest.NewRecorder()
 	ld.createLinkHandler(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -430,7 +428,6 @@ func TestUpdateLinkHandler_Unauthorized(t *testing.T) {
 	body := []byte(`{"url":"https://example.com/updated"}`)
 	req := newChiRequest(http.MethodPatch, "/api/v1/links/"+slug, body, slug)
 	req.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: ownerToken})
-	req.AddCookie(&http.Cookie{Name: legacyOwnerTokenCookieName, Value: ownerToken})
 	rec := httptest.NewRecorder()
 
 	ld.updateLinkHandler(rec, req)
@@ -513,7 +510,6 @@ func TestDeleteLinkHandler_Unauthorized(t *testing.T) {
 
 	req := newChiRequest(http.MethodDelete, "/api/v1/links/"+slug, nil, slug)
 	req.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: ownerToken})
-	req.AddCookie(&http.Cookie{Name: legacyOwnerTokenCookieName, Value: ownerToken})
 	rec := httptest.NewRecorder()
 	ld.deleteLinkHandler(rec, req)
 

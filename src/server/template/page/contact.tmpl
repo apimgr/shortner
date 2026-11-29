@@ -12,7 +12,7 @@
 </ul></nav>
 {{else if .Review}}
 <section class="section-card" aria-labelledby="contact-review-title">
-<h2 id="contact-review-title">{{t $lang "contact.review_title"}}</h2>
+<h2 class="section-card-title" id="contact-review-title">{{t $lang "contact.review_title"}}</h2>
 <p>{{t $lang "contact.review_description"}}</p>
 {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
 <p>{{t $lang "contact.review_email"}}: <strong>{{.Email}}</strong></p>
@@ -35,7 +35,7 @@
 {{else}}
 <p>{{t $lang "contact.purpose_notice"}}</p>
 <section class="section-card" aria-labelledby="contact-type-title">
-<h2 id="contact-type-title">{{t $lang (printf "contact.type_%s" .Type)}}</h2>
+<h2 class="section-card-title" id="contact-type-title">{{t $lang (printf "contact.type_%s" .Type)}}</h2>
 <form method="POST" action="/server/contact" data-action="contact-form" novalidate>
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="form_token" value="{{.FormToken}}">
@@ -117,16 +117,16 @@
 {{end}}
 
 {{if .Chooser}}
-<section class="section-card" aria-labelledby="contact-security"><h2 id="contact-security">{{t $lang "contact.security_title"}}</h2>
+<section class="section-card" aria-labelledby="contact-security"><h2 class="section-card-title" id="contact-security">{{t $lang "contact.security_title"}}</h2>
 <p>{{t $lang "contact.security_body_before"}}
 <a href="/server/security">/server/security</a>.</p>
 </section>
 
-<section class="section-card" aria-labelledby="contact-abuse"><h2 id="contact-abuse">{{t $lang "contact.abuse_title"}}</h2>
+<section class="section-card" aria-labelledby="contact-abuse"><h2 class="section-card-title" id="contact-abuse">{{t $lang "contact.abuse_title"}}</h2>
 <p>{{t $lang "contact.abuse_body"}}{{if .AbuseEmail}} {{tf $lang "contact.abuse_or_email" "email" .AbuseEmail}}{{end}}</p>
 </section>
 {{else}}
-<section class="section-card" aria-labelledby="contact-security"><h2 id="contact-security">{{t $lang "contact.security_title"}}</h2><p>{{t $lang "contact.security_body_before"}} <a href="/server/security">/server/security</a>.</p></section>
+<section class="section-card" aria-labelledby="contact-security"><h2 class="section-card-title" id="contact-security">{{t $lang "contact.security_title"}}</h2><p>{{t $lang "contact.security_body_before"}} <a href="/server/security">/server/security</a>.</p></section>
 {{end}}
 </article>
 {{end}}

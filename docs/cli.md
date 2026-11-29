@@ -19,7 +19,7 @@ behaves correctly if you rename it.
 | Flag | Description |
 |------|-------------|
 | `--help`, `-h` | Show help and exit |
-| `--version`, `-v` | Show version, commit, and build date |
+| `--version`, `-v` | Show version, short commit, build date, Go version, and OS/architecture |
 | `--debug` | Enable debug diagnostics |
 | `--mode {value}` | `production`, `development`, `dev`, or `debug` |
 | `--color {value}` | `auto` (default), `yes`, or `no` |
@@ -48,6 +48,13 @@ the maintenance command to confirm non-interactively.
 
 `--color no` and the conventional `NO_COLOR` environment variable both
 disable color.
+
+`shortner-cli --version` always prints its local version immediately without
+creating configuration or opening the interactive interface. When a server is
+configured or supplied with `--server`, it makes a bounded autodiscovery
+request and adds the server URL and version when reachable. It warns on a
+major-version difference; minor and patch differences do not trigger a
+warning. The local version remains available if the server cannot be reached.
 
 ## Path and Network Flags
 

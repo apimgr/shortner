@@ -76,6 +76,7 @@ func newBackupDeps(t *testing.T, audit backup.Auditor) BackupDeps {
 
 	backupConfig := config.Default("").Server.Backup
 	backupConfig.DiskThreshold = 100
+	backupConfig.Retention.KeepWeekly = 1
 	return BackupDeps{
 		Dir:        backupDir,
 		Prefix:     "shortner",

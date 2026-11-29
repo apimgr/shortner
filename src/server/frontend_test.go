@@ -53,7 +53,7 @@ func TestStoreSecurityReportUsesProjectPGPKeyWhenConfigured(t *testing.T) {
 	if err := pgp.NewStore(fd.configDir).Write(key, fd.installSecret); err != nil {
 		t.Fatal(err)
 	}
-	form := securityReportForm{Summary: "private report body", Severity: "high", Component: "API"}
+	form := securityReportForm{Summary: "private report body", Severity: "high", Component: "API", SecurityID: security.SecurityID(fd.installSecret, time.Now())}
 	id, statusToken, err := fd.storeSecurityReport(context.Background(), form)
 	if err != nil {
 		t.Fatalf("storeSecurityReport() error = %v", err)
@@ -82,6 +82,9 @@ func TestStoreSecurityReportUsesProjectPGPKeyWhenConfigured(t *testing.T) {
 	if got.Summary != form.Summary {
 		t.Errorf("decrypted summary = %q, want %q", got.Summary, form.Summary)
 	}
+	if got.SecurityID != "" {
+		t.Error("decrypted report retained the rotating security id")
+	}
 }
 
 func TestStoreSecurityReportUsesAESWhenNoProjectPGPKey(t *testing.T) {
@@ -89,7 +92,7 @@ func TestStoreSecurityReportUsesAESWhenNoProjectPGPKey(t *testing.T) {
 	fd.configDir = t.TempDir()
 	keyBytes := make([]byte, 32)
 	fd.cfg.Server.Security.EncryptionKey = base64.StdEncoding.EncodeToString(keyBytes)
-	form := securityReportForm{Summary: "private report body", Severity: "high", Component: "API"}
+	form := securityReportForm{Summary: "private report body", Severity: "high", Component: "API", SecurityID: security.SecurityID(fd.installSecret, time.Now())}
 	id, statusToken, err := fd.storeSecurityReport(context.Background(), form)
 	if err != nil {
 		t.Fatalf("storeSecurityReport() error = %v", err)
@@ -117,6 +120,9 @@ func TestStoreSecurityReportUsesAESWhenNoProjectPGPKey(t *testing.T) {
 	}
 	if got.Summary != form.Summary {
 		t.Errorf("decrypted summary = %q, want %q", got.Summary, form.Summary)
+	}
+	if got.SecurityID != "" {
+		t.Error("decrypted report retained the rotating security id")
 	}
 }
 

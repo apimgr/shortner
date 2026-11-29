@@ -58,28 +58,91 @@ func (r *Redis) SetLookupObserver(observer CacheLookupObserver) {
 	}
 }
 
-// AllowRate atomically increments a per-class and global fixed-window pair.
-// The returned boolean is false when Redis could not decide and the caller
-// should use its local limiter instead.
-func (r *Redis) AllowRate(classKey, ip string, classLimit, globalLimit int, classWindow, globalWindow time.Duration) (allowed bool, retryAfter int, decided bool) {
+// AllowRate atomically increments a per-class and global weighted-window pair.
+// Keys are HMAC digests and contain no raw identity data.
+func (r *Redis) AllowRate(classKey, globalKey string, classLimit, globalLimit int, classWindow, globalWindow time.Duration, now time.Time) (allowed bool, retryAfter int, decided bool, classState, globalState RateLimitState) {
 	if r == nil || r.client == nil || classLimit <= 0 || globalLimit <= 0 {
-		return false, 0, false
+		return false, 0, false, RateLimitState{}, RateLimitState{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	classKey = r.prefix + "rate:" + classKey
-	globalKey := r.prefix + "rate:global:" + ip
-	result, err := rateLimitScript.Run(ctx, r.client, []string{classKey, globalKey}, classLimit, globalLimit, classWindow.Milliseconds(), globalWindow.Milliseconds()).Slice()
-	if err != nil || len(result) != 3 {
-		return false, 0, false
+	globalKey = r.prefix + "rate:" + globalKey
+	result, err := weightedRateLimitScript.Run(ctx, r.client, []string{classKey, globalKey}, now.UnixMilli(), classLimit, classWindow.Milliseconds(), globalLimit, globalWindow.Milliseconds()).Slice()
+	if err != nil || len(result) != 9 {
+		return false, 0, false, RateLimitState{}, RateLimitState{}
 	}
 	allow, _ := redisInt64(result[0])
 	retryMillis, _ := redisInt64(result[1])
 	hit, _ := redisInt64(result[2])
+	classState = rateLimitState(result[3:6])
+	globalState = rateLimitState(result[6:9])
 	if r.observer != nil {
 		r.observer.RecordCacheLookup("rate_limit", hit == 1)
 	}
-	return allow == 1, int((retryMillis + 999) / 1000), true
+	return allow == 1, int((retryMillis + 999) / 1000), true, classState, globalState
+}
+
+// AllowReportRate atomically increments both browser-report weighted windows.
+// Both keys are already HMAC-derived; raw addresses never enter Redis keys.
+func (r *Redis) AllowReportRate(minuteKey, burstKey string, minuteLimit, burstLimit int, now time.Time) (allowed bool, retryAfter int, decided bool, minuteState, burstState RateLimitState) {
+	if r == nil || r.client == nil || minuteLimit <= 0 || burstLimit <= 0 {
+		return false, 0, false, RateLimitState{}, RateLimitState{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	result, err := reportRateLimitScript.Run(ctx, r.client, []string{
+		r.prefix + "rate:" + minuteKey,
+		r.prefix + "rate:" + burstKey,
+	}, now.UnixMilli(), minuteLimit, (time.Minute).Milliseconds(), burstLimit, (10 * time.Second).Milliseconds()).Slice()
+	if err != nil || len(result) != 9 {
+		return false, 0, false, RateLimitState{}, RateLimitState{}
+	}
+	allow, _ := redisInt64(result[0])
+	retryMillis, _ := redisInt64(result[1])
+	hit, _ := redisInt64(result[2])
+	minuteState = rateLimitState(result[3:6])
+	burstState = rateLimitState(result[6:9])
+	if r.observer != nil {
+		r.observer.RecordCacheLookup("rate_limit", hit == 1)
+	}
+	return allow == 1, int((retryMillis + 999) / 1000), true, minuteState, burstState
+}
+
+// AllowSpecialRate evaluates a single HMAC-keyed strict or authentication
+// counter. When increment is false it checks an existing lockout without
+// charging a successful request.
+func (r *Redis) AllowSpecialRate(key string, limit int, window time.Duration, now time.Time, increment, blockAtLimit bool) (allowed bool, retryAfter int, decided bool, state RateLimitState) {
+	if r == nil || r.client == nil || limit <= 0 || window <= 0 {
+		return false, 0, false, RateLimitState{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	incrementFlag, blockFlag := 0, 0
+	if increment {
+		incrementFlag = 1
+	}
+	if blockAtLimit {
+		blockFlag = 1
+	}
+	result, err := specialRateLimitScript.Run(ctx, r.client, []string{r.prefix + "rate:" + key}, now.UnixMilli(), limit, window.Milliseconds(), incrementFlag, blockFlag).Slice()
+	if err != nil || len(result) != 5 {
+		return false, 0, false, RateLimitState{}
+	}
+	allow, _ := redisInt64(result[0])
+	retryMillis, _ := redisInt64(result[1])
+	state = rateLimitState(result[2:5])
+	if r.observer != nil {
+		r.observer.RecordCacheLookup("rate_limit", state.Count > 1 || state.PrevCount > 0)
+	}
+	return allow == 1, int((retryMillis + 999) / 1000), true, state
+}
+
+func rateLimitState(values []any) RateLimitState {
+	count, _ := redisInt64(values[0])
+	previous, _ := redisInt64(values[1])
+	start, _ := redisInt64(values[2])
+	return RateLimitState{Count: count, PrevCount: previous, WindowStart: start}
 }
 
 // Check verifies the remote cache is still reachable for health reporting.
@@ -121,28 +184,100 @@ func redisStatsPattern(prefix string) string {
 	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`).Replace(prefix) + "*"
 }
 
-var rateLimitScript = redis.NewScript(`
-local classCount = tonumber(redis.call('GET', KEYS[1]) or '0')
-local globalCount = tonumber(redis.call('GET', KEYS[2]) or '0')
-local classLimit = tonumber(ARGV[1])
-local globalLimit = tonumber(ARGV[2])
-if classCount >= classLimit or globalCount >= globalLimit then
-  local ttl = 0
-  if classCount >= classLimit then ttl = redis.call('PTTL', KEYS[1]) end
-  if globalCount >= globalLimit then ttl = math.max(ttl, redis.call('PTTL', KEYS[2])) end
-  ttl = math.max(ttl, 0)
+const weightedRateLimitLua = `
+local now = tonumber(ARGV[1])
+local function update(base, limit, window)
+  local start = math.floor(now / window) * window
+  local elapsed = now - start
+  local currentKey = base .. ':' .. tostring(start)
+  local previousKey = base .. ':' .. tostring(start - window)
+  local previous = tonumber(redis.call('GET', previousKey) or '0')
+  local priorCurrent = tonumber(redis.call('GET', currentKey) or '0')
+  local current = priorCurrent + 1
+  redis.call('SET', currentKey, current, 'PX', window * 2)
+  local weighted = previous * (1 - elapsed / window) + current
+  local allowed = 0
+  if weighted <= limit then allowed = 1 end
   local hit = 0
-  if classCount > 0 or globalCount > 0 then hit = 1 end
-  return {0, ttl, hit}
+  if previous > 0 or priorCurrent > 0 then hit = 1 end
+  return allowed, window - elapsed, hit, current, previous, math.floor(start / 1000)
 end
+local classAllowed, classRetry, classHit, classCount, classPrevious, classStart = update(KEYS[1], tonumber(ARGV[2]), tonumber(ARGV[3]))
+local globalAllowed, globalRetry, globalHit, globalCount, globalPrevious, globalStart = update(KEYS[2], tonumber(ARGV[4]), tonumber(ARGV[5]))
 local hit = 0
-if classCount > 0 or globalCount > 0 then hit = 1 end
-local classNext = redis.call('INCR', KEYS[1])
-if classNext == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[3]) end
-local globalNext = redis.call('INCR', KEYS[2])
-if globalNext == 1 then redis.call('PEXPIRE', KEYS[2], ARGV[4]) end
-return {1, 0, hit}
-`)
+if classHit == 1 or globalHit == 1 then hit = 1 end
+if classAllowed == 1 and globalAllowed == 1 then return {1, 0, hit, classCount, classPrevious, classStart, globalCount, globalPrevious, globalStart} end
+local retry = 0
+if classAllowed == 0 then retry = classRetry end
+if globalAllowed == 0 and globalRetry > retry then retry = globalRetry end
+return {0, retry, hit, classCount, classPrevious, classStart, globalCount, globalPrevious, globalStart}
+`
+
+var weightedRateLimitScript = redis.NewScript(weightedRateLimitLua)
+
+const reportRateLimitLua = `
+local now = tonumber(ARGV[1])
+local minuteLimit = tonumber(ARGV[2])
+local minuteWindow = tonumber(ARGV[3])
+local burstLimit = tonumber(ARGV[4])
+local burstWindow = tonumber(ARGV[5])
+local function update(key, limit, window)
+  local windowStart = math.floor(now / window) * window
+  local elapsed = now - windowStart
+  local currentKey = key .. ':' .. tostring(windowStart)
+  local previousKey = key .. ':' .. tostring(windowStart - window)
+  local previous = tonumber(redis.call('GET', previousKey) or '0')
+  local priorCurrent = tonumber(redis.call('GET', currentKey) or '0')
+  local current = priorCurrent + 1
+  redis.call('SET', currentKey, current, 'PX', window * 2)
+  local weighted = previous * (1 - elapsed / window) + current
+  local retry = window - elapsed
+  local allowed = 0
+  if weighted <= limit then allowed = 1 end
+  local hit = 0
+  if previous > 0 or priorCurrent > 0 then hit = 1 end
+  return allowed, retry, hit, current, previous, math.floor(windowStart / 1000)
+end
+local minuteAllowed, minuteRetry, minuteHit, minuteCount, minutePrevious, minuteStart = update(KEYS[1], minuteLimit, minuteWindow)
+local burstAllowed, burstRetry, burstHit, burstCount, burstPrevious, burstStart = update(KEYS[2], burstLimit, burstWindow)
+local hit = 0
+if minuteHit == 1 or burstHit == 1 then hit = 1 end
+local retry = 0
+if minuteAllowed == 0 then retry = minuteRetry end
+if burstAllowed == 0 and burstRetry > retry then retry = burstRetry end
+if minuteAllowed == 1 and burstAllowed == 1 then return {1, 0, hit, minuteCount, minutePrevious, minuteStart, burstCount, burstPrevious, burstStart} end
+return {0, retry, hit, minuteCount, minutePrevious, minuteStart, burstCount, burstPrevious, burstStart}
+`
+
+var reportRateLimitScript = redis.NewScript(reportRateLimitLua)
+
+const specialRateLimitLua = `
+local now = tonumber(ARGV[1])
+local limit = tonumber(ARGV[2])
+local window = tonumber(ARGV[3])
+local increment = tonumber(ARGV[4]) == 1
+local blockAtLimit = tonumber(ARGV[5]) == 1
+local start = math.floor(now / window) * window
+local elapsed = now - start
+local currentKey = KEYS[1] .. ':' .. tostring(start)
+local previousKey = KEYS[1] .. ':' .. tostring(start - window)
+local previous = tonumber(redis.call('GET', previousKey) or '0')
+local current = tonumber(redis.call('GET', currentKey) or '0')
+if increment then
+  current = current + 1
+  redis.call('SET', currentKey, current, 'PX', window * 2)
+end
+local weighted = previous * (1 - elapsed / window) + current
+local allowed = 0
+if blockAtLimit then
+  if weighted < limit then allowed = 1 end
+elseif weighted <= limit then
+  allowed = 1
+end
+return {allowed, window - elapsed, current, previous, math.floor(start / 1000)}
+`
+
+var specialRateLimitScript = redis.NewScript(specialRateLimitLua)
 
 func redisInt64(value any) (int64, bool) {
 	switch number := value.(type) {
@@ -239,29 +374,22 @@ func redisOptions(cfg RedisOptions) (*redis.Options, error) {
 			query.Del("encrypt")
 		}
 		u.RawQuery = query.Encode()
+		urlUsername, urlPassword := "", ""
 		if u.User != nil {
-			username := u.User.Username()
+			urlUsername = u.User.Username()
 			password, hasPassword := u.User.Password()
 			if !hasPassword {
-				password, username = username, ""
-				u.User = url.UserPassword(username, password)
+				password, urlUsername = urlUsername, ""
 			}
-			cfg.Username, cfg.Password = username, password
+			urlPassword = password
 		}
 		if queryPassword != "" {
-			cfg.Password = queryPassword
-			if cfg.Username == "" {
-				u.User = url.UserPassword("", queryPassword)
-			} else {
-				u.User = url.UserPassword(cfg.Username, queryPassword)
-			}
+			urlPassword = queryPassword
 		}
-		if cfg.Password != "" {
-			if cfg.Username == "" {
-				u.User = url.UserPassword("", cfg.Password)
-			} else {
-				u.User = url.UserPassword(cfg.Username, cfg.Password)
-			}
+		if urlUsername != "" || urlPassword != "" {
+			u.User = url.UserPassword(urlUsername, urlPassword)
+		} else {
+			u.User = nil
 		}
 		parsed, err := redis.ParseURL(u.String())
 		if err != nil {

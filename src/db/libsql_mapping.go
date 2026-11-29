@@ -10,15 +10,15 @@ import (
 )
 
 var serverTableNames = map[string]struct{}{
-	"server_stats": {}, "server_stats_hourly": {}, "links": {}, "clicks": {},
-	"owners": {}, "api_tokens": {}, "api_tokens_legacy": {}, "app_secrets": {},
+	"rate_limits": {}, "server_stats": {}, "server_stats_hourly": {}, "links": {}, "clicks": {},
+	"owners": {}, "api_tokens": {}, "api_tokens_legacy": {}, "app_secrets": {}, "server_state": {},
 	"app_secret_grace": {}, "captcha_challenges": {}, "scheduler_tasks": {},
 	"scheduler_history": {}, "backups": {}, "security_reports": {},
 	"security_thanks": {}, "pgp_keys": {}, "audit_log": {},
 }
 
 var serverIndexNames = map[string]struct{}{
-	"idx_links_short_code": {}, "idx_links_expires_at": {},
+	"idx_rate_limits_window": {}, "idx_links_short_code": {}, "idx_links_expires_at": {},
 	"idx_clicks_link_id": {}, "idx_clicks_timestamp": {},
 	"idx_api_tokens_hash": {}, "idx_api_tokens_prefix": {},
 	"idx_api_tokens_owner": {}, "idx_api_tokens_active": {},

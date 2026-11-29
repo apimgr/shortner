@@ -12,6 +12,7 @@
 - Keep health/version output and its exceptional schema exactly aligned with PART 13.
 - Register every public route in the route contract, OpenAPI, tests, and docs; exclude internal routes.
 - Validate requests and return the exact error/status formats required by PART 14.
+- Keep reporting API media types specific: `csp` accepts `application/csp-report`; `nel` and `default` accept `application/reports+json`; expose the parameterized route and its enum in OpenAPI.
 - Keep REST, GraphQL, Swagger UI/spec, and documented API surfaces synchronized.
 - Apply SSL/TLS and certificate behavior from PART 15 without weakening overlay rules.
 

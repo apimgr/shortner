@@ -76,9 +76,9 @@ func runUpdate(binaryName string, p paths.Paths, command, arg string) int {
 	}
 }
 
-// loadUpdateConfig loads server.yml for the update subcommands. The
-// channel lives in the config file, which AI.md PART 22 makes the single
-// source of truth for it.
+// loadUpdateConfig loads the merged configuration for the update
+// subcommands. The channel is stored in yaml.d/maintenance.yml, per AI.md
+// PART 22 and PART 5.
 func loadUpdateConfig(p paths.Paths) (*config.Config, error) {
 	return config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
 }
@@ -207,8 +207,8 @@ func runUpdateInstall(binaryName string, p paths.Paths) int {
 }
 
 // runUpdateBranch implements `--update branch {stable|beta|devel}`,
-// persisting the channel to server.yml — per AI.md PART 22 the config file
-// is the single source of truth and there is no CLI-side state.
+// persisting the channel to yaml.d/maintenance.yml. The CLI keeps no
+// channel-side state.
 func runUpdateBranch(binaryName string, p paths.Paths, name string) int {
 	name = updater.NormalizeBranch(name)
 	if name == "" {
@@ -231,6 +231,6 @@ func runUpdateBranch(binaryName string, p paths.Paths, name string) int {
 		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
 		return 1
 	}
-	fmt.Printf("Update branch set to %s (%s).\n", name, p.ConfigFile)
+	fmt.Printf("Update branch set to %s (%s).\n", name, filepath.Join(p.Config, "yaml.d", "maintenance.yml"))
 	return 0
 }

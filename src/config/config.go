@@ -408,6 +408,7 @@ type SchedulerTaskYAML struct {
 	Enabled     bool   `yaml:"enabled"`
 	RetryOnFail bool   `yaml:"retry_on_fail"`
 	RetryDelay  string `yaml:"retry_delay"`
+	Timeout     string `yaml:"timeout"`
 	Retention   int    `yaml:"retention,omitempty"`
 }
 
@@ -874,13 +875,15 @@ type TrustedProxies struct {
 
 // RateLimit holds `server.rate_limit`, per AI.md PART 12 "Rate Limiting".
 type RateLimit struct {
-	Read        RateLimitClass `yaml:"read"`
-	Write       RateLimitClass `yaml:"write"`
-	Health      RateLimitClass `yaml:"health"`
-	GlobalBurst int            `yaml:"global_burst"`
+	Read         RateLimitClass `yaml:"read"`
+	Write        RateLimitClass `yaml:"write"`
+	Health       RateLimitClass `yaml:"health"`
+	Strict       RateLimitClass `yaml:"strict"`
+	AuthFailures RateLimitClass `yaml:"auth_failures"`
+	GlobalBurst  int            `yaml:"global_burst"`
 }
 
-// RateLimitClass is one per-minute-per-IP limit tier (read/write/health).
+// RateLimitClass is one configured weighted-window endpoint tier.
 type RateLimitClass struct {
 	Requests int `yaml:"requests"`
 	Window   int `yaml:"window"`
@@ -1021,10 +1024,12 @@ func Default(dbPath string) *Config {
 				},
 			},
 			RateLimit: RateLimit{
-				Read:        RateLimitClass{Requests: 120, Window: 60},
-				Write:       RateLimitClass{Requests: 10, Window: 60},
-				Health:      RateLimitClass{Requests: 120, Window: 60},
-				GlobalBurst: 240,
+				Read:         RateLimitClass{Requests: 120, Window: 60},
+				Write:        RateLimitClass{Requests: 10, Window: 60},
+				Health:       RateLimitClass{Requests: 120, Window: 60},
+				Strict:       RateLimitClass{Requests: 10, Window: 900},
+				AuthFailures: RateLimitClass{Requests: 5, Window: 900},
+				GlobalBurst:  240,
 			},
 			Logs: Logs{
 				Level:    "warn",

@@ -103,6 +103,7 @@ type CLIVersion struct {
 // Autodiscover is the subset of /api/autodiscover the client's self-update
 // flow consumes (AI.md PART 32 "CLI Auto-Update").
 type Autodiscover struct {
+	Version       string                `json:"version"`
 	CLIVersions   map[string]CLIVersion `json:"cli_versions"`
 	CLIMinVersion string                `json:"cli_min_version"`
 }

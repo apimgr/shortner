@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -265,6 +266,16 @@ func isWindowsDrivePath(path string) bool {
 // schema; app_secrets from AI.md PART 11 "Cryptographic Keys"; pgp_keys
 // stores the non-secret metadata from AI.md PART 11 "Keypair properties".
 var createStatements = []string{
+	// Weighted sliding-window request counters, per AI.md PART 10 "Rate
+	// Limiting" and PART 12 "Rate Limiting".
+	`CREATE TABLE IF NOT EXISTS rate_limits (
+		key TEXT PRIMARY KEY,
+		count INTEGER NOT NULL DEFAULT 1,
+		prev_count INTEGER NOT NULL DEFAULT 0,
+		window_start INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
+		updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)`,
 	`CREATE TABLE IF NOT EXISTS server_stats (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		requests_total INTEGER NOT NULL DEFAULT 0
@@ -333,6 +344,11 @@ var createStatements = []string{
 		version    INTEGER NOT NULL DEFAULT 1,
 		updated_at TEXT NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS server_state (
+		key        TEXT PRIMARY KEY,
+		value      TEXT NOT NULL,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)`,
 	`CREATE TABLE IF NOT EXISTS captcha_challenges (
 		id VARCHAR(32) PRIMARY KEY,
 		answer_hash VARCHAR(64) NOT NULL,
@@ -353,7 +369,9 @@ var createStatements = []string{
 		last_status TEXT,
 		last_error  TEXT,
 		run_count   INTEGER NOT NULL DEFAULT 0,
-		fail_count  INTEGER NOT NULL DEFAULT 0
+		fail_count  INTEGER NOT NULL DEFAULT 0,
+		locked_by   TEXT,
+		locked_at   INTEGER
 	)`,
 
 	`CREATE TABLE IF NOT EXISTS scheduler_history (
@@ -388,6 +406,7 @@ var createStatements = []string{
 	`CREATE TABLE IF NOT EXISTS security_reports (
 		tracking_id TEXT PRIMARY KEY,
 		security_id TEXT NOT NULL DEFAULT '',
+		id_window BIGINT NOT NULL,
 		received_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
 		created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
 		updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
@@ -471,6 +490,8 @@ var schemaUpdates = []string{
 	`UPDATE security_reports SET researcher_comment = comments WHERE researcher_comment = '' AND comments <> ''`,
 	`UPDATE security_reports SET disclosure_date = date(disclosure_at, 'unixepoch') WHERE disclosure_date IS NULL AND disclosure_at > 0`,
 	`UPDATE security_reports SET token_last_used = date(last_viewed_at, 'unixepoch') WHERE token_last_used IS NULL AND last_viewed_at > 0`,
+	`ALTER TABLE scheduler_tasks ADD COLUMN locked_by TEXT`,
+	`ALTER TABLE scheduler_tasks ADD COLUMN locked_at INTEGER`,
 	`ALTER TABLE api_tokens ADD COLUMN token_last4 TEXT NOT NULL DEFAULT ''`,
 }
 
@@ -493,6 +514,9 @@ func EnsureSchema(ctx context.Context, sqlDB Handle) error {
 			return fmt.Errorf("db: schema update: %w", err)
 		}
 	}
+	if err := migrateSecurityReportIDWindow(ctx, sqlDB); err != nil {
+		return err
+	}
 	if columnExists(ctx, sqlDB, "security_reports", "sealed") {
 		if err := migrateLegacySecurityReportBodies(ctx, sqlDB); err != nil {
 			return err
@@ -505,6 +529,126 @@ func EnsureSchema(ctx context.Context, sqlDB Handle) error {
 		return fmt.Errorf("db: create security report status index: %w", err)
 	}
 	return nil
+}
+
+// migrateSecurityReportIDWindow adds and backfills the report's 48-hour
+// validation window as one schema transaction. A malformed legacy timestamp
+// aborts the transaction so startup can enter maintenance without guessing.
+func migrateSecurityReportIDWindow(ctx context.Context, sqlDB Handle) error {
+	return WithTransaction(ctx, sqlDB, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `PRAGMA table_info(security_reports)`)
+		if err != nil {
+			return fmt.Errorf("db: inspect security report window schema: %w", err)
+		}
+		hasWindow := false
+		for rows.Next() {
+			var cid, notnull, pk int
+			var name, kind string
+			var defaultValue any
+			if err := rows.Scan(&cid, &name, &kind, &notnull, &defaultValue, &pk); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("db: inspect security report window schema: %w", err)
+			}
+			if name == "id_window" {
+				hasWindow = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("db: inspect security report window schema: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("db: close security report window schema: %w", err)
+		}
+		if !hasWindow {
+			if _, err := tx.ExecContext(ctx, `ALTER TABLE security_reports ADD COLUMN id_window BIGINT`); err != nil {
+				return fmt.Errorf("db: add security report window column: %w", err)
+			}
+		}
+
+		pending, err := tx.QueryContext(ctx, `SELECT tracking_id, created_at FROM security_reports WHERE id_window IS NULL`)
+		if err != nil {
+			return fmt.Errorf("db: read security report window migration rows: %w", err)
+		}
+		type reportWindow struct {
+			id     string
+			window int64
+		}
+		var updates []reportWindow
+		for pending.Next() {
+			var id string
+			var created any
+			if err := pending.Scan(&id, &created); err != nil {
+				_ = pending.Close()
+				return fmt.Errorf("db: read security report window migration row: %w", err)
+			}
+			seconds, ok := parseCreatedAtUnix(created)
+			if !ok {
+				_ = pending.Close()
+				return fmt.Errorf("db: security report %s has an unparseable created_at; refusing to guess its validation window", id)
+			}
+			updates = append(updates, reportWindow{id: id, window: floorWindow(seconds, 172800)})
+		}
+		if err := pending.Err(); err != nil {
+			_ = pending.Close()
+			return fmt.Errorf("db: read security report window migration rows: %w", err)
+		}
+		if err := pending.Close(); err != nil {
+			return fmt.Errorf("db: close security report window migration rows: %w", err)
+		}
+		for _, item := range updates {
+			if _, err := tx.ExecContext(ctx, `UPDATE security_reports SET id_window=? WHERE tracking_id=? AND id_window IS NULL`, item.window, item.id); err != nil {
+				return fmt.Errorf("db: backfill security report %s validation window: %w", item.id, err)
+			}
+		}
+		return nil
+	})
+}
+
+func parseCreatedAtUnix(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	case float64:
+		return int64(v), true
+	case time.Time:
+		return v.UTC().Unix(), true
+	case string:
+		return parseCreatedAtText(v)
+	case []byte:
+		return parseCreatedAtText(string(v))
+	default:
+		return 0, false
+	}
+}
+
+func parseCreatedAtText(value string) (int64, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false
+	}
+	if unix, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return unix, true
+	}
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999Z07:00", "2006-01-02 15:04:05.999999999", "2006-01-02"} {
+		if stamp, err := time.Parse(layout, value); err == nil {
+			return stamp.UTC().Unix(), true
+		}
+		if stamp, err := time.ParseInLocation(layout, value, time.UTC); err == nil {
+			return stamp.UTC().Unix(), true
+		}
+	}
+	return 0, false
+}
+
+func floorWindow(seconds, window int64) int64 {
+	quotient := seconds / window
+	if seconds < 0 && seconds%window != 0 {
+		quotient--
+	}
+	return quotient
 }
 
 func ensureTokenPublicIDs(ctx context.Context, sqlDB Handle) error {

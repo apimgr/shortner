@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/sanitize"
 	"github.com/apimgr/shortner/src/config"
 )
 
 func (fd *frontendDeps) operatorVariables(r *http.Request) footerVariables {
-	overlay := fd.resolver.IsOverlay(r)
 	onionAddress := fd.resolver.overlayHost(OverlayTor)
 	i2pAddress := fd.resolver.overlayHost(OverlayI2P)
 	if !fd.cfg.Server.Tor.Expose {
@@ -23,11 +23,11 @@ func (fd *frontendDeps) operatorVariables(r *http.Request) footerVariables {
 		i2pAddress = ""
 	}
 	return footerVariables{
-		currentYear:    strconv.Itoa(overlayTime(time.Now(), overlay).Year()),
+		currentYear:    strconv.Itoa(i18n.TimeInRequestZone(r, time.Now()).Year()),
 		projectName:    projectInfo.Name,
 		projectOrg:     "apimgr",
 		projectVersion: fd.version,
-		buildDateTime:  footerBuildDateTime(fd.buildDate, overlay),
+		buildDateTime:  footerBuildDateTime(fd.buildDate, r, langFromContext(r)),
 		onionAddress:   onionAddress,
 		i2pAddress:     i2pAddress,
 	}

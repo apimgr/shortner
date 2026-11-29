@@ -12,6 +12,8 @@
 - Run Go toolchain work through the approved `casjaysdev/go:latest` Docker image.
 - Keep build outputs in the configured ignored binary/release directories and runtime data in project-scoped OS temp paths.
 - Keep target names, help output, and documented commands accurate.
+- For release archives, create SHA-256 and SHA-512 manifests from the staged asset list, including every other release asset and excluding both manifests themselves.
+- `make test` runs local toolchain checks and the basic binary tier; provider-specific security and policy jobs are CI-only, so a green local gate does not claim CI is green.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |

@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"runtime"
 	"strings"
 
@@ -140,13 +141,13 @@ func printHelp(w io.Writer, binaryName, lang string) error {
 // printVersion writes the client --version output. AI.md PART 32 requires
 // the same layout as the server binary, showing the ACTUAL binary name.
 func printVersion(w io.Writer, binaryName, lang string) error {
+	nameVersion := i18n.TranslateFormat(lang, "version.name_version", map[string]string{
+		"project_name":    binaryName,
+		"project_version": version.Version,
+	}) + " (" + shortCommitID() + ")"
 	lines := []string{
-		i18n.TranslateFormat(lang, "version.name_version", map[string]string{
-			"project_name":    binaryName,
-			"project_version": version.Version,
-		}),
+		nameVersion,
 		i18n.TranslateFormat(lang, "version.built", map[string]string{"build_date": version.BuildDate}),
-		i18n.TranslateFormat(lang, "version.commit", map[string]string{"commit": version.CommitID}),
 		i18n.TranslateFormat(lang, "version.go", map[string]string{"go_version": runtime.Version()}),
 		i18n.TranslateFormat(lang, "version.os_arch", map[string]string{
 			"goos":   runtime.GOOS,
@@ -159,4 +160,54 @@ func printVersion(w io.Writer, binaryName, lang string) error {
 		}
 	}
 	return nil
+}
+
+func shortCommitID() string {
+	commit := version.CommitID
+	if len(commit) > 7 {
+		return commit[:7]
+	}
+	return commit
+}
+
+func printVersionServer(out, errOut io.Writer, lang, serverURL, serverVersion string) error {
+	compatibility := i18n.Translate(lang, "version.compatibility_unknown")
+	cliMajor, cliOK := versionParts(version.Version)
+	serverMajor, serverOK := versionParts(serverVersion)
+	majorMismatch := cliOK && serverOK && cliMajor[0] != serverMajor[0]
+	switch {
+	case cliOK && serverOK && !majorMismatch:
+		compatibility = i18n.Translate(lang, "version.compatible")
+	case majorMismatch:
+		compatibility = i18n.Translate(lang, "version.major_mismatch")
+	}
+	if _, writeErr := fmt.Fprintln(out); writeErr != nil {
+		return fmt.Errorf("write version output: %w", writeErr)
+	}
+	if _, writeErr := fmt.Fprintln(out, i18n.TranslateFormat(lang, "version.server", map[string]string{"url": safeServerLabel(serverURL)})); writeErr != nil {
+		return fmt.Errorf("write version output: %w", writeErr)
+	}
+	if _, writeErr := fmt.Fprintln(out, i18n.TranslateFormat(lang, "version.server_version", map[string]string{"version": serverVersion, "compatibility": compatibility})); writeErr != nil {
+		return fmt.Errorf("write version output: %w", writeErr)
+	}
+	if majorMismatch {
+		if _, writeErr := fmt.Fprintln(errOut, i18n.TranslateFormat(lang, "version.warning_major_mismatch", map[string]string{
+			"cli_major":    fmt.Sprint(cliMajor[0]),
+			"server_major": fmt.Sprint(serverMajor[0]),
+		})); writeErr != nil {
+			return fmt.Errorf("write version warning: %w", writeErr)
+		}
+	}
+	return nil
+}
+
+func safeServerLabel(serverURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(serverURL))
+	if err != nil {
+		return serverURL
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return strings.TrimSuffix(parsed.String(), "/")
 }

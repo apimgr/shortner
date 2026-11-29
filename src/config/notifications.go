@@ -43,7 +43,8 @@ type NotificationsWebUI struct {
 	// Position is one of top-right, top-left, bottom-right, bottom-left.
 	Position string `yaml:"position"`
 	// Duration is the auto-dismiss time in seconds (0 = manual dismiss).
-	Duration int `yaml:"duration"`
+	Duration        int `yaml:"duration"`
+	WarningDuration int `yaml:"warning_duration"`
 }
 
 // EmailNotifications holds `server.notifications.email`.
@@ -123,8 +124,9 @@ var webUIPositions = []string{"top-right", "top-left", "bottom-right", "bottom-l
 func DefaultNotifications() Notifications {
 	return Notifications{
 		WebUI: NotificationsWebUI{
-			Position: "top-right",
-			Duration: 5,
+			Position:        "top-right",
+			Duration:        3,
+			WarningDuration: 5,
 		},
 		Email: EmailNotifications{
 			SMTP: SMTP{
@@ -203,6 +205,11 @@ func validateNotifications(cfg *Config, defaults *Config) []string {
 		warnings = append(warnings, "invalid server.notifications.webui.duration "+
 			strconv.Itoa(n.WebUI.Duration)+", using default "+strconv.Itoa(def.WebUI.Duration))
 		n.WebUI.Duration = def.WebUI.Duration
+	}
+	if n.WebUI.WarningDuration < 0 {
+		warnings = append(warnings, "invalid server.notifications.webui.warning_duration "+
+			strconv.Itoa(n.WebUI.WarningDuration)+", using default "+strconv.Itoa(def.WebUI.WarningDuration))
+		n.WebUI.WarningDuration = def.WebUI.WarningDuration
 	}
 
 	n.Email.SMTP.TLS = validateEnum("server.notifications.email.smtp.tls",

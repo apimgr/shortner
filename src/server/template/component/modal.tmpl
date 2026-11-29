@@ -3,7 +3,7 @@
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="decision" value="custom">
 <section class="section-card" aria-labelledby="consent-preferences-title">
-<h2 id="consent-preferences-title">{{t .Base.Lang "cookie_consent.preferences_title"}}</h2>
+<h2 class="section-card-title" id="consent-preferences-title">{{t .Base.Lang "cookie_consent.preferences_title"}}</h2>
 <div class="form-group">
 <label><input type="checkbox" checked disabled> {{t .Base.Lang "cookie_consent.essential"}} &mdash; {{.Base.CookieEssentialDescription}}</label>
 </div>

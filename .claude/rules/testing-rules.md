@@ -11,9 +11,12 @@
 
 ## CRITICAL - ALWAYS DO
 - Run unit checks through the approved Go container and test/lint wrapper; use the project scripts for Docker/Incus/E2E suites.
+- `make test` covers local toolchain gates plus the basic binary tier; secret scans, workflow policy, and conditional image scans are provider-specific CI checks and must not be claimed as locally passed.
+- Test metrics with default bearer-token enforcement and with the explicit unauthenticated setting enabled only in an isolated firewalled test instance; then restore defaults and verify rejection.
 - Achieve at least 60% Go coverage and cover every endpoint/integration route.
 - Keep MkDocs Material and ReadTheDocs configuration/pages current for installation, configuration, API, CLI, security, integrations, development, and translation.
 - Maintain locale parity and WCAG 2.1 AA behavior, including keyboard and screen-reader support.
+- Format request-aware dates in UTC for Tor requests and in the configured server timezone for other requests; requestless code must pass an explicit IANA zone and never use the host's implicit local timezone.
 - Keep test runtime data in `${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX/` and clean only artifacts created by this task.
 
 ## KEY DECISIONS (pre-answered)
