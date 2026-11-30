@@ -8,6 +8,9 @@ managed. Owners may create linked tokens for integrations. Every link has a full
 click-analytics page, with anonymized IPs, so link owners can see traffic without
 exposing visitor identity.
 
+The GeoIP content-restriction resource type is `link`; its immutable canonical
+ID is the decimal `links.id` primary key.
+
 ## Project variables
 
 project_name:    shortner

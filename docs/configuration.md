@@ -4,7 +4,9 @@ Configuration is merged from `server.yml`, optional ordered files in
 `yaml.d/`, and `secrets.yml` (which has the final precedence). `server.yml`
 contains this node's listener and identity settings. At startup, legacy area
 settings are migrated into `yaml.d/`, with the original preserved as
-`server.yml.bak`. See
+`server.yml.bak`. Credential migrations also preserve each changed source as
+`{source}.bak` before moving values into `secrets.yml`; a failed encrypted DNS
+credential conversion leaves the original value in place. See
 [Installation](installation.md#filesystem-paths) for where it lands on each
 platform.
 
@@ -989,6 +991,7 @@ server:
         scheduler_error: true
         update_available: false
         update_installed: true
+        maintenance_recovered: false
     disk_low:
       enabled: true
       threshold_percent: 85
