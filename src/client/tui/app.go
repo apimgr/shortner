@@ -14,6 +14,7 @@ import (
 
 	"github.com/apimgr/shortner/src/client/api"
 	"github.com/apimgr/shortner/src/common/display"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/terminal"
 )
 
@@ -55,6 +56,7 @@ type (
 type model struct {
 	ctx      context.Context
 	client   *api.Client
+	lang     string
 	styles   TUIStyles
 	symbols  Symbols
 	layout   LayoutConfig
@@ -95,7 +97,7 @@ type model struct {
 // quits.
 func Run(ctx context.Context, opts Options) error {
 	if opts.Client == nil {
-		return fmt.Errorf("no server configured")
+		return fmt.Errorf("%s", i18n.Translate(opts.Lang, "client.no_server_configured"))
 	}
 
 	size := terminal.GetTerminalSize()
@@ -121,6 +123,7 @@ func Run(ctx context.Context, opts Options) error {
 	m := model{
 		ctx:      ctx,
 		client:   opts.Client,
+		lang:     opts.Lang,
 		styles:   stylesForTheme(opts.Theme),
 		symbols:  symbols,
 		sizeMode: size.Mode,
@@ -276,13 +279,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.owner = msg.link.OwnerToken
 		m.detail = &msg.link.Link
 		m.view = viewDetail
-		m.status = "Created " + msg.link.ShortCode + " — save the owner token now, it is shown once."
+		m.status = i18n.TranslateFormat(m.lang, "client.tui.created_status", map[string]string{"slug": msg.link.ShortCode})
 		return m, m.loadLinks(m.page)
 
 	case deletedMsg:
 		m.loading = false
 		m.err = nil
-		m.status = "Deleted " + msg.slug
+		m.status = i18n.TranslateFormat(m.lang, "client.deleted", map[string]string{"slug": msg.slug})
 		m.view = viewList
 		return m, m.loadLinks(m.page)
 
@@ -342,7 +345,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.deleteLink(slug)
 		default:
 			m.confirm = ""
-			m.status = "Aborted."
+			m.status = i18n.Translate(m.lang, "client.aborted")
 			return m, nil
 		}
 	}
@@ -402,13 +405,13 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.loadLinks(m.page)
 	case "/":
 		m.searching = true
-		m.input.Placeholder = "search short code or destination"
+		m.input.Placeholder = i18n.Translate(m.lang, "client.tui.search_placeholder")
 		m.input.SetValue("")
 		m.input.Focus()
 		return m, textinput.Blink
 	case "c":
 		m.creating = true
-		m.input.Placeholder = "https://example.com/page-to-shorten"
+		m.input.Placeholder = i18n.Translate(m.lang, "client.tui.url_placeholder")
 		m.input.SetValue("")
 		m.input.Focus()
 		return m, textinput.Blink
@@ -498,7 +501,7 @@ func (m model) View() string {
 		b.WriteString("\n" + m.input.View() + "\n")
 	}
 	if m.confirm != "" {
-		b.WriteString("\n" + m.styles.Warning.Render("Delete "+m.confirm+" permanently? [y/N]") + "\n")
+		b.WriteString("\n" + m.styles.Warning.Render(i18n.TranslateFormat(m.lang, "client.confirm_delete", map[string]string{"slug": m.confirm})) + "\n")
 	}
 	if m.err != nil {
 		b.WriteString("\n" + m.styles.Error.Render(m.symbols.Error+" "+m.err.Error()) + "\n")
@@ -525,19 +528,19 @@ func (m model) header() string {
 // footer renders the key hints, abbreviated on narrow terminals.
 func (m model) footer() string {
 	if m.layout.UseAbbrev {
-		return m.styles.Muted.Render("?:help q:quit")
+		return m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.footer_short"))
 	}
 	return m.styles.Muted.Render(
-		"j/k move  enter open  c create  s stats  d delete  / search  n/p page  r refresh  H health  ?:help  q:quit")
+		i18n.Translate(m.lang, "client.tui.footer_full"))
 }
 
 // listView renders the paginated link list.
 func (m model) listView() string {
 	if m.loading && len(m.filtered) == 0 {
-		return m.styles.Muted.Render("Loading ...")
+		return m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.loading"))
 	}
 	if len(m.filtered) == 0 {
-		return m.styles.Muted.Render("No links yet. Press 'c' to create one.")
+		return m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.empty_links"))
 	}
 
 	width := m.truncateWidth()
@@ -566,7 +569,7 @@ func (m model) listView() string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString(m.styles.Muted.Render(fmt.Sprintf("page %d/%d  %d links", m.page, maxInt(m.pages, 1), m.total)))
+	b.WriteString(m.styles.Muted.Render(i18n.TranslateFormat(m.lang, "client.tui.pagination", map[string]string{"page": fmt.Sprint(m.page), "pages": fmt.Sprint(maxInt(m.pages, 1)), "total": fmt.Sprint(m.total)})))
 	return b.String()
 }
 
@@ -574,17 +577,17 @@ func (m model) listView() string {
 // this session just created it.
 func (m model) detailView() string {
 	if m.detail == nil {
-		return m.styles.Muted.Render("No link selected.")
+		return m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.no_link_selected"))
 	}
 	rows := [][2]string{
-		{"Short code", m.detail.ShortCode},
-		{"Short URL", m.detail.ShortURL},
-		{"Destination", m.detail.DestinationURL},
-		{"Created", m.detail.CreatedAt},
-		{"Clicks", fmt.Sprintf("%d", m.detail.ClickCount)},
+		{i18n.Translate(m.lang, "client.tui.short_code"), m.detail.ShortCode},
+		{i18n.Translate(m.lang, "client.tui.short_url"), m.detail.ShortURL},
+		{i18n.Translate(m.lang, "client.tui.destination"), m.detail.DestinationURL},
+		{i18n.Translate(m.lang, "client.tui.created"), m.detail.CreatedAt},
+		{i18n.Translate(m.lang, "client.tui.clicks"), fmt.Sprintf("%d", m.detail.ClickCount)},
 	}
 	if m.detail.ExpiresAt != nil {
-		rows = append(rows, [2]string{"Expires", *m.detail.ExpiresAt})
+		rows = append(rows, [2]string{i18n.Translate(m.lang, "client.tui.expires"), *m.detail.ExpiresAt})
 	}
 
 	var b strings.Builder
@@ -594,8 +597,8 @@ func (m model) detailView() string {
 		b.WriteString("\n")
 	}
 	if m.owner != "" {
-		b.WriteString("\n" + m.styles.Warning.Render("Owner token: "+m.owner) + "\n")
-		b.WriteString(m.styles.Warning.Render("Save it now — it is shown once and cannot be recovered.") + "\n")
+		b.WriteString("\n" + m.styles.Warning.Render(i18n.TranslateFormat(m.lang, "client.tui.owner_token", map[string]string{"token": m.owner})) + "\n")
+		b.WriteString(m.styles.Warning.Render(i18n.Translate(m.lang, "client.tui.owner_token_warning")) + "\n")
 	}
 	return b.String()
 }
@@ -603,20 +606,20 @@ func (m model) detailView() string {
 // statsView renders click analytics for the selected link.
 func (m model) statsView() string {
 	if m.stats == nil {
-		return m.styles.Muted.Render("No statistics loaded.")
+		return m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.no_stats"))
 	}
 	var b strings.Builder
-	b.WriteString(m.styles.Title.Render("Stats for "+m.stats.ShortCode) + "\n")
-	b.WriteString(m.styles.Base.Render(fmt.Sprintf("Total clicks: %d", m.stats.TotalClicks)) + "\n")
+	b.WriteString(m.styles.Title.Render(i18n.TranslateFormat(m.lang, "client.tui.stats_title", map[string]string{"slug": m.stats.ShortCode})) + "\n")
+	b.WriteString(m.styles.Base.Render(i18n.TranslateFormat(m.lang, "client.tui.total_clicks", map[string]string{"count": fmt.Sprint(m.stats.TotalClicks)})) + "\n")
 
 	if len(m.stats.TimeSeries) > 0 {
-		b.WriteString("\n" + m.styles.Muted.Render("Recent days") + "\n")
+		b.WriteString("\n" + m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.recent_days")) + "\n")
 		for _, point := range m.stats.TimeSeries {
 			fmt.Fprintf(&b, "  %-12s %s %d\n", point.Date, m.symbols.Bullet, point.Count)
 		}
 	}
 	if len(m.stats.Referrers) > 0 {
-		b.WriteString("\n" + m.styles.Muted.Render("Referrers") + "\n")
+		b.WriteString("\n" + m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.referrers")) + "\n")
 		keys := make([]string, 0, len(m.stats.Referrers))
 		for key := range m.stats.Referrers {
 			keys = append(keys, key)
@@ -632,7 +635,7 @@ func (m model) statsView() string {
 		}
 	}
 	if len(m.stats.Recent) > 0 {
-		b.WriteString("\n" + m.styles.Muted.Render("Recent clicks") + "\n")
+		b.WriteString("\n" + m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.recent_clicks")) + "\n")
 		for _, click := range m.stats.Recent {
 			fmt.Fprintf(&b, "  %-24s %-16s %s\n", click.Timestamp, click.Country, truncate(click.Referrer, 40))
 		}
@@ -643,15 +646,15 @@ func (m model) statsView() string {
 // healthView renders the server's health document.
 func (m model) healthView() string {
 	if m.health == nil {
-		return m.styles.Muted.Render("No health data loaded.")
+		return m.styles.Muted.Render(i18n.Translate(m.lang, "client.tui.no_health"))
 	}
 	rows := [][2]string{
-		{"Project", m.health.Project.Name},
-		{"Status", m.health.Status},
-		{"Version", m.health.Version},
-		{"Go", m.health.GoVersion},
-		{"Mode", m.health.Mode},
-		{"Uptime", m.health.Uptime},
+		{i18n.Translate(m.lang, "client.tui.project"), m.health.Project.Name},
+		{i18n.Translate(m.lang, "client.tui.status"), m.health.Status},
+		{i18n.Translate(m.lang, "client.tui.version"), m.health.Version},
+		{i18n.Translate(m.lang, "client.tui.go"), m.health.GoVersion},
+		{i18n.Translate(m.lang, "client.tui.mode"), m.health.Mode},
+		{i18n.Translate(m.lang, "client.tui.uptime"), m.health.Uptime},
 	}
 	var b strings.Builder
 	for _, row := range rows {
@@ -665,22 +668,22 @@ func (m model) healthView() string {
 // helpView lists every keyboard shortcut.
 func (m model) helpView() string {
 	rows := [][2]string{
-		{"j / k, up / down", "move the selection"},
-		{"g / G", "jump to first / last"},
-		{"enter, l", "open the selected link"},
-		{"esc, h", "back to the list"},
-		{"c", "create a short link"},
-		{"s", "click statistics"},
-		{"d", "delete (asks to confirm)"},
-		{"/", "search the loaded page"},
-		{"n / p", "next / previous page"},
-		{"r", "refresh"},
-		{"H", "server health"},
-		{"?", "toggle this help"},
-		{"q, ctrl+c", "quit"},
+		{"j / k, up / down", i18n.Translate(m.lang, "client.tui.help_move")},
+		{"g / G", i18n.Translate(m.lang, "client.tui.help_jump")},
+		{"enter, l", i18n.Translate(m.lang, "client.tui.help_open")},
+		{"esc, h", i18n.Translate(m.lang, "client.tui.help_back")},
+		{"c", i18n.Translate(m.lang, "client.tui.help_create")},
+		{"s", i18n.Translate(m.lang, "client.tui.help_stats")},
+		{"d", i18n.Translate(m.lang, "client.tui.help_delete")},
+		{"/", i18n.Translate(m.lang, "client.tui.help_search")},
+		{"n / p", i18n.Translate(m.lang, "client.tui.help_pages")},
+		{"r", i18n.Translate(m.lang, "client.tui.help_refresh")},
+		{"H", i18n.Translate(m.lang, "client.tui.help_health")},
+		{"?", i18n.Translate(m.lang, "client.tui.help_toggle")},
+		{"q, ctrl+c", i18n.Translate(m.lang, "client.tui.help_quit")},
 	}
 	var b strings.Builder
-	b.WriteString(m.styles.Title.Render("Keyboard") + "\n")
+	b.WriteString(m.styles.Title.Render(i18n.Translate(m.lang, "client.tui.keyboard")) + "\n")
 	for _, row := range rows {
 		b.WriteString(m.styles.Muted.Render(fmt.Sprintf("  %-18s", row[0])))
 		b.WriteString(m.styles.Base.Render(row[1]))

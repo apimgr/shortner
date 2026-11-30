@@ -2,11 +2,14 @@
 
 package cmd
 
-import "github.com/apimgr/shortner/src/client/gui"
+import (
+	"github.com/apimgr/shortner/src/client/gui"
+	"github.com/apimgr/shortner/src/common/i18n"
+)
 
 func runGUI(r *runner) (int, bool) {
-	if err := gui.RunDashboard(r.client, r.cfg.Server.Primary); err != nil {
-		r.printer.Error("GUI closed: %v", err)
+	if err := gui.RunDashboard(r.client, r.cfg.Server.Primary, r.lang); err != nil {
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.gui_closed", map[string]string{"error": err.Error()}))
 		return ExitError, true
 	}
 	return ExitOK, true

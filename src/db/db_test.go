@@ -180,6 +180,8 @@ func TestEnsureSchemaMigratesLegacySecurityReportBodies(t *testing.T) {
 }
 
 func TestEnsureSchemaRejectsUnparseableSecurityReportWindowAtomically(t *testing.T) {
+	schemaMigrationDegraded.Store(false)
+	t.Cleanup(func() { schemaMigrationDegraded.Store(false) })
 	sqlDB, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +200,11 @@ func TestEnsureSchemaRejectsUnparseableSecurityReportWindowAtomically(t *testing
 	if _, err := sqlDB.Exec(`INSERT INTO security_reports (tracking_id, received_at, created_at, severity, component, sealed) VALUES ('sec_badcreatedat', 1, 'not-a-time', 'low', 'api', 'ciphertext')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureSchema(context.Background(), sqlDB); err == nil {
-		t.Fatal("EnsureSchema() succeeded with an unparseable created_at")
+	if err := EnsureSchema(context.Background(), sqlDB); err != nil {
+		t.Fatalf("EnsureSchema() returned an error instead of entering maintenance: %v", err)
+	}
+	if !SchemaMigrationDegraded() {
+		t.Fatal("schema migration failure did not mark degraded maintenance")
 	}
 	if columnExists(context.Background(), sqlDB, "security_reports", "id_window") {
 		t.Fatal("failed schema migration left id_window behind; want transactional rollback")
@@ -659,6 +664,18 @@ func TestListLinks(t *testing.T) {
 	if len(empty) != 0 {
 		t.Errorf("len(empty) = %d, want 0", len(empty))
 	}
+	filtered, filteredTotal, err := ListLinksExcludingIDs(ctx, sqlDB, 10, 0, []int64{created[2].ID})
+	if err != nil {
+		t.Fatalf("ListLinksExcludingIDs() error = %v", err)
+	}
+	if filteredTotal != 4 || len(filtered) != 4 {
+		t.Fatalf("filtered total/items = %d/%d, want 4/4", filteredTotal, len(filtered))
+	}
+	for _, item := range filtered {
+		if item.ID == created[2].ID {
+			t.Fatal("restricted ID appeared in filtered links")
+		}
+	}
 }
 
 func TestRecordClickAndList(t *testing.T) {
@@ -1034,7 +1051,7 @@ func TestSecurityReportOperatorWorkflow(t *testing.T) {
 	sqlDB := openTestDB(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
-	report := SecurityReport{TrackingID: "sec_0123456789abcdef", ReceivedAt: now.Add(-time.Hour), Severity: "high", Component: "api", Sealed: "ciphertext"}
+	report := SecurityReport{TrackingID: "sec_0123456789abcdef", ReceivedAt: now.Add(-time.Hour), Severity: "high", Component: "api", Sealed: "ciphertext", ResearcherLanguage: "es"}
 	if err := InsertSecurityReport(ctx, sqlDB, report); err != nil {
 		t.Fatal(err)
 	}
@@ -1046,7 +1063,7 @@ func TestSecurityReportOperatorWorkflow(t *testing.T) {
 	comment := "We are reviewing this report."
 	disclosure := now.AddDate(0, 1, 0)
 	updated, old, err := UpdateSecurityReport(ctx, sqlDB, report.TrackingID, SecurityReportUpdate{Status: &next, Comments: &comment, DisclosureAt: &disclosure}, now)
-	if err != nil || old != StatusReceived || updated.Status != StatusTriaged || updated.Comments != comment || !updated.UpdatedAt.Equal(now) {
+	if err != nil || old != StatusReceived || updated.Status != StatusTriaged || updated.Comments != comment || updated.ResearcherLanguage != "es" || !updated.UpdatedAt.Equal(now) {
 		t.Fatalf("UpdateSecurityReport() = (%+v, %q, %v)", updated, old, err)
 	}
 	back := StatusReceived

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @@License      : WTFPL
+# @@License      : MIT
 # @@Description  : In-container integration suite for shortner (AI.md PART 28)
 #
 # This script runs INSIDE the disposable test container (alpine via
@@ -16,10 +16,16 @@
 #   SUITE_HOST     listen address, default 127.0.0.1
 #   SUITE_API      API version prefix segment, default v1
 #   SUITE_NAME     expected binary name, default shortner
+#   SUITE_CURL_TIMEOUT per-request HTTP timeout in seconds, default 10
 
 set -eo pipefail
 
-suite_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+suite_script_path="${BASH_SOURCE[0]}"
+case "$suite_script_path" in
+  /*) ;;
+  *) suite_script_path="$PWD/$suite_script_path" ;;
+esac
+suite_dir="$(cd "${suite_script_path%/*}" && pwd -P)"
 # shellcheck source=tests/assert.sh
 # shellcheck disable=SC1091
 . "$suite_dir/assert.sh"
@@ -38,6 +44,9 @@ config_file="$root/config/server.yml"
 log_file="$root/logs/server.log"
 server_pid=""
 operator_token=""
+SUITE_AUTO_CODE=""
+SUITE_AUTO_OWNER=""
+SUITE_CUSTOM_OWNER=""
 
 mkdir -p "$root/config" "$root/data" "$root/logs" "$root/rename"
 
@@ -58,15 +67,19 @@ last_body=""
 last_headers=""
 __request() {
   local raw
-  raw="$(curl -q -LSs --max-redirs 0 --max-time "${CURL_TIMEOUT:-10}" -D "$root/.headers" -w '\n%{http_code}' "$@" 2>/dev/null || true)"
+  raw="$(curl -q -LSs --max-redirs 0 --max-time "${SUITE_CURL_TIMEOUT:-10}" -D "$root/.headers" -w '\n%{http_code}' "$@" 2>/dev/null || true)"
   last_status="${raw##*$'\n'}"
   last_body="${raw%$'\n'*}"
-  last_headers="$(cat "$root/.headers" 2>/dev/null || true)"
+  if [ -r "$root/.headers" ]; then
+    last_headers="$(<"$root/.headers")"
+  else
+    last_headers=""
+  fi
 }
 
 # __status_of {curl args...} — echoes only the HTTP status code.
 __status_of() {
-  curl -q -LSs --max-redirs 0 --max-time "${CURL_TIMEOUT:-10}" -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || echo 000
+  curl -q -LSs --max-redirs 0 --max-time "${SUITE_CURL_TIMEOUT:-10}" -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || echo 000
 }
 
 # __header_of {name} — echoes a response header from the last request.
@@ -166,7 +179,7 @@ __stop_server() {
 # deterministic health checks. These settings live in yaml.d, not server.yml.
 __relax_config() {
   local tmp config_dir security_file privacy_file overlay_file
-  config_dir="$(dirname "$config_file")"
+  config_dir="${config_file%/*}"
   security_file="$config_dir/yaml.d/security.yml"
   privacy_file="$config_dir/yaml.d/privacy.yml"
   tmp="$root/.security.yml.limits"
@@ -313,7 +326,7 @@ __test_first_run() {
   fi
 
   local secrets_file
-  secrets_file="$(dirname "$config_file")/secrets.yml"
+  secrets_file="${config_file%/*}/secrets.yml"
   operator_token="$(awk '/^[[:space:]]*token:[[:space:]]*[^[:space:]]/ { sub(/^[[:space:]]*token:[[:space:]]*/, ""); gsub(/["'"'"']/, ""); print; exit }' "$secrets_file")"
   __assert_nonempty "server.token generated in secrets.yml" "$operator_token"
 }
@@ -326,7 +339,12 @@ __test_health_endpoints() {
   __request "$api_url/server/healthz" -H 'Accept: application/json'
   __assert_status "GET /api/$api/server/healthz returns 200" 200
   __assert_eq "missing enabled GeoIP datasets degrade health" "degraded" "$(__json_get '.status // .data.status')"
-  __assert_eq "missing GeoIP country database reports an error check" "error" "$(__json_get '.checks.geoip_country // .data.checks.geoip_country')"
+  local country_status
+  country_status="$(__json_get '.checks.geoip_country // .data.checks.geoip_country')"
+  case "$country_status" in
+    ok | degraded) __pass "GeoIP country database reports a valid freshness status" ;;
+    *) __fail "GeoIP country database reports a valid freshness status (got '$country_status')" ;;
+  esac
 
   __request "$base_url/server/healthz" -H 'Accept: text/plain'
   __assert_status "GET /server/healthz returns 200" 200
@@ -387,9 +405,12 @@ __test_frontend_pages() {
   __section "Frontend pages (PART 16)"
   local page
   __request "$base_url/server" -H 'Accept: text/html' -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64)'
-  __assert_status "GET /server redirects to the about page" 301
-  __assert_contains "/server redirect targets /server/about" "/server/about" "$last_headers"
-  for page in / /server/about /server/privacy /server/terms /server/help /server/docs/swagger /server/docs/graphql /server/contact /server/security /server/security/policy /server/security/thanks /server/dpo /server/ccpa /server/preferences /server/preferences/tokens /server/preferences/sync /list; do
+  __assert_status "GET /server is not a legacy redirect" 404
+  for page in \
+    / /server/about /server/privacy /server/terms /server/help \
+    /server/docs/swagger /server/docs/graphql /server/contact /server/security \
+    /server/security/policy /server/security/thanks /server/dpo /server/ccpa \
+    /server/preferences /server/preferences/tokens /server/preferences/sync /list; do
     __request "$base_url$page" -H 'Accept: text/html' -H 'User-Agent: Mozilla/5.0 (X11; Linux x86_64)'
     if [ "$last_status" = "200" ]; then
       __assert_contains "GET $page renders HTML" "<!DOCTYPE" "$last_body"

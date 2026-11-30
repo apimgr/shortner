@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -13,12 +14,11 @@ type SitemapLink struct {
 }
 
 // ListSitemapLinks returns a stable page of links that currently resolve.
-func ListSitemapLinks(ctx context.Context, sqlDB Handle, limit, offset int, now time.Time) ([]SitemapLink, int64, error) {
+func ListSitemapLinks(ctx context.Context, sqlDB Handle, limit, offset int, now time.Time) (links []SitemapLink, total int64, resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	cutoff := now.UTC().Unix()
-	var total int64
 	if err := sqlDB.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM links WHERE expires_at IS NULL OR expires_at > ?`, cutoff).Scan(&total); err != nil {
 		return nil, 0, HandleQueryError(err)
@@ -30,9 +30,13 @@ func ListSitemapLinks(ctx context.Context, sqlDB Handle, limit, offset int, now 
 	if err != nil {
 		return nil, 0, HandleQueryError(err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, HandleQueryError(err))
+		}
+	}()
 
-	links := make([]SitemapLink, 0, limit)
+	links = make([]SitemapLink, 0, limit)
 	for rows.Next() {
 		var link SitemapLink
 		var createdAt int64

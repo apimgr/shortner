@@ -21,6 +21,7 @@ func newTestClient(t *testing.T, server *httptest.Server) *Client {
 		APIVersion: "v1",
 		UserAgent:  "shortner-cli/test",
 		Token:      "own-example",
+		Language:   "fr",
 		Timeout:    5 * time.Second,
 	})
 }
@@ -70,7 +71,7 @@ func TestNoServerConfigured(t *testing.T) {
 // TestCreateLinkSendsRequestAndHeaders exercises the happy path plus the
 // User-Agent, Accept, Content-Type, and Authorization headers.
 func TestCreateLinkSendsRequestAndHeaders(t *testing.T) {
-	var gotMethod, gotPath, gotUA, gotAuth, gotAccept, gotContentType string
+	var gotMethod, gotPath, gotUA, gotAuth, gotAccept, gotContentType, gotLanguage string
 	var gotBody []byte
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -80,6 +81,7 @@ func TestCreateLinkSendsRequestAndHeaders(t *testing.T) {
 		gotAuth = r.Header.Get("Authorization")
 		gotAccept = r.Header.Get("Accept")
 		gotContentType = r.Header.Get("Content-Type")
+		gotLanguage = r.Header.Get("Accept-Language")
 		gotBody, _ = io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -98,6 +100,9 @@ func TestCreateLinkSendsRequestAndHeaders(t *testing.T) {
 
 	if gotMethod != http.MethodPost {
 		t.Errorf("method = %q, want POST", gotMethod)
+	}
+	if gotLanguage != "fr" {
+		t.Errorf("Accept-Language = %q, want fr", gotLanguage)
 	}
 	if gotPath != "/api/v1/links" {
 		t.Errorf("path = %q", gotPath)
@@ -401,7 +406,9 @@ func TestAutodiscover(t *testing.T) {
 func TestDownloadCLIBinary(t *testing.T) {
 	t.Run("streams bytes", func(t *testing.T) {
 		payload := []byte("fake-binary-contents")
+		var gotLanguage string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotLanguage = r.Header.Get("Accept-Language")
 			if !strings.Contains(r.URL.Path, "shortner-cli-linux-amd64") {
 				t.Errorf("path = %q", r.URL.Path)
 			}
@@ -417,6 +424,9 @@ func TestDownloadCLIBinary(t *testing.T) {
 		}
 		if n != int64(len(payload)) || buf.String() != string(payload) {
 			t.Fatalf("got %d bytes %q", n, buf.String())
+		}
+		if gotLanguage != "fr" {
+			t.Errorf("Accept-Language = %q, want fr", gotLanguage)
 		}
 	})
 

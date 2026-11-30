@@ -48,20 +48,20 @@ func TestRunServiceHelp(t *testing.T) {
 			if code != 0 {
 				t.Errorf("code = %d, want 0", code)
 			}
-			// AI.md PART 23 "Service Help Output" — the exact block.
+			// AI.md PART 23 "Service Help Output" is rendered in the active locale.
 			for _, want := range []string{
 				"Service management commands:",
-				"start                                 - Start the service",
-				"stop                                  - Stop the service",
-				"restart                               - Restart the service",
-				"reload                                - Reload configuration without restart",
-				"--install                              - Install, enable, and start service",
-				"--disable                              - Stop and disable service (keeps data)",
-				"--uninstall                            - Stop, disable, and remove everything (keeps binary)",
+				"start - Start the service",
+				"stop - Stop the service",
+				"restart - Restart the service",
+				"reload - Reload configuration without restart",
+				"--install - Install, enable, and start service",
+				"--disable - Stop and disable service (keeps data)",
+				"--uninstall - Stop, disable, and remove everything (keeps binary)",
 				"Current status:",
-				"  Service:    ",
-				"  State:      ",
-				"  Auto-start: ",
+				"  Service: not installed",
+				"  State: stopped",
+				"  Auto-start: disabled",
 			} {
 				if !strings.Contains(out, want) {
 					t.Errorf("output missing %q\ngot:\n%s", want, out)

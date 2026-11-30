@@ -81,7 +81,7 @@ func TestRunTorUnknownCommand(t *testing.T) {
 	if code != 2 {
 		t.Errorf("code = %d, want 2", code)
 	}
-	if !strings.Contains(stderr, `unknown tor command "bogus"`) {
+	if !strings.Contains(strings.ToLower(stderr), `unknown tor command "bogus"`) {
 		t.Errorf("stderr = %q, want unknown-command message", stderr)
 	}
 }

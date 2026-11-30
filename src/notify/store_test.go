@@ -3,6 +3,7 @@ package notify
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -195,6 +196,17 @@ func TestEmbeddedTemplatesAreValid(t *testing.T) {
 			}
 			if len(v.Warnings) > 0 {
 				t.Errorf("embedded template %s warns: %v", name, v.Warnings)
+			}
+			tmpl, err := ParseTemplate(name, raw)
+			if err != nil {
+				t.Fatalf("ParseTemplate: %v", err)
+			}
+			if tmpl.Subject != "{{t:email."+name+".subject}}" || tmpl.Body != "{{t:email."+name+".body}}\n" {
+				t.Errorf("embedded template %s must use its subject and body translation keys", name)
+			}
+			subject, body := tmpl.RenderLanguage("en", map[string]string{})
+			if strings.Contains(subject+body, "{{t:") || strings.Contains(subject+body, "email."+name+".") {
+				t.Errorf("embedded template %s left an unresolved translation key", name)
 			}
 		})
 	}

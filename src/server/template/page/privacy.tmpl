@@ -32,12 +32,12 @@
 {{if .CookieAnalyticsEnabled}}<li><strong>{{t $lang "cookie_consent.analytics"}}</strong> &mdash; {{.CookieAnalyticsDescription}}</li>{{end}}
 </ul>
 <div class="cookie-buttons">
-<form method="POST" action="/server/consent">
+<form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="decision" value="decline">
 <button type="submit" class="btn-decline">{{.Base.ConsentDeclineLabel}}</button>
 </form>
-<form method="POST" action="/server/consent">
+<form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="decision" value="accept">
 <button type="submit" class="btn-accept">{{.Base.ConsentAcceptLabel}}</button>
@@ -50,7 +50,7 @@
 <section class="section-card" id="ccpa-opt-out" aria-labelledby="privacy-sale"><h2 class="section-card-title" id="privacy-sale">{{t $lang "ccpa.title"}}</h2>
 <p>{{t $lang "privacy.data_sale_body"}}</p>
 <p>{{if .CCPAOptedOut}}{{t $lang "ccpa.opted_out"}}{{else}}{{t $lang "ccpa.description"}}{{end}}</p>
-<form method="POST" action="/server/ccpa"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><input type="hidden" name="choice" value="{{if .CCPAOptedOut}}opt-in{{else}}opt-out{{end}}"><button type="submit" class="btn">{{if .CCPAOptedOut}}{{t $lang "ccpa.opt_back_in"}}{{else}}{{t $lang "ccpa.opt_out"}}{{end}}</button></form>
+<form method="POST" action="{{path "/server/ccpa"}}"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><input type="hidden" name="choice" value="{{if .CCPAOptedOut}}opt-in{{else}}opt-out{{end}}"><button type="submit" class="btn">{{if .CCPAOptedOut}}{{t $lang "ccpa.opt_back_in"}}{{else}}{{t $lang "ccpa.opt_out"}}{{end}}</button></form>
 </section>
 {{end}}
 
@@ -72,15 +72,15 @@
 </section>
 
 <section class="section-card" aria-labelledby="privacy-rights"><h2 class="section-card-title" id="privacy-rights">{{t $lang "privacy.your_rights"}}</h2>
-<ul><li>{{t $lang "privacy.right_access"}}</li><li>{{t $lang "privacy.right_correction"}}</li><li>{{t $lang "privacy.right_cookie_control"}}: <a href="/server/preferences">{{t $lang "privacy.manage_cookies"}}</a></li>
-{{if .ExportAvailable}}<li>{{t $lang "privacy.right_export"}}: <a href="/server/preferences/tokens">{{t $lang "privacy.manage_tokens"}}</a></li>{{end}}
-{{if .DeletionAvailable}}<li>{{t $lang "privacy.right_deletion"}}: <a href="/server/contact?type=privacy">{{t $lang "privacy.contact_us"}}</a></li>{{end}}</ul>
+<ul><li>{{t $lang "privacy.right_access"}}</li><li>{{t $lang "privacy.right_correction"}}</li><li>{{t $lang "privacy.right_cookie_control"}}: <a href="{{path "/server/preferences"}}">{{t $lang "privacy.manage_cookies"}}</a></li>
+{{if .ExportAvailable}}<li>{{t $lang "privacy.right_export"}}: <a href="{{path "/server/preferences/tokens"}}">{{t $lang "privacy.manage_tokens"}}</a></li>{{end}}
+{{if .DeletionAvailable}}<li>{{t $lang "privacy.right_deletion"}}: <a href="{{path "/server/contact?type=privacy"}}">{{t $lang "privacy.contact_us"}}</a></li>{{end}}</ul>
 </section>
 
 {{if .Extension}}<section class="section-card" id="operator-extension" aria-labelledby="privacy-extension-title"><h2 class="section-card-title" id="privacy-extension-title">{{t $lang "privacy.operator_extension"}}</h2>{{.Extension}}</section>{{end}}
 
 <section class="section-card" id="contact" aria-labelledby="privacy-contact"><h2 class="section-card-title" id="privacy-contact">{{t $lang "privacy.contact_title"}}</h2>
-{{if .ContactEmail}}<p><a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a></p>{{else}}<p>{{t $lang "privacy.contact_fallback"}} <a href="/server/security">{{t $lang "privacy.contact_security_link"}}</a>.</p>{{end}}
+{{if .ContactEmail}}<p><a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a></p>{{else}}<p>{{t $lang "privacy.contact_fallback"}} <a href="{{path "/server/security"}}">{{t $lang "privacy.contact_security_link"}}</a>.</p>{{end}}
 </section>
 </article>
 {{end}}

@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,11 +35,41 @@ func TestValidBranch(t *testing.T) {
 	}
 }
 
+func TestWindowsCleanupWarningUsesResolvedLanguage(t *testing.T) {
+	warning := windowsCleanupWarningText("shortner", "shortner.old", "access denied", "es")
+	if !strings.Contains(warning, "advertencia:") || !strings.Contains(warning, "shortner.old") {
+		t.Fatalf("windowsCleanupWarningText() = %q, want localized warning and file path", warning)
+	}
+}
+
 func TestNormalizeBranchAliases(t *testing.T) {
 	for _, alias := range []string{"daily", "rolling", "dev", "development"} {
 		if got := NormalizeBranch(alias); got != BranchDevel {
 			t.Errorf("NormalizeBranch(%q) = %q, want %q", alias, got, BranchDevel)
 		}
+	}
+}
+
+func TestCreateUpdateTempDirIsProjectScoped(t *testing.T) {
+	tempRoot := t.TempDir()
+	t.Setenv("TMPDIR", tempRoot)
+
+	dir, err := createUpdateTempDir()
+	if err != nil {
+		t.Fatalf("createUpdateTempDir() error = %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	wantPrefix := filepath.Join(tempRoot, repoOwner, repoName+"-")
+	if !strings.HasPrefix(dir, wantPrefix) {
+		t.Errorf("temp dir = %q, want prefix %q", dir, wantPrefix)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat temp dir: %v", err)
+	}
+	if info.Mode().Perm() != 0o700 {
+		t.Errorf("temp dir permissions = %o, want 700", info.Mode().Perm())
 	}
 }
 
@@ -345,3 +376,246 @@ func TestDoUpdateWithoutPlatformAsset(t *testing.T) {
 		t.Errorf("DoUpdate error = %v, want ErrNoAsset", err)
 	}
 }
+
+func TestStageAndApplyUpdateVerifiesOfficialRelease(t *testing.T) {
+	payload := []byte("verified staged release")
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+	assetName := BinaryName()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/binary":
+			_, _ = w.Write(payload)
+		case "/sha256.txt":
+			_, _ = fmt.Fprintf(w, "%s  %s\n", digest, assetName)
+		case "/repos/apimgr/shortner/releases/tags/v2.0.0", "/repos/apimgr/shortner/releases/latest":
+			_, _ = fmt.Fprintf(w, `{"tag_name":"v2.0.0","assets":[{"name":%q,"browser_download_url":%q,"size":%d},{"name":"sha256.txt","browser_download_url":%q}]}`,
+				assetName, srvURL(r), len(payload), srvURLPath(r, "/sha256.txt"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	withAPI(t, srv)
+	// Replace the release's binary URL with this server's binary endpoint.
+	release := &Release{TagName: "v2.0.0", Assets: []Asset{
+		{Name: assetName, BrowserDownloadURL: srv.URL + "/binary", Size: int64(len(payload))},
+		{Name: "sha256.txt", BrowserDownloadURL: srv.URL + "/sha256.txt"},
+	}}
+	dataDir := t.TempDir()
+	if err := StageUpdate(context.Background(), release, dataDir); err != nil {
+		t.Fatalf("StageUpdate() error = %v", err)
+	}
+	stagedPath := filepath.Join(dataDir, "update", "shortner.new")
+	got, err := os.ReadFile(stagedPath)
+	if err != nil || string(got) != string(payload) {
+		t.Fatalf("staged payload = %q, error = %v", got, err)
+	}
+	prevReplace, prevRestart := replaceStagedBinary, restartStagedBinary
+	replaceStagedBinary = func(current, staged, _ string) error {
+		if current == "" || staged == stagedPath {
+			t.Errorf("replace paths = %q, %q", current, staged)
+		}
+		verified, err := os.ReadFile(staged)
+		if err != nil || string(verified) != string(payload) {
+			t.Errorf("verified replacement payload = %q, error = %v", verified, err)
+		}
+		return nil
+	}
+	restartStagedBinary = func() error { return nil }
+	t.Cleanup(func() { replaceStagedBinary, restartStagedBinary = prevReplace, prevRestart })
+	if err := ApplyStaged(context.Background(), dataDir, "v1.0.0", BranchStable, 0); err != nil {
+		t.Fatalf("ApplyStaged() error = %v", err)
+	}
+	if _, err := os.Stat(stagedPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("staged binary remains after apply: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "update", "rollback", rollbackMetadataName)); err != nil {
+		t.Errorf("rollback snapshot is missing after apply: %v", err)
+	}
+	state := LoadState(StatePath(dataDir))
+	if state.PendingInstalledVersion != "v2.0.0" || state.PendingPreviousVersion != "v1.0.0" {
+		t.Errorf("pending installed event state = %+v", state)
+	}
+}
+
+func TestApplyStagedSurfacesReplaceAndRestartFailures(t *testing.T) {
+	payload := []byte("verified staged release")
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+	assetName := BinaryName()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/binary":
+			_, _ = w.Write(payload)
+		case "/sha256.txt":
+			_, _ = fmt.Fprintf(w, "%s  %s\n", digest, assetName)
+		case "/repos/apimgr/shortner/releases/tags/v2.0.0", "/repos/apimgr/shortner/releases/latest":
+			_, _ = fmt.Fprintf(w, `{"tag_name":"v2.0.0","assets":[{"name":%q,"browser_download_url":%q,"size":%d},{"name":"sha256.txt","browser_download_url":%q}]}`,
+				assetName, srvURL(r), len(payload), srvURLPath(r, "/sha256.txt"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	withAPI(t, srv)
+
+	tests := []struct {
+		name          string
+		replaceErr    error
+		restartErr    error
+		wantRestarted bool
+	}{
+		{name: "replacement failure", replaceErr: errors.New("replace failed")},
+		{name: "restart failure", restartErr: errors.New("restart failed"), wantRestarted: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			updateDir := filepath.Join(dataDir, "update")
+			if err := os.MkdirAll(updateDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(updateDir, "shortner.new"), payload, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(updateDir, "release.json"), []byte(`{"tag_name":"v2.0.0"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			prevReplace, prevRestart := replaceStagedBinary, restartStagedBinary
+			restarted := false
+			replaceStagedBinary = func(current, staged, _ string) error {
+				if current == "" {
+					t.Error("replacement received an empty current binary path")
+				}
+				verified, err := os.ReadFile(staged)
+				if err != nil || string(verified) != string(payload) {
+					t.Errorf("verified replacement payload = %q, error = %v", verified, err)
+				}
+				return tt.replaceErr
+			}
+			restartStagedBinary = func() error {
+				restarted = true
+				return tt.restartErr
+			}
+			t.Cleanup(func() { replaceStagedBinary, restartStagedBinary = prevReplace, prevRestart })
+
+			err := ApplyStaged(context.Background(), dataDir, "v1.0.0", BranchStable, 0)
+			wantErr := tt.replaceErr
+			if wantErr == nil {
+				wantErr = tt.restartErr
+			}
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("ApplyStaged() error = %v, want %v", err, wantErr)
+			}
+			if restarted != tt.wantRestarted {
+				t.Errorf("restart called = %t, want %t", restarted, tt.wantRestarted)
+			}
+			if _, err := os.Stat(filepath.Join(updateDir, "shortner.new")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("staged binary remains after failure: %v", err)
+			}
+			if tt.restartErr != nil {
+				if _, err := os.Stat(filepath.Join(updateDir, "rollback", rollbackMetadataName)); err != nil {
+					t.Errorf("rollback snapshot is missing after restart failure: %v", err)
+				}
+			} else if _, err := os.Stat(updateDir); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("staging directory remains after replacement failure: %v", err)
+			}
+			state := LoadState(StatePath(dataDir))
+			if state.PendingInstalledVersion != "" || state.PendingPreviousVersion != "" {
+				t.Errorf("failure left pending installed update state: %+v", state)
+			}
+		})
+	}
+}
+
+func TestVerifiedStagedCopyRejectsSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enable scheduled staged installation")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("official bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "staged")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("official bytes"))
+	if _, err := verifiedStagedCopy(link, dir, hex.EncodeToString(sum[:]), int64(len("official bytes"))); err == nil {
+		t.Fatal("verifiedStagedCopy followed a staged symlink")
+	}
+}
+
+func TestReadStagedMetadataRejectsOversizedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "release.json")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), maxStagedMetadataSize+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readStagedMetadata(path); err == nil {
+		t.Fatal("readStagedMetadata() accepted a file above its size limit")
+	}
+}
+
+func TestBinaryAssetRejectsInvalidOfficialSize(t *testing.T) {
+	for _, size := range []int64{0, maxUpdateBinarySize + 1} {
+		release := &Release{Assets: []Asset{{
+			Name: BinaryName(), BrowserDownloadURL: "https://example.com/binary", Size: size,
+		}}}
+		if _, _, err := binaryAsset(release, BinaryName()); err == nil {
+			t.Errorf("binaryAsset(size=%d) error = nil, want invalid-size error", size)
+		}
+	}
+}
+
+func TestVerifiedStagedCopyRejectsSizeMismatch(t *testing.T) {
+	dir := t.TempDir()
+	stagedPath := filepath.Join(dir, "shortner.new")
+	payload := []byte("official bytes")
+	if err := os.WriteFile(stagedPath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(payload)
+	if _, err := verifiedStagedCopy(stagedPath, dir, hex.EncodeToString(sum[:]), int64(len(payload)+1)); err == nil {
+		t.Fatal("verifiedStagedCopy() accepted a staged binary with the wrong size")
+	}
+	if _, err := verifiedStagedCopy(stagedPath, dir, hex.EncodeToString(sum[:]), maxUpdateBinarySize+1); err == nil {
+		t.Fatal("verifiedStagedCopy() accepted a release size above the hard limit")
+	}
+}
+
+func TestSnapshotRollbackStoresVerifiedBinaryMetadata(t *testing.T) {
+	root := t.TempDir()
+	binary := filepath.Join(root, "shortner")
+	content := []byte("previous executable bytes")
+	if err := os.WriteFile(binary, content, 0o751); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(root, "data")
+	if err := SnapshotRollback(binary, dataDir, "1.2.3"); err != nil {
+		t.Fatalf("SnapshotRollback() error = %v", err)
+	}
+	rollbackDir := filepath.Join(dataDir, "update", "rollback")
+	metadata, err := readRollbackMetadata(filepath.Join(rollbackDir, rollbackMetadataName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Version != "1.2.3" || metadata.GOOS != runtime.GOOS || metadata.GOARCH != runtime.GOARCH {
+		t.Fatalf("rollback metadata = %+v", metadata)
+	}
+	if err := verifyRollbackBinary(filepath.Join(rollbackDir, repoName), metadata); err != nil {
+		t.Fatalf("verifyRollbackBinary() error = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(rollbackDir, repoName), []byte("tampered"), 0o751); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyRollbackBinary(filepath.Join(rollbackDir, repoName), metadata); err == nil {
+		t.Fatal("verifyRollbackBinary() accepted a modified rollback binary")
+	}
+}
+
+func srvURL(r *http.Request) string { return "http://" + r.Host + "/binary" }
+
+func srvURLPath(r *http.Request, path string) string { return "http://" + r.Host + path }

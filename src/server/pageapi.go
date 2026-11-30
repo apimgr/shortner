@@ -10,6 +10,15 @@ import (
 	"github.com/apimgr/shortner/src/security"
 )
 
+func (fd *frontendDeps) homepageAPIHandler(w http.ResponseWriter, r *http.Request) {
+	data := fd.homepageData(r)
+	apperr.SendOK(w, map[string]any{
+		"title": data.Base.Title, "description": data.Base.Description,
+		"tagline": data.Base.Tagline, "site_name": data.Base.SiteName,
+		"canonical_url": data.Base.CanonicalURL,
+	})
+}
+
 func (fd *frontendDeps) pageContentAPIHandler(page string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var title, content string

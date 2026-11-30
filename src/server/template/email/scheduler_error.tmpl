@@ -1,18 +1,3 @@
-Subject: Scheduled Task Failed - {app_name}
+Subject: {{t:email.scheduler_error.subject}}
 ---
-SCHEDULED TASK FAILED
-
-From: {app_name} ({fqdn})
-Time: {timestamp}
-
-The scheduled task "{task_name}" failed.
-
-Error: {error}
-Next run: {next_run}
-
-You are receiving this because scheduler_error email notifications are
-enabled in server.notifications.email.events.
-
---
-{app_name}
-{app_url}
+{{t:email.scheduler_error.body}}

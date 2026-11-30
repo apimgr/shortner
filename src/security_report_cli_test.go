@@ -17,7 +17,11 @@ func TestSecurityReportUpdateAcceptsSeverity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close security report test database: %v", err)
+		}
+	})
 	report := db.SecurityReport{TrackingID: "sec_0123456789abcdef", ReceivedAt: time.Now().UTC(), Severity: "low", Component: "api", Sealed: "ciphertext"}
 	if err := db.InsertSecurityReport(context.Background(), store, report); err != nil {
 		t.Fatal(err)
@@ -40,7 +44,11 @@ func TestSecurityReportExportWritesCiphertextWithRestrictedMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close security report test database: %v", err)
+		}
+	})
 	report := db.SecurityReport{TrackingID: "sec_0123456789abcdef", ReceivedAt: time.Now().UTC(), Severity: "low", Component: "api", Sealed: "ENCRYPTED-MESSAGE"}
 	if err := db.InsertSecurityReport(context.Background(), store, report); err != nil {
 		t.Fatal(err)

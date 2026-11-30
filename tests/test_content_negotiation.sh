@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @@License      : WTFPL
+# @@License      : MIT
 # @@Description  : Content-negotiation matrix runner (AI.md PART 14 / PART 28)
 #
 # Walks PART 28's negotiation matrix against an ALREADY-RUNNING server and
@@ -17,7 +17,12 @@
 
 set -eo pipefail
 
-tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+negotiation_script_path="${BASH_SOURCE[0]}"
+case "$negotiation_script_path" in
+  /*) ;;
+  *) negotiation_script_path="$PWD/$negotiation_script_path" ;;
+esac
+tests_dir="$(cd "${negotiation_script_path%/*}" && pwd -P)"
 # shellcheck source=tests/assert.sh
 . "$tests_dir/assert.sh"
 

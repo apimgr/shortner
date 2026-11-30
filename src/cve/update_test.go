@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apimgr/shortner/src/health"
 )
 
 func TestNVDWindowsRespectMaximumRange(t *testing.T) {
@@ -111,6 +113,107 @@ func TestFetchNVDWindowReportsRemoteFailures(t *testing.T) {
 				t.Fatalf("fetchNVDWindow() error = %v, want substring %q", err, tt.wantError)
 			}
 		})
+	}
+}
+
+func TestFetchNVDPageTimeoutIncludesBodyRead(t *testing.T) {
+	previousTimeout := nvdPageTimeout
+	nvdPageTimeout = 20 * time.Millisecond
+	defer func() { nvdPageTimeout = previousTimeout }()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"totalResults":1,"vulnerabilities":[`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	started := time.Now()
+	_, err := fetchNVDPage(context.Background(), &http.Client{}, server.URL, "")
+	if err == nil {
+		t.Fatal("fetchNVDPage() error = nil, want body read timeout")
+	}
+	if time.Since(started) > time.Second {
+		t.Fatalf("fetchNVDPage() took %s after a 20ms page timeout", time.Since(started))
+	}
+}
+
+func TestDatasetStatusReportsValidityFreshnessAndFailures(t *testing.T) {
+	root := t.TempDir()
+	cveDir := filepath.Join(root, "cve")
+	if err := os.MkdirAll(cveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cveDir, "nvd.json"), []byte(`[{"id":"CVE-1"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(cveDir, ".last_updated")
+	if err := os.WriteFile(marker, []byte(time.Now().UTC().Format(time.RFC3339)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DatasetStatus(root, "cve_nvd"); got != "ok" {
+		t.Fatalf("fresh NVD status = %q, want ok", got)
+	}
+	if err := os.WriteFile(filepath.Join(cveDir, ".update_failed"), []byte("failed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DatasetStatus(root, "cve_nvd"); got != "degraded" {
+		t.Fatalf("failed-update NVD status = %q, want degraded", got)
+	}
+	if err := os.Remove(filepath.Join(cveDir, ".update_failed")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte(time.Now().UTC().Add(-73*time.Hour).Format(time.RFC3339)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := DatasetStatus(root, "cve_nvd"); got != "degraded" {
+		t.Fatalf("stale NVD status = %q, want degraded", got)
+	}
+	if err := os.Remove(filepath.Join(cveDir, "nvd.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := DatasetStatus(root, "cve_nvd"); got != "error" {
+		t.Fatalf("missing NVD status = %q, want error", got)
+	}
+}
+
+func TestTrivyDatasetStatusRequiresValidDataAndFreshness(t *testing.T) {
+	root := t.TempDir()
+	trivyDir := filepath.Join(root, "trivy")
+	if err := os.MkdirAll(trivyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := DatasetStatus(root, "trivy_db"); got != "error" {
+		t.Fatalf("missing Trivy status = %q, want error", got)
+	}
+	metadata, err := json.Marshal(trivyMetadata{NextUpdate: time.Now().Add(time.Hour).UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{"trivy.db": []byte("db"), "metadata.json": metadata, ".last_updated": []byte(time.Now().UTC().Format(time.RFC3339))} {
+		if err := os.WriteFile(filepath.Join(trivyDir, name), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := DatasetStatus(root, "trivy_db"); got != "ok" {
+		t.Fatalf("fresh Trivy status = %q, want ok", got)
+	}
+}
+
+func TestRegisterHealthAddsCVEAndOptionalTrivyChecks(t *testing.T) {
+	registry := health.NewRegistry()
+	RegisterHealth(registry, t.TempDir(), true)
+	checks := registry.Checks()
+	if len(checks) != 2 || checks[0].Key != "cve_nvd" || checks[1].Key != "trivy_db" {
+		t.Fatalf("registered checks = %+v, want cve_nvd then trivy_db", checks)
+	}
+	if checks[0].Critical || checks[1].Critical {
+		t.Fatal("downloaded CVE datasets must remain noncritical")
+	}
+	withoutTrivy := health.NewRegistry()
+	RegisterHealth(withoutTrivy, t.TempDir(), false)
+	if got := withoutTrivy.Checks(); len(got) != 1 || got[0].Key != "cve_nvd" {
+		t.Fatalf("checks without Trivy = %+v, want cve_nvd only", got)
 	}
 }
 

@@ -57,8 +57,8 @@ curl -X DELETE {{.APIBaseURL}}/links/my-link \
 <h2 class="section-card-title" id="help-api-title">{{t $lang "help.api_documentation"}}</h2>
 <p>{{t $lang "help.api_docs_body"}}</p>
 <ul>
-<li><a href="/server/docs/swagger">Swagger UI</a></li>
-<li><a href="/server/docs/graphql">GraphiQL</a></li>
+<li><a href="{{path "/server/docs/swagger"}}">Swagger UI</a></li>
+<li><a href="{{path "/server/docs/graphql"}}">GraphiQL</a></li>
 </ul>
 </section>
 
@@ -129,7 +129,7 @@ curl -X DELETE {{.APIBaseURL}}/links/my-link \
 <section class="section-card" aria-labelledby="more-help">
 <h2 class="section-card-title" id="more-help">{{t $lang "help.more_help"}}</h2>
 <ul class="hub-list">
-{{range .HelpPages}}<li class="hub-item"><a class="hub-link" href="{{.Path}}"><span class="hub-title">{{.Title}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}
+{{range .HelpPages}}<li class="hub-item"><a class="hub-link" href="{{path .Path}}"><span class="hub-title">{{.Title}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}
 </ul>
 </section>
 </article>

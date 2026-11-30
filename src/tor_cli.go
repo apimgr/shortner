@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,31 +21,6 @@ import (
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/tor"
 )
-
-// torHelp is the `tor --help` text, mirroring AI.md PART 31.1's command
-// table.
-const torHelp = `Tor hidden service management:
-
-status                                - Show hidden service status and address
-validate                              - Validate the Tor configuration
-restart                               - Restart the hidden service
-regenerate                            - Generate a brand new .onion address
-                                        THE OLD ADDRESS IS LOST FOREVER
-
-vanity start <prefix>                 - Search for an address starting with
-                                        <prefix> (base32: a-z and 2-7 only)
-vanity stop                           - Cancel the current search
-vanity apply <address>                - Install a previously found address
-
-import-keys <path>                    - Import an existing Tor key directory
-
-Mutating commands require the server to be running.
-
-Examples:
-  %[1]s --maintenance tor status
-  %[1]s --maintenance tor vanity start shrt
-  %[1]s --maintenance tor import-keys /backup/onion-keys
-`
 
 // runTor dispatches `tor [COMMAND] [ARGS...]` and returns the process exit
 // code: 0 on success, 1 on failure, 2 on a usage error.
@@ -67,14 +43,14 @@ func runTor(binaryName string, p paths.Paths, args []string) int {
 	}
 	if command != "" && command != "help" && command != "--help" && command != "-h" {
 		if err := authorizeMaintenance(binaryName, torOperatorToken(p)); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
 
 	switch command {
 	case "", "help", "--help", "-h":
-		fmt.Printf(torHelp, binaryName)
+		fmt.Println(cliTF("cli.tor.help", map[string]string{"binary_name": binaryName}))
 		return 0
 	case "status":
 		return runTorStatus(p)
@@ -88,12 +64,12 @@ func runTor(binaryName string, p paths.Paths, args []string) int {
 		return runTorVanity(binaryName, p, rest, assumeYes)
 	case "import-keys":
 		if len(rest) == 0 {
-			fmt.Fprintf(os.Stderr, "%s: tor import-keys requires a path to hs_ed25519_secret_key\n", binaryName)
+			fmt.Fprintln(os.Stderr, cliTF("cli.tor.import_path_required", map[string]string{"binary_name": binaryName}))
 			return 2
 		}
 		return runTorImportKeys(binaryName, p, rest[0], assumeYes)
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown tor command %q (run '%s tor --help')\n", binaryName, command, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.tor.unknown_command", map[string]string{"binary_name": binaryName, "command": command}))
 		return 2
 	}
 }
@@ -134,8 +110,8 @@ func requireStopped(binaryName string, p paths.Paths, action string) bool {
 	if !serverRunning(p) {
 		return true
 	}
-	fmt.Fprintf(os.Stderr, "%s: cannot %s while the server is running\n", binaryName, action)
-	fmt.Fprintf(os.Stderr, "Stop it first: %s --service stop\n", binaryName)
+	fmt.Fprintln(os.Stderr, cliTF("cli.tor.cannot_while_running", map[string]string{"binary_name": binaryName, "action": action}))
+	fmt.Fprintln(os.Stderr, cliTF("cli.tor.stop_first", map[string]string{"binary_name": binaryName}))
 	return false
 }
 
@@ -146,7 +122,7 @@ func confirmOverlay(prompt string) bool {
 	if err != nil {
 		return false
 	}
-	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+	return isAffirmative(answer)
 }
 
 // runTorStatus prints the hidden service state from on-disk data, which is
@@ -155,13 +131,13 @@ func runTorStatus(p paths.Paths) int {
 	if serverRunning(p) {
 		var data map[string]any
 		if torControlRequest(p, http.MethodGet, "status", nil, &data) == nil {
-			fmt.Println("Tor Hidden Service: Connected")
+			fmt.Println(cliT("cli.tor.status_connected"))
 			if address, ok := data["onion_address"].(string); ok && address != "" {
-				fmt.Printf("  Address: %s\n", address)
+				fmt.Println(cliTF("cli.tor.address", map[string]string{"address": address}))
 			}
 			if vanity, ok := data["vanity"].(map[string]any); ok {
 				if state, _ := vanity["state"].(string); state != "" && state != "idle" {
-					fmt.Printf("  Vanity Search: %s\n", state)
+					fmt.Println(cliTF("cli.tor.vanity_search", map[string]string{"state": state}))
 				}
 			}
 			return 0
@@ -174,27 +150,27 @@ func runTorStatus(p paths.Paths) int {
 	binary, binErr := tor.ResolveBinary(cfg)
 	switch {
 	case binErr != nil:
-		fmt.Println("Tor Hidden Service: No Tor Binary")
+		fmt.Println(cliT("cli.tor.status_no_binary"))
 	case address == "" && running:
-		fmt.Println("Tor Hidden Service: Starting")
+		fmt.Println(cliT("cli.tor.status_starting"))
 	case address == "":
-		fmt.Println("Tor Hidden Service: Not Started")
+		fmt.Println(cliT("cli.tor.status_not_started"))
 	case running:
-		fmt.Println("Tor Hidden Service: Connected")
+		fmt.Println(cliT("cli.tor.status_connected"))
 	default:
-		fmt.Println("Tor Hidden Service: Stopped")
+		fmt.Println(cliT("cli.tor.status_stopped"))
 	}
 	if address != "" {
-		fmt.Printf("  Address: %s\n", address)
-		fmt.Printf("  Virtual Port: %d\n", cfg.VirtualPort)
+		fmt.Println(cliTF("cli.tor.address", map[string]string{"address": address}))
+		fmt.Println(cliTF("cli.tor.virtual_port", map[string]string{"port": strconv.Itoa(cfg.VirtualPort)}))
 	}
 	if binErr == nil {
-		fmt.Printf("  Binary: %s\n", binary)
+		fmt.Println(cliTF("cli.tor.binary", map[string]string{"binary": binary}))
 	}
-	fmt.Printf("  Torrc: %s\n", torDirs(p).TorrcPath())
-	fmt.Printf("  Hidden Service Dir: %s\n", torDirs(p).SitePath())
+	fmt.Println(cliTF("cli.tor.torrc", map[string]string{"path": torDirs(p).TorrcPath()}))
+	fmt.Println(cliTF("cli.tor.hidden_service_dir", map[string]string{"path": torDirs(p).SitePath()}))
 	if staged := tor.ListVanity(p.Data); len(staged) > 0 {
-		fmt.Printf("  Staged Vanity Addresses: %s\n", strings.Join(staged, ", "))
+		fmt.Println(cliTF("cli.tor.staged_addresses", map[string]string{"addresses": strings.Join(staged, ", ")}))
 	}
 	return 0
 }
@@ -209,43 +185,59 @@ func runTorValidate(p paths.Paths) int {
 			Errors []struct {
 				Field   string `json:"field"`
 				Message string `json:"message"`
+				File    string `json:"file"`
+				Line    string `json:"line"`
 			} `json:"errors"`
 		}
 		if err := torControlRequest(p, http.MethodPost, "validate", map[string]any{}, &data); err == nil {
 			if data.Valid {
-				fmt.Println("✓ server.tor settings are all in range")
+				fmt.Println(cliT("cli.tor.settings_valid"))
 				return 0
 			}
 			for _, e := range data.Errors {
-				fmt.Printf("✗ %s: %s\n", e.Field, e.Message)
+				if strings.HasPrefix(e.Message, "server.tor.") {
+					line, _ := strconv.Atoi(e.Line)
+					location := config.SettingLocation{File: e.File, Line: line}
+					fmt.Println(cliConfigWarning(internalName, e.Message, location))
+					continue
+				}
+				fmt.Println(cliTF("cli.tor.validation_error", map[string]string{"field": e.Field, "message": e.Message}))
 			}
 			return 1
 		}
 	}
-	raw := torCLIConfig(p)
+	loaded, loadErr := config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
+	if loadErr != nil {
+		loaded = config.Default(filepath.Join(p.DB, "server.db"))
+	}
+	raw := loaded.Server.Tor
 	failed := false
 
 	binary, err := tor.ResolveBinary(raw)
 	if err != nil {
-		fmt.Printf("✗ tor binary: %v\n", err)
+		fmt.Println(cliTF("cli.tor.binary_error", map[string]string{"error": err.Error()}))
 		failed = true
 	} else {
-		fmt.Printf("✓ tor binary: %s\n", binary)
+		fmt.Println(cliTF("cli.tor.binary_success", map[string]string{"binary": binary}))
 	}
 
 	warnings := config.ValidateTor(raw)
 	if len(warnings) == 0 {
-		fmt.Println("✓ server.tor settings are all in range")
+		fmt.Println(cliT("cli.tor.settings_valid"))
 	}
 	for _, w := range warnings {
-		fmt.Printf("! %s\n", w)
+		if location, ok := config.WarningLocation(loaded, w); ok {
+			fmt.Println(cliConfigWarning(internalName, w, location))
+		} else {
+			fmt.Println(cliConfigWarning(internalName, w))
+		}
 	}
 
 	if err := tor.EnsureDirs(torDirs(p)); err != nil {
-		fmt.Printf("✗ directories: %v\n", err)
+		fmt.Println(cliTF("cli.tor.directory_error", map[string]string{"error": err.Error()}))
 		failed = true
 	} else {
-		fmt.Printf("✓ directories: %s, %s\n", filepath.Join(p.Config, "tor"), torDirs(p).DataPath())
+		fmt.Println(cliTF("cli.tor.directories", map[string]string{"config": filepath.Join(p.Config, "tor"), "data": torDirs(p).DataPath()}))
 	}
 
 	if failed {
@@ -264,10 +256,10 @@ func runTorRestart(binaryName string, p paths.Paths) int {
 	}
 	var data map[string]any
 	if err := torControlRequest(p, http.MethodPost, "restart", nil, &data); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Tor restarted: %v\n", data["onion_address"])
+	fmt.Println(cliTF("cli.tor.restarted", map[string]string{"address": fmt.Sprint(data["onion_address"])}))
 	return 0
 }
 
@@ -280,19 +272,19 @@ func runTorRegenerate(binaryName string, p paths.Paths, yesOption ...bool) int {
 	}
 	current := tor.ReadOnionAddress(p.Data)
 	if current != "" {
-		fmt.Printf("Current address: %s\n", current)
+		fmt.Println(cliTF("cli.tor.current_address", map[string]string{"address": current}))
 	}
 	assumeYes := len(yesOption) > 0 && yesOption[0]
-	if !assumeYes && !confirmOverlay("This permanently destroys the current .onion address. Continue? [y/N] ") {
-		fmt.Println("Cancelled.")
+	if !assumeYes && !confirmOverlay(cliT("cli.tor.regenerate_confirmation")) {
+		fmt.Println(cliT("cli.tor.cancelled"))
 		return 1
 	}
 	var data map[string]any
 	if err := torControlRequest(p, http.MethodPost, "regenerate", map[string]any{"confirm": true}, &data); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("New address: %v\n", data["onion_address"])
+	fmt.Println(cliTF("cli.tor.new_address", map[string]string{"address": fmt.Sprint(data["onion_address"])}))
 	return 0
 }
 
@@ -309,19 +301,19 @@ func runTorVanity(binaryName string, p paths.Paths, args []string, yesOption ...
 	switch sub {
 	case "start":
 		if arg == "" {
-			fmt.Fprintf(os.Stderr, "%s: tor vanity start requires a prefix\n", binaryName)
+			fmt.Fprintln(os.Stderr, cliTF("cli.tor.prefix_required", map[string]string{"binary_name": binaryName}))
 			return 2
 		}
 		workers := 0
 		for i := 2; i < len(args); i++ {
 			if args[i] != "--workers" || i+1 >= len(args) {
-				fmt.Fprintf(os.Stderr, "%s: expected --workers <count>\n", binaryName)
+				fmt.Fprintln(os.Stderr, cliTF("cli.tor.workers_expected", map[string]string{"binary_name": binaryName}))
 				return 2
 			}
 			var err error
 			workers, err = strconv.Atoi(args[i+1])
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "%s: workers must be an integer\n", binaryName)
+				fmt.Fprintln(os.Stderr, cliTF("cli.tor.workers_integer", map[string]string{"binary_name": binaryName}))
 				return 2
 			}
 			i++
@@ -329,7 +321,7 @@ func runTorVanity(binaryName string, p paths.Paths, args []string, yesOption ...
 		return runTorVanityStart(binaryName, p, arg, workers)
 	case "apply":
 		if arg == "" {
-			fmt.Fprintf(os.Stderr, "%s: tor vanity apply requires an address\n", binaryName)
+			fmt.Fprintln(os.Stderr, cliTF("cli.tor.address_required", map[string]string{"binary_name": binaryName}))
 			return 2
 		}
 		return runTorVanityApply(binaryName, p, arg, yesOption...)
@@ -339,13 +331,13 @@ func runTorVanity(binaryName string, p paths.Paths, args []string, yesOption ...
 		}
 		var data map[string]any
 		if err := torControlRequest(p, http.MethodPost, "vanity/stop", nil, &data); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
-		fmt.Println("Vanity search stopped.")
+		fmt.Println(cliT("cli.tor.vanity_stopped"))
 		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown vanity command %q (expected start or apply)\n", binaryName, sub)
+		fmt.Fprintln(os.Stderr, cliTF("cli.tor.unknown_vanity_command", map[string]string{"binary_name": binaryName, "command": sub}))
 		return 2
 	}
 }
@@ -355,7 +347,7 @@ func runTorVanity(binaryName string, p paths.Paths, args []string, yesOption ...
 // nothing is installed until `vanity apply`.
 func runTorVanityStart(binaryName string, p paths.Paths, prefix string, requestedWorkers ...int) int {
 	if err := tor.ValidVanityPrefix(prefix); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 2
 	}
 	if !serverRunning(p) {
@@ -367,10 +359,10 @@ func runTorVanityStart(binaryName string, p paths.Paths, prefix string, requeste
 	}
 	var data map[string]any
 	if err := torControlRequest(p, http.MethodPost, "vanity/start", map[string]any{"prefix": strings.ToLower(prefix), "workers": workers}, &data); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Vanity search started for %q in the server process.\n", strings.ToLower(prefix))
+	fmt.Println(cliTF("cli.tor.vanity_started", map[string]string{"prefix": strings.ToLower(prefix)}))
 	return 0
 }
 
@@ -381,16 +373,16 @@ func runTorVanityApply(binaryName string, p paths.Paths, address string, yesOpti
 		return noTorServer(binaryName)
 	}
 	assumeYes := len(yesOption) > 0 && yesOption[0]
-	if !assumeYes && !confirmOverlay("Applying this address permanently replaces the current .onion address. Continue? [y/N] ") {
-		fmt.Println("Cancelled.")
+	if !assumeYes && !confirmOverlay(cliT("cli.tor.apply_confirmation")) {
+		fmt.Println(cliT("cli.tor.cancelled"))
 		return 1
 	}
 	var data map[string]any
 	if err := torControlRequest(p, http.MethodPost, "vanity/apply", map[string]any{"address": address, "confirm": true}, &data); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Applied %v.\n", data["onion_address"])
+	fmt.Println(cliTF("cli.tor.applied", map[string]string{"address": fmt.Sprint(data["onion_address"])}))
 	return 0
 }
 
@@ -401,28 +393,28 @@ func runTorImportKeys(binaryName string, p paths.Paths, path string, yesOption .
 		return noTorServer(binaryName)
 	}
 	if current := tor.ReadOnionAddress(p.Data); current != "" {
-		fmt.Printf("Current address: %s\n", current)
+		fmt.Println(cliTF("cli.tor.current_address", map[string]string{"address": current}))
 	}
 	assumeYes := len(yesOption) > 0 && yesOption[0]
-	if !assumeYes && !confirmOverlay("Importing Tor identity keys is permanent. Continue? [y/N] ") {
-		fmt.Println("Cancelled.")
+	if !assumeYes && !confirmOverlay(cliT("cli.tor.import_confirmation")) {
+		fmt.Println(cliT("cli.tor.cancelled"))
 		return 1
 	}
 	var data map[string]any
 	if err := torControlRequest(p, http.MethodPost, "import-keys", map[string]any{"path": path, "confirm": true}, &data); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Keys imported: %v\n", data["onion_address"])
+	fmt.Println(cliTF("cli.tor.keys_imported", map[string]string{"address": fmt.Sprint(data["onion_address"])}))
 	return 0
 }
 
 func noTorServer(binaryName string) int {
-	fmt.Fprintln(os.Stderr, "Error: no running server detected — start the server first")
+	fmt.Fprintln(os.Stderr, cliT("cli.tor.no_server"))
 	return 1
 }
 
-func torControlRequest(p paths.Paths, method, endpoint string, body any, result any) error {
+func torControlRequest(p paths.Paths, method, endpoint string, body any, result any) (resultErr error) {
 	cfg, err := config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
 	if err != nil {
 		return err
@@ -453,11 +445,16 @@ func torControlRequest(p paths.Paths, method, endpoint string, body any, result 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set("Accept-Language", cliLang)
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		return fmt.Errorf("no running server detected — start the server first")
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			resultErr = errors.Join(resultErr, err)
+		}
+	}()
 	var envelope struct {
 		OK      bool            `json:"ok"`
 		Data    json.RawMessage `json:"data"`

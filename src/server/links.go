@@ -48,11 +48,11 @@ type linkDeps struct {
 	// as a click that could not be persisted (AI.md PART 9 "Error
 	// Logging": all errors are logged with context). Nil in tests.
 	log *applog.Logger
-	// geo looks up country/region for click analytics (AI.md PART 19). May
-	// be nil (GeoIP disabled) — a nil Manager and a missing database both
-	// fail open to an empty Result, never blocking or altering the
-	// redirect.
-	geo *geoip.Manager
+	// geo looks up country/region for click analytics and applies the
+	// operator's content restrictions (AI.md PART 19). Missing data fails
+	// open to an empty Result.
+	geo    *geoip.Manager
+	geoCfg config.GeoIP
 }
 
 // LinkResponse is the canonical public shape of a link, per the "Single
@@ -156,7 +156,7 @@ type createLinkRequest struct {
 func (ld *linkDeps) createLinkHandler(w http.ResponseWriter, r *http.Request) {
 	var req createLinkRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		sendError(w, r, apperr.New(apperr.CodeBadRequest))
+		sendError(w, r, requestBodyDecodeError(err))
 		return
 	}
 
@@ -263,6 +263,10 @@ func (ld *linkDeps) getLinkHandler(w http.ResponseWriter, r *http.Request) {
 		sendError(w, r, mapLookupErr(err))
 		return
 	}
+	if ld.contentRestricted(r, link.ID) {
+		sendError(w, r, apperr.New(apperr.CodeForbidden))
+		return
+	}
 
 	shortURL := ld.resolver.BuildURL(r, "/"+link.ShortCode)
 	resp := toLinkResponse(link, shortURL)
@@ -277,7 +281,7 @@ func (ld *linkDeps) getLinkHandler(w http.ResponseWriter, r *http.Request) {
 // created links (public, paginated)."
 func (ld *linkDeps) buildListLinksResponse(ctx context.Context, r *http.Request, page, limit int) (listLinksResponse, error) {
 	offset := pageOffset(page, limit)
-	links, total, err := db.ListLinks(ctx, ld.sqlDB, limit, offset)
+	links, total, err := db.ListLinksExcludingIDs(ctx, ld.sqlDB, limit, offset, ld.restrictedLinkIDs(r))
 	if err != nil {
 		return listLinksResponse{}, err
 	}
@@ -354,7 +358,7 @@ func (ld *linkDeps) updateLinkHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req updateLinkRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		sendError(w, r, apperr.New(apperr.CodeBadRequest))
+		sendError(w, r, requestBodyDecodeError(err))
 		return
 	}
 
@@ -540,13 +544,17 @@ func (ld *linkDeps) resolveHandler(w http.ResponseWriter, r *http.Request) {
 		sendError(w, r, mapLookupErr(err))
 		return
 	}
+	if ld.contentRestricted(r, link.ID) {
+		sendError(w, r, apperr.New(apperr.CodeForbidden))
+		return
+	}
 	if link.IsExpired() {
 		sendError(w, r, apperr.New(apperr.CodeGone))
 		return
 	}
 
 	ua := r.Header.Get("User-Agent")
-	if !isBotUserAgent(ua) {
+	if !requestWasHEAD(r) && !isBotUserAgent(ua) {
 		ip := ld.resolver.ResolveClientIP(r)
 		// Country/region are looked up on the raw IP before RecordClick
 		// anonymizes and discards it, per AI.md PART 19: GeoIP lookups run
@@ -571,8 +579,7 @@ func (ld *linkDeps) resolveHandler(w http.ResponseWriter, r *http.Request) {
 // StatsResponse is the click-analytics payload for a link, per IDEA.md
 // "Business logic": "total clicks, referrers, time series, approximate
 // location (GeoIP)". Country/Region come from the GeoIP lookup RecordClick
-// stored at click time (AI.md PART 19) — empty when GeoIP was disabled or
-// the lookup found nothing for that click.
+// stored at click time (AI.md PART 19) — empty when lookup found nothing.
 type StatsResponse struct {
 	ShortCode   string         `json:"short_code"`
 	TotalClicks int64          `json:"total_clicks"`
@@ -609,6 +616,10 @@ func (ld *linkDeps) statsHandler(w http.ResponseWriter, r *http.Request) {
 		sendError(w, r, mapLookupErr(err))
 		return
 	}
+	if ld.contentRestricted(r, link.ID) {
+		sendError(w, r, apperr.New(apperr.CodeForbidden))
+		return
+	}
 
 	clicks, err := db.ClicksForLink(r.Context(), ld.sqlDB, link.ID, statsMaxRows)
 	if err != nil {
@@ -620,6 +631,56 @@ func (ld *linkDeps) statsHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	apperr.WriteJSON(w, apperr.APIResponse{OK: true, Data: resp})
+}
+
+func (ld *linkDeps) contentRestricted(r *http.Request, linkID int64) bool {
+	selector, ok := ld.contentRestrictionSelector(r)
+	if !ok {
+		return false
+	}
+	resourceID := "link:" + strconv.FormatInt(linkID, 10)
+	return contentIDRestricted(ld.geoCfg.ContentRestrictions, selector, resourceID)
+}
+
+func (ld *linkDeps) contentRestrictionSelector(r *http.Request) (string, bool) {
+	if ld == nil || ld.geo == nil || ld.resolver == nil || len(ld.geoCfg.ContentRestrictions) == 0 || !ld.geo.CountryAvailable() {
+		return "", false
+	}
+	if ld.resolver.OverlayOf(r) == OverlayTor {
+		return "TOR", true
+	}
+	ip := net.ParseIP(ld.resolver.ResolveClientIP(r))
+	if ip == nil || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return "", false
+	}
+	if country := ld.geo.Lookup(ip).CountryCode; country != "" {
+		return strings.ToUpper(country), true
+	}
+	return "UNKNOWN", true
+}
+
+func (ld *linkDeps) restrictedLinkIDs(r *http.Request) []int64 {
+	selector, ok := ld.contentRestrictionSelector(r)
+	if !ok {
+		return nil
+	}
+	ids := make([]int64, 0, len(ld.geoCfg.ContentRestrictions[selector]))
+	for _, value := range ld.geoCfg.ContentRestrictions[selector] {
+		id, err := strconv.ParseInt(strings.TrimPrefix(value, "link:"), 10, 64)
+		if err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func contentIDRestricted(restrictions map[string][]string, selector, resourceID string) bool {
+	for _, denied := range restrictions[selector] {
+		if denied == resourceID {
+			return true
+		}
+	}
+	return false
 }
 
 const statsRecentLimit = 50

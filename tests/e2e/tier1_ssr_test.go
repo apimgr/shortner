@@ -105,8 +105,8 @@ func TestTier1ServerSideRendering(t *testing.T) {
 		}
 	}
 	serverResp, _ := get(t, client, "/server")
-	if serverResp.StatusCode != http.StatusMovedPermanently || serverResp.Header.Get("Location") != "/server/about" {
-		t.Errorf("GET /server = %d Location %q, want 301 /server/about", serverResp.StatusCode, serverResp.Header.Get("Location"))
+	if serverResp.StatusCode >= http.StatusMultipleChoices && serverResp.StatusCode < http.StatusBadRequest {
+		t.Errorf("GET /server unexpectedly redirected with %d Location %q", serverResp.StatusCode, serverResp.Header.Get("Location"))
 	}
 
 	_, body := get(t, client, "/")
@@ -139,10 +139,11 @@ func TestTier1ServerSideRendering(t *testing.T) {
 		t.Fatalf("reading POST body: %v", err)
 	}
 	postBody := string(raw)
-	if postResp.StatusCode != http.StatusOK && postResp.StatusCode != http.StatusCreated {
+	if postResp.StatusCode != http.StatusSeeOther || postResp.Header.Get("Location") != "/" {
 		saveArtifacts(t, "tier1-create", postBody, nil)
-		t.Fatalf("POST / = %d, want 200 or 201", postResp.StatusCode)
+		t.Fatalf("POST / = %d Location %q, want 303 /", postResp.StatusCode, postResp.Header.Get("Location"))
 	}
+	_, postBody = get(t, client, "/")
 	if !strings.Contains(postBody, "Success!") {
 		saveArtifacts(t, "tier1-create", postBody, nil)
 		t.Fatalf("POST / did not render the success card")
@@ -237,6 +238,9 @@ func TestTier1FullInternalLinkCrawl(t *testing.T) {
 			requestPath := resolved.RequestURI()
 			if requestPath == "" {
 				requestPath = "/"
+			}
+			if strings.HasPrefix(resolved.Path, "/api/") {
+				continue
 			}
 			if _, ok := seen[requestPath]; !ok {
 				queue = append(queue, requestPath)

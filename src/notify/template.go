@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/apimgr/shortner/src/common/i18n"
 )
 
 // Template is one parsed email template, per AI.md PART 17 "Template
@@ -65,7 +67,32 @@ func ParseTemplate(name, raw string) (Template, error) {
 // the raw `{token}` into an operator's inbox — a missing optional value
 // (no onion address, no Reply-To) is the common case, not an error.
 func (t Template) Render(vars map[string]string) (subject, body string) {
-	return substitute(t.Subject, vars), substitute(t.Body, vars)
+	return t.RenderLanguage(i18n.DefaultLanguage, vars)
+}
+
+// RenderLanguage resolves built-in translation markers before substituting
+// template variables. Literal custom templates remain exactly as authored.
+func (t Template) RenderLanguage(lang string, vars map[string]string) (subject, body string) {
+	return substitute(translateTemplate(t.Subject, lang), vars), substitute(translateTemplate(t.Body, lang), vars)
+}
+
+func translateTemplate(s, lang string) string {
+	for {
+		start := strings.Index(s, "{{t:")
+		if start < 0 {
+			return s
+		}
+		end := strings.Index(s[start+4:], "}}")
+		if end < 0 {
+			return s
+		}
+		end += start + 4
+		key := s[start+4 : end]
+		if key == "" || strings.ContainsAny(key, "{} \t\r\n") {
+			return s
+		}
+		s = s[:start] + i18n.Translate(lang, key) + s[end+2:]
+	}
 }
 
 // substitute replaces `{name}` occurrences in s. Text that is not a
@@ -118,8 +145,8 @@ func validVarName(name string) bool {
 // sorted, so validation and the preview sidebar can report on them.
 func (t Template) Placeholders() []string {
 	seen := map[string]bool{}
-	collect(t.Subject, seen)
-	collect(t.Body, seen)
+	collect(translateTemplate(t.Subject, i18n.DefaultLanguage), seen)
+	collect(translateTemplate(t.Body, i18n.DefaultLanguage), seen)
 	out := make([]string, 0, len(seen))
 	for k := range seen {
 		out = append(out, k)
@@ -183,10 +210,11 @@ func ValidateTemplate(t Template, known map[string]bool) Validation {
 		}
 		v.Errors = append(v.Errors, fmt.Sprintf("Unknown variable: {%s}", name))
 	}
-	if len(t.Subject) > maxSubjectLength {
-		v.Warnings = append(v.Warnings, fmt.Sprintf("Subject line is %d characters (recommended maximum is %d)", len(t.Subject), maxSubjectLength))
+	subject := translateTemplate(t.Subject, i18n.DefaultLanguage)
+	if len(subject) > maxSubjectLength {
+		v.Warnings = append(v.Warnings, fmt.Sprintf("Subject line is %d characters (recommended maximum is %d)", len(subject), maxSubjectLength))
 	}
-	if t.Name == EventSecurityAlert && !strings.Contains(t.Body, "{app_url}") {
+	if t.Name == EventSecurityAlert && !strings.Contains(translateTemplate(t.Body, i18n.DefaultLanguage), "{app_url}") {
 		v.Warnings = append(v.Warnings, "Security alerts should include {app_url} so the operator can identify the server")
 	}
 	return v

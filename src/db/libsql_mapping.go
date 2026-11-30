@@ -37,15 +37,28 @@ type libSQLSchemaObject struct {
 	name string
 }
 
+type legacyLibSQLConnBegin interface {
+	Begin() (driver.Tx, error)
+}
+
+type legacyLibSQLStmt interface {
+	Exec([]driver.Value) (driver.Result, error)
+	Query([]driver.Value) (driver.Rows, error)
+}
+
 // migrateLibSQLIdentifiers moves the known legacy unprefixed schema objects
 // into their srv_ namespace. It preflights the complete rename set inside one
 // transaction so an ambiguous old/new pair cannot partially migrate data.
-func migrateLibSQLIdentifiers(ctx context.Context, db *sql.DB) error {
+func migrateLibSQLIdentifiers(ctx context.Context, db *sql.DB) (resultErr error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			resultErr = errors.Join(resultErr, err)
+		}
+	}()
 
 	rows, err := tx.QueryContext(ctx, `SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'view', 'trigger') AND name NOT LIKE 'sqlite_%'`)
 	if err != nil {
@@ -56,15 +69,13 @@ func migrateLibSQLIdentifiers(ctx context.Context, db *sql.DB) error {
 	for rows.Next() {
 		var object libSQLSchemaObject
 		if err := rows.Scan(&object.kind, &object.name); err != nil {
-			_ = rows.Close()
-			return err
+			return errors.Join(err, rows.Close())
 		}
 		objects = append(objects, object)
 		byName[strings.ToLower(object.name)] = object
 	}
 	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
+		return errors.Join(err, rows.Close())
 	}
 	if err := rows.Close(); err != nil {
 		return err
@@ -333,8 +344,11 @@ func (c mappedLibSQLConn) BeginTx(ctx context.Context, opts driver.TxOptions) (d
 	if opts.Isolation != driver.IsolationLevel(0) || opts.ReadOnly {
 		return nil, errors.New("db: libSQL driver does not support requested transaction options")
 	}
-	//lint:ignore SA1019 ConnBeginTx is optional, so support legacy drivers that only implement Conn.Begin.
-	return c.Conn.Begin()
+	legacy, ok := c.Conn.(legacyLibSQLConnBegin)
+	if !ok {
+		return nil, driver.ErrSkip
+	}
+	return legacy.Begin()
 }
 
 func (c mappedLibSQLConn) Ping(ctx context.Context) error {
@@ -379,8 +393,11 @@ func (s mappedLibSQLStmt) Exec(args []driver.Value) (driver.Result, error) {
 	for i := range values {
 		args[i] = values[i].Value
 	}
-	//lint:ignore SA1019 StmtExecContext is optional, so preserve the required legacy driver fallback.
-	return s.Stmt.Exec(args)
+	legacy, ok := s.Stmt.(legacyLibSQLStmt)
+	if !ok {
+		return nil, driver.ErrSkip
+	}
+	return legacy.Exec(args)
 }
 
 func (s mappedLibSQLStmt) Query(args []driver.Value) (driver.Rows, error) {
@@ -392,8 +409,11 @@ func (s mappedLibSQLStmt) Query(args []driver.Value) (driver.Rows, error) {
 	for i := range values {
 		args[i] = values[i].Value
 	}
-	//lint:ignore SA1019 StmtQueryContext is optional, so preserve the required legacy driver fallback.
-	return s.Stmt.Query(args)
+	legacy, ok := s.Stmt.(legacyLibSQLStmt)
+	if !ok {
+		return nil, driver.ErrSkip
+	}
+	return legacy.Query(args)
 }
 
 func (s mappedLibSQLStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {

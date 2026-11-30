@@ -1,5 +1,5 @@
 {{define "consent-preferences-dialog"}}<dialog id="consent-preferences-dialog" class="modal" aria-labelledby="consent-preferences-title">
-<form method="POST" action="/server/consent" data-action="consent-preferences-form">
+<form method="POST" action="{{path "/server/consent"}}" data-action="consent-preferences-form">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="decision" value="custom">
 <section class="section-card" aria-labelledby="consent-preferences-title">

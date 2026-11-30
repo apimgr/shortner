@@ -10,12 +10,14 @@ pipeline {
     environment {
         PROJECT_NAME = 'shortner'
         PROJECT_ORG = 'apimgr'
-        BINDIR = 'binaries'
-        RELDIR = 'releases'
         INTERNAL_NAME = 'shortner'
-        // Jenkins-native Go caches: persistent directories on the agent under JENKINS_HOME, never user home paths
-        GO_CACHE = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/go-mod"
-        GO_BUILD = "${JENKINS_HOME}/cache/${PROJECT_ORG}/${PROJECT_NAME}/go-build"
+        TMP_ROOT = "${env.TMPDIR ?: (env.HOME + '/.local/tmp')}"
+        PROJECT_TMP_DIR = "${TMP_ROOT}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        BINDIR = "${PROJECT_TMP_DIR}/go/bin"
+        RELDIR = "${PROJECT_TMP_DIR}/go/release"
+        ARCHIVE_DIR = ".ci-tmp/${PROJECT_ORG}/${INTERNAL_NAME}/${BUILD_NUMBER}/release"
+        GO_CACHE = "${PROJECT_TMP_DIR}/go/mod"
+        GO_BUILD = "${PROJECT_TMP_DIR}/go/build"
 
         // =========================================================================
         // GIT PROVIDER CONFIGURATION
@@ -94,8 +96,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=linux \
@@ -112,8 +117,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=linux \
@@ -131,8 +139,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=darwin \
@@ -149,8 +160,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=darwin \
@@ -168,8 +182,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=windows \
@@ -186,8 +203,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=windows \
@@ -205,8 +225,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=freebsd \
@@ -223,8 +246,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=freebsd \
@@ -250,8 +276,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=linux \
@@ -268,8 +297,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=linux \
@@ -286,8 +318,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=darwin \
@@ -304,8 +339,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=darwin \
@@ -322,8 +360,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=windows \
@@ -340,8 +381,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=windows \
@@ -358,8 +402,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=freebsd \
@@ -376,8 +423,11 @@ pipeline {
                             timeout -k 30 3600 docker run --rm --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 -e CGO_ENABLED=0 \
                                 -e GOOS=freebsd \
@@ -398,7 +448,7 @@ pipeline {
                 sh '''
                     for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
                         os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
-                        timeout -k 30 3600 docker run --rm --no-healthcheck --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v ${WORKSPACE}:/app -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
+                        timeout -k 30 3600 docker run --rm --no-healthcheck --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v ${WORKSPACE}:/app -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache -w /app -e CGO_ENABLED=0 -e GOOS=$os -e GOARCH=$arch casjaysdev/go:latest \
                             go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-cli-gui-${os}-${arch}${ext} ./src/client
                     done
                 '''
@@ -413,11 +463,30 @@ pipeline {
                         --no-healthcheck \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
+                        -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                         -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                         -v ${GO_BUILD}:/usr/local/share/go/cache \
+                        -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                        -e GOCACHE=/usr/local/share/go/cache \
                         -w /app \
                         casjaysdev/go:latest \
                         sh -c 'go vet ./... && staticcheck ./...'
+                '''
+            }
+        }
+        stage('License verification') {
+            steps {
+                sh '''
+                    timeout -k 30 3600 docker run --rm --no-healthcheck \
+                        --name "${PROJECT_NAME}-licenses-${BUILD_NUMBER}" \
+                        -v "${WORKSPACE}:/app" \
+                        -v "${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR}" \
+                        -v "${GO_CACHE}:/usr/local/share/go/pkg/mod" \
+                        -v "${GO_BUILD}:/usr/local/share/go/cache" \
+                        -e PROJECT_TMP_DIR="${PROJECT_TMP_DIR}" \
+                        -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                        -e GOCACHE=/usr/local/share/go/cache \
+                        -w /app casjaysdev/go:latest bash scripts/verify-licenses.sh
                 '''
             }
         }
@@ -426,12 +495,12 @@ pipeline {
             agent { label 'amd64' }
             steps {
                 sh '''
-                    mkdir -p "/tmp/${PROJECT_ORG}"
-                    COVDIR=$(mktemp -d "/tmp/${PROJECT_ORG}/${PROJECT_NAME}-XXXXXX")
-                    trap 'rm -rf -- "$COVDIR"' EXIT
-                    timeout -k 30 3600 docker run --rm --no-healthcheck --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -w /app casjaysdev/go:latest sh -c 'mkdir -p /cov/data && go test -v -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
+                    mkdir -p "${PROJECT_TMP_DIR}/runs"
+                    COVDIR=$(mktemp -d "${PROJECT_TMP_DIR}/runs/${INTERNAL_NAME}-XXXXXX")
+                    trap 'if [ -d "$COVDIR" ]; then rm -r -- "$COVDIR"; fi' EXIT
+                    timeout -k 30 3600 docker run --rm --no-healthcheck --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} -v ${GO_CACHE}:/usr/local/share/go/pkg/mod -v ${GO_BUILD}:/usr/local/share/go/cache -e PROJECT_TMP_DIR=${PROJECT_TMP_DIR} -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache -w /app casjaysdev/go:latest sh -c 'mkdir -p /cov/data && go run ./src/api-spec-check && TMPDIR=/cov go test -v -cover ./... -args -test.gocoverdir=/cov/data && go tool covdata textfmt -i=/cov/data -o=/cov/coverage.out'
                     PCT=$(timeout -k 30 3600 docker run --rm --no-healthcheck --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" -v ${WORKSPACE}:/app -v ${COVDIR}:/cov -w /app casjaysdev/go:latest go tool cover -func=/cov/coverage.out | awk '/^total:/ {gsub("%","",$3); print int($3)}')
-                    rm -rf "$COVDIR"
+                    if [ -d "$COVDIR" ]; then rm -r -- "$COVDIR"; fi
                     [ "$PCT" -ge 60 ] || { echo "coverage ${PCT}% < 60%"; exit 1; }
                 '''
             }
@@ -453,9 +522,9 @@ pipeline {
                     agent { label 'amd64' }
                     steps {
                         sh '''
-                            bad=$(grep -RnE '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+                            bad=$(grep -RnE -- '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE -- '@[0-9a-f]{40}([[:space:]]|$)' || true)
                             if [ -n "$bad" ]; then echo "unpinned actions found:"; echo "$bad"; exit 1; fi
-                            unsafe=$(grep -RnE '^[[:space:]]*pull_request_target:' .github/ .gitea/ .forgejo/ 2>/dev/null || true)
+                            unsafe=$(grep -RnE -- '^[[:space:]]*pull_request_target:' .github/ .gitea/ .forgejo/ 2>/dev/null || true)
                             if [ -n "$unsafe" ]; then echo "unsafe pull_request_target trigger found:"; echo "$unsafe"; exit 1; fi
                         '''
                     }
@@ -469,8 +538,11 @@ pipeline {
                                 --no-healthcheck \
                                 --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                                 -v ${WORKSPACE}:/app \
+                                -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
                                 -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
                                 -v ${GO_BUILD}:/usr/local/share/go/cache \
+                                -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                                -e GOCACHE=/usr/local/share/go/cache \
                                 -w /app \
                                 casjaysdev/go:latest \
                                 govulncheck ./...
@@ -505,7 +577,7 @@ pipeline {
             }
             steps {
                 sh '''
-                    echo "${VERSION}" > ${RELDIR}/version.txt
+                    echo "${VERSION}" > "${RELDIR}/version.txt"
 
                     for f in ${BINDIR}/${PROJECT_NAME}-*; do
                         [ -f "$f" ] || continue
@@ -513,27 +585,34 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.ci-tmp' \
                         --exclude='*.tar.gz' \
-                        -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
+                        -czf "${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz" .
                 '''
                 // SBOM tooling lives in the build image - never install it on the agent
                 sh '''
                     timeout -k 30 3600 docker run --rm --no-healthcheck \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
+                        -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
+                        -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
+                        -v ${GO_BUILD}:/usr/local/share/go/cache \
+                        -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                        -e GOCACHE=/usr/local/share/go/cache \
                         -w /app \
                         -e GOFLAGS=-buildvcs=false \
                         casjaysdev/go:latest \
                         cyclonedx-gomod mod -json -output "${RELDIR}/${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
                 '''
                 sh '''
-                    cd ${RELDIR}
+                    cd "${RELDIR}"
                     FILES="$(ls)"
                     sha256sum $FILES > sha256.txt
                     sha512sum $FILES > sha512.txt
                 '''
-                archiveArtifacts artifacts: 'releases/*', fingerprint: true
+                sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
+                archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
+                sh 'if [ -d "${ARCHIVE_DIR}" ]; then rm -r -- "${ARCHIVE_DIR}"; fi'
             }
         }
 
@@ -545,7 +624,7 @@ pipeline {
             }
             steps {
                 sh '''
-                    echo "${VERSION}" > ${RELDIR}/version.txt
+                    echo "${VERSION}" > "${RELDIR}/version.txt"
 
                     for f in ${BINDIR}/${PROJECT_NAME}-*; do
                         [ -f "$f" ] || continue
@@ -553,27 +632,34 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.ci-tmp' \
                         --exclude='*.tar.gz' \
-                        -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
+                        -czf "${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz" .
                 '''
                 // SBOM tooling lives in the build image - never install it on the agent
                 sh '''
                     timeout -k 30 3600 docker run --rm --no-healthcheck \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
+                        -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
+                        -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
+                        -v ${GO_BUILD}:/usr/local/share/go/cache \
+                        -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                        -e GOCACHE=/usr/local/share/go/cache \
                         -w /app \
                         -e GOFLAGS=-buildvcs=false \
                         casjaysdev/go:latest \
                         cyclonedx-gomod mod -json -output "${RELDIR}/${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
                 '''
                 sh '''
-                    cd ${RELDIR}
+                    cd "${RELDIR}"
                     FILES="$(ls)"
                     sha256sum $FILES > sha256.txt
                     sha512sum $FILES > sha512.txt
                 '''
-                archiveArtifacts artifacts: 'releases/*', fingerprint: true
+                sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
+                archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
+                sh 'if [ -d "${ARCHIVE_DIR}" ]; then rm -r -- "${ARCHIVE_DIR}"; fi'
             }
         }
 
@@ -585,7 +671,7 @@ pipeline {
             }
             steps {
                 sh '''
-                    echo "${VERSION}" > ${RELDIR}/version.txt
+                    echo "${VERSION}" > "${RELDIR}/version.txt"
 
                     for f in ${BINDIR}/${PROJECT_NAME}-*; do
                         [ -f "$f" ] || continue
@@ -593,27 +679,34 @@ pipeline {
                     done
 
                     tar --exclude='.git' --exclude='.github' --exclude='.gitea' \
-                        --exclude='.forgejo' --exclude='binaries' --exclude='releases' \
+                        --exclude='.forgejo' --exclude='.ci-tmp' \
                         --exclude='*.tar.gz' \
-                        -czf ${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz .
+                        -czf "${RELDIR}/${PROJECT_NAME}-${VERSION}-source.tar.gz" .
                 '''
                 // SBOM tooling lives in the build image - never install it on the agent
                 sh '''
                     timeout -k 30 3600 docker run --rm --no-healthcheck \
                         --name "${PROJECT_NAME}-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" \
                         -v ${WORKSPACE}:/app \
+                        -v ${PROJECT_TMP_DIR}:${PROJECT_TMP_DIR} \
+                        -v ${GO_CACHE}:/usr/local/share/go/pkg/mod \
+                        -v ${GO_BUILD}:/usr/local/share/go/cache \
+                        -e GOMODCACHE=/usr/local/share/go/pkg/mod \
+                        -e GOCACHE=/usr/local/share/go/cache \
                         -w /app \
                         -e GOFLAGS=-buildvcs=false \
                         casjaysdev/go:latest \
                         cyclonedx-gomod mod -json -output "${RELDIR}/${PROJECT_NAME}-${VERSION}-sbom.cdx.json"
                 '''
                 sh '''
-                    cd ${RELDIR}
+                    cd "${RELDIR}"
                     FILES="$(ls)"
                     sha256sum $FILES > sha256.txt
                     sha512sum $FILES > sha512.txt
                 '''
-                archiveArtifacts artifacts: 'releases/*', fingerprint: true
+                sh 'mkdir -p "${ARCHIVE_DIR}" && cp -a "${RELDIR}/." "${ARCHIVE_DIR}/"'
+                archiveArtifacts artifacts: "${ARCHIVE_DIR}/*", fingerprint: true
+                sh 'if [ -d "${ARCHIVE_DIR}" ]; then rm -r -- "${ARCHIVE_DIR}"; fi'
             }
         }
 

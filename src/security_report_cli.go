@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -39,7 +40,7 @@ func runSecurityReportMaintenance(binaryName string, p paths.Paths, args []strin
 	if err != nil {
 		return securityReportError(binaryName, err)
 	}
-	defer sqlDB.Close()
+	defer func() { reportCleanupError(binaryName, "close maintenance database", sqlDB.Close()) }()
 	ctx := context.Background()
 	switch args[0] {
 	case "list":
@@ -50,14 +51,14 @@ func runSecurityReportMaintenance(binaryName string, p paths.Paths, args []strin
 			return securityReportUsage(binaryName)
 		}
 		if status != "" && !db.IsSecurityReportStatus(status) {
-			fmt.Fprintf(os.Stderr, "%s: invalid security report status %q\n", binaryName, status)
+			fmt.Fprintln(os.Stderr, cliTF("cli.security.security_invalid_status", map[string]string{"binary_name": binaryName, "status": status}))
 			return 2
 		}
 		reports, err := db.ListSecurityReports(ctx, sqlDB, status)
 		if err != nil {
 			return securityReportError(binaryName, err)
 		}
-		fmt.Println("TRACKING ID\tSTATUS\tSEVERITY\tCOMPONENT\tCREATED AT\tUPDATED AT")
+		fmt.Println(cliT("cli.security.security_list_header"))
 		for _, rep := range reports {
 			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\n", rep.TrackingID, rep.Status, rep.Severity, rep.Component, rep.ReceivedAt.Format(time.RFC3339), rep.UpdatedAt.Format(time.RFC3339))
 		}
@@ -70,7 +71,7 @@ func runSecurityReportMaintenance(binaryName string, p paths.Paths, args []strin
 		if err != nil {
 			return securityReportError(binaryName, err)
 		}
-		fmt.Printf("Tracking ID: %s\nStatus: %s\nSeverity: %s\nComponent: %s\nCreated at: %s\nUpdated at: %s\nResearcher comment: %s\nDisclosure date: %s\n", rep.TrackingID, rep.Status, rep.Severity, rep.Component, rep.ReceivedAt.Format(time.RFC3339), rep.UpdatedAt.Format(time.RFC3339), rep.Comments, formatDisclosureDate(rep.DisclosureAt))
+		fmt.Println(cliTF("cli.security.security_details", map[string]string{"tracking_id": rep.TrackingID, "status": rep.Status, "severity": rep.Severity, "component": rep.Component, "created": rep.ReceivedAt.Format(time.RFC3339), "updated": rep.UpdatedAt.Format(time.RFC3339), "comment": rep.Comments, "disclosure": formatDisclosureDate(rep.DisclosureAt)}))
 		return 0
 	case "export":
 		if len(args) != 2 && len(args) != 4 || (len(args) == 4 && args[2] != "--output") {
@@ -126,7 +127,7 @@ func runSecurityReportExport(binaryName string, p paths.Paths, sqlDB db.Handle, 
 	return 0
 }
 
-func writeSecurityReportExportAudit(logDir, trackingID string, now time.Time) error {
+func writeSecurityReportExportAudit(logDir, trackingID string, now time.Time) (resultErr error) {
 	if err := paths.EnsureDir(logDir); err != nil {
 		return err
 	}
@@ -134,7 +135,11 @@ func writeSecurityReportExportAudit(logDir, trackingID string, now time.Time) er
 	if err != nil {
 		return err
 	}
-	defer logger.Close()
+	defer func() {
+		if err := logger.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("close security audit log: %w", err))
+		}
+	}()
 	return logger.WriteLine(applog.LevelInfo, fmt.Sprintf("{\"time\":%q,\"event\":\"security.report_exported\",\"tracking_id\":%q}", now.UTC().Format("2006-01-02T15:04:05.000Z"), trackingID))
 }
 
@@ -201,7 +206,7 @@ func runSecurityReportUpdate(binaryName string, p paths.Paths, cfg *config.Confi
 	if oldStatus != rep.Status {
 		sendSecurityReportStatusNotice(cfg, p, rep)
 	}
-	fmt.Printf("Security report %s updated. Status: %s.\n", rep.TrackingID, rep.Status)
+	fmt.Println(cliTF("cli.security.security_updated", map[string]string{"tracking_id": rep.TrackingID, "status": rep.Status}))
 	return 0
 }
 
@@ -232,7 +237,7 @@ func sendSecurityReportStatusNotice(cfg *config.Config, p paths.Paths, rep *db.S
 	if err != nil {
 		log.Printf("notify: template %s: %v", notify.EventSecurityReportStatus, err)
 	}
-	subject, body := tmpl.Render(map[string]string{
+	subject, body := tmpl.RenderLanguage(rep.ResearcherLanguage, map[string]string{
 		"app_name":    appName(cfg),
 		"tracking_id": rep.TrackingID,
 		"status":      rep.Status,
@@ -258,23 +263,23 @@ func sendSecurityReportStatusNotice(cfg *config.Config, p paths.Paths, rep *db.S
 func stringPointer(value string) *string { return &value }
 
 func securityReportUsage(binaryName string) int {
-	fmt.Fprintf(os.Stderr, "Usage: %s --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]\n", binaryName)
+	fmt.Fprintln(os.Stderr, cliTF("cli.security.security_usage", map[string]string{"binary_name": binaryName}))
 	return 2
 }
 
 func securityReportError(binaryName string, err error) int {
-	fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+	fmt.Fprintln(os.Stderr, cliTF("cli.security.error", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 	return 1
 }
 
 func formatDisclosureDate(value time.Time) string {
 	if value.IsZero() {
-		return "(none)"
+		return cliT("common.none")
 	}
 	return value.UTC().Format("2006-01-02")
 }
 
-func writeSecurityReportAudit(logDir, trackingID, oldStatus, newStatus string, now time.Time) error {
+func writeSecurityReportAudit(logDir, trackingID, oldStatus, newStatus string, now time.Time) (resultErr error) {
 	if err := paths.EnsureDir(logDir); err != nil {
 		return err
 	}
@@ -282,7 +287,11 @@ func writeSecurityReportAudit(logDir, trackingID, oldStatus, newStatus string, n
 	if err != nil {
 		return err
 	}
-	defer logger.Close()
+	defer func() {
+		if err := logger.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("close security audit log: %w", err))
+		}
+	}()
 	entry := map[string]string{"time": now.UTC().Format("2006-01-02T15:04:05.000Z"), "event": "security.report_updated", "tracking_id": trackingID, "old_status": oldStatus, "new_status": newStatus}
 	data, err := json.Marshal(entry)
 	if err != nil {

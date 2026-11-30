@@ -182,17 +182,22 @@ type Logger struct {
 	level    Level
 	ring     []RingEntry
 	rotation rotationPolicy
+	fileMode os.FileMode
 }
 
 // Open opens (creating if necessary) the log file at path in append mode
 // with 0640 permissions, and returns a Logger that filters lines below
 // minLevel.
 func Open(path string, minLevel Level) (*Logger, error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+	return OpenWithMode(path, minLevel, logFilePerm)
+}
+
+func OpenWithMode(path string, minLevel Level, mode os.FileMode) (*Logger, error) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, mode)
 	if err != nil {
 		return nil, fmt.Errorf("applog: open %s: %w", path, err)
 	}
-	return &Logger{file: f, path: path, level: minLevel, rotation: defaultRotationPolicy(path)}, nil
+	return &Logger{file: f, path: path, level: minLevel, rotation: defaultRotationPolicy(path), fileMode: mode}, nil
 }
 
 // WriteLine appends a single pre-formatted line (which must already end
@@ -200,11 +205,11 @@ func Open(path string, minLevel Level) (*Logger, error) {
 // Logger's own configured floor) for lines that are not level-gated, such
 // as access-log or audit-log entries which have their own severity model.
 func (l *Logger) WriteLine(level Level, line string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if level < l.level {
 		return nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	_, err := l.file.WriteString(line)
 	if err != nil {
 		return fmt.Errorf("applog: write %s: %w", l.path, err)
@@ -214,6 +219,16 @@ func (l *Logger) WriteLine(level Level, line string) error {
 		l.ring = l.ring[len(l.ring)-ringCap:]
 	}
 	return nil
+}
+
+// SetLevel changes the minimum severity accepted by the logger.
+func (l *Logger) SetLevel(level Level) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.level = level
+	l.mu.Unlock()
 }
 
 // Recent returns the most recent buffered log entries newer than maxAge
@@ -325,16 +340,16 @@ func (l *Logger) rotateLocked(now time.Time) error {
 		archive = fmt.Sprintf("%s.%s", archive, now.Format("150405.000000000"))
 	}
 	if err := os.Rename(l.path, archive); err != nil {
-		file, reopenErr := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+		file, reopenErr := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, l.fileMode)
 		if reopenErr == nil {
 			l.file = file
 		}
 		return fmt.Errorf("applog: archive %s: %w", l.path, err)
 	}
-	file, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+	file, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, l.fileMode)
 	if err != nil {
 		_ = os.Rename(archive, l.path)
-		file, reopenErr := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+		file, reopenErr := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, l.fileMode)
 		if reopenErr == nil {
 			l.file = file
 		}
@@ -448,7 +463,7 @@ func (l *Logger) Rotate() error {
 	if err := l.file.Close(); err != nil {
 		return fmt.Errorf("applog: rotate close %s: %w", l.path, err)
 	}
-	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, l.fileMode)
 	if err != nil {
 		return fmt.Errorf("applog: rotate reopen %s: %w", l.path, err)
 	}

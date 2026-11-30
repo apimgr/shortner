@@ -240,14 +240,12 @@ func BackfillTokenLast4(ctx context.Context, sqlDB Handle, key []byte) (int, err
 	for rows.Next() {
 		var item pending
 		if err := rows.Scan(&item.id, &item.hash, &item.prefix, &item.enc); err != nil {
-			rows.Close()
-			return 0, HandleQueryError(err)
+			return 0, HandleQueryError(errors.Join(err, rows.Close()))
 		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, HandleQueryError(err)
+		return 0, HandleQueryError(errors.Join(err, rows.Close()))
 	}
 	if err := rows.Close(); err != nil {
 		return 0, HandleQueryError(err)
@@ -349,13 +347,17 @@ func unixPtr(v sql.NullInt64) *time.Time {
 	t := time.Unix(v.Int64, 0).UTC()
 	return &t
 }
-func listTokens(ctx context.Context, db Handle, q string, args ...any) ([]APIToken, error) {
+func listTokens(ctx context.Context, db Handle, q string, args ...any) (out []APIToken, resultErr error) {
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, HandleQueryError(err)
 	}
-	defer rows.Close()
-	out := []APIToken{}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, HandleQueryError(err))
+		}
+	}()
+	out = []APIToken{}
 	for rows.Next() {
 		t, e := scanToken(rows)
 		if e != nil {

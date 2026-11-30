@@ -7,14 +7,40 @@
 // installs the OS signal handlers and returns immediately.
 package signal
 
-import "sync"
+import (
+	"os"
+	"sync"
+)
 
 var (
 	mu            sync.Mutex
 	shutdownHooks []func()
 	reopenHooks   []func()
 	statusHooks   []func()
+	exitCode      = 0
 )
+
+// SetExitCode selects the process status used after graceful signal
+// shutdown. It is used by staged updates so supervisors restart on 75.
+func SetExitCode(code int) {
+	mu.Lock()
+	exitCode = code
+	mu.Unlock()
+}
+
+func shutdownExitCode() int {
+	mu.Lock()
+	defer mu.Unlock()
+	return exitCode
+}
+
+// ExitWithCode runs the registered graceful-shutdown hooks, then exits
+// with code. The update scheduler uses 75 to request a supervised restart.
+func ExitWithCode(code int) {
+	SetExitCode(code)
+	runShutdownHooks()
+	os.Exit(code)
+}
 
 // Register adds a hook run during graceful shutdown (SIGTERM/SIGINT/
 // SIGQUIT/SIGRTMIN+3 on Unix, os.Interrupt on Windows). Hooks run in

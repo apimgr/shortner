@@ -15,7 +15,7 @@ import (
 // Daemonize warns that --daemon is unsupported on Windows and continues
 // in the foreground.
 func Daemonize() error {
-	fmt.Fprintln(os.Stderr, "Warning: --daemon is not supported on Windows")
-	fmt.Fprintln(os.Stderr, "Use --service --install && --service start for Windows Service")
+	fmt.Fprintln(os.Stderr, cliT("cli.daemon.windows_unsupported"))
+	fmt.Fprintln(os.Stderr, cliTF("cli.daemon.windows_service", map[string]string{"command": "--service --install && --service start"}))
 	return nil
 }

@@ -34,8 +34,16 @@ jobs:
       options: "--user 0:0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Prepare shared Go caches
+        run: |
+          TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+          PROJECT_TMP_DIR="$TMP_ROOT/apimgr/shortner"
+          mkdir -p "$PROJECT_TMP_DIR/go/mod" "$PROJECT_TMP_DIR/go/build"
+          printf 'PROJECT_TMP_DIR=%s\nGOMODCACHE=%s/go/mod\nGOCACHE=%s/go/build\n' "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" >> "$FORGEJO_ENV"
       - run: go vet ./...
       - run: GOTOOLCHAIN=go1.26.4 staticcheck ./...
+      - name: Verify dependency licenses
+        run: bash scripts/verify-licenses.sh
 
   secret-scan:
     runs-on: ubuntu-26.04
@@ -70,13 +78,13 @@ jobs:
       - name: Enforce SHA-pinned third-party actions
         run: |
           # Every third-party action must be pinned to a full 40-char commit SHA
-          bad=$(grep -RnE '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+          bad=$(grep -RnE -- '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE -- '@[0-9a-f]{40}([[:space:]]|$)' || true)
           if [ -n "$bad" ]; then
             echo "::error::unpinned actions found:"
             echo "$bad"
             exit 1
           fi
-          unsafe=$(grep -RnE '^[[:space:]]*pull_request_target:' .github/ .gitea/ .forgejo/ 2>/dev/null || true)
+          unsafe=$(grep -RnE -- '^[[:space:]]*pull_request_target:' .github/ .gitea/ .forgejo/ 2>/dev/null || true)
           if [ -n "$unsafe" ]; then
             echo "::error::unsafe pull_request_target trigger found:"
             echo "$unsafe"
@@ -93,24 +101,32 @@ jobs:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Prepare shared Go caches and run directory
+        run: |
+          TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+          PROJECT_TMP_DIR="$TMP_ROOT/apimgr/shortner"
+          mkdir -p "$PROJECT_TMP_DIR/go/mod" "$PROJECT_TMP_DIR/go/build" "$PROJECT_TMP_DIR/runs"
+          printf 'PROJECT_TMP_DIR=%s\nGOMODCACHE=%s/go/mod\nGOCACHE=%s/go/build\n' "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" >> "$FORGEJO_ENV"
       - name: Run tests with coverage
         run: |
-          mkdir -p "/tmp/${{ forgejo.repository_owner }}"
-          COVDIR=$(mktemp -d "/tmp/${{ forgejo.repository_owner }}/$(basename "${{ forgejo.repository }}")-XXXXXX")
+          COVDIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/shortner-XXXXXX")
           echo "COVDIR=$COVDIR" >> "$FORGEJO_ENV"
           mkdir -p "$COVDIR/data"
-          go test -cover ./... -args -test.gocoverdir="$COVDIR/data"
+          go run ./src/api-spec-check && TMPDIR="$COVDIR" go test -cover ./... -args -test.gocoverdir="$COVDIR/data"
           go tool covdata textfmt -i="$COVDIR/data" -o="$COVDIR/coverage.out"
       - name: Enforce coverage threshold
         run: |
           THRESHOLD=60
           PCT=$(go tool cover -func="$COVDIR/coverage.out" | awk '/^total:/ {gsub("%","",$3); print int($3)}')
           if [ "$PCT" -lt "$THRESHOLD" ]; then
-            rm -rf -- "$COVDIR"
+            if [ -d "$COVDIR" ]; then rm -r -- "$COVDIR"; fi
             echo "::error::coverage $PCT% < threshold $THRESHOLD%"
             exit 1
           fi
-          rm -rf -- "$COVDIR"
+          if [ -d "$COVDIR" ]; then rm -r -- "$COVDIR"; fi
+      - name: Clean coverage run directory
+        if: always()
+        run: if [ -n "${COVDIR:-}" ]; then if [ -d "$COVDIR" ]; then rm -r -- "$COVDIR"; fi; fi
 
   build:
     if: forgejo.event_name != 'schedule'
@@ -123,7 +139,13 @@ jobs:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - run: go generate ./src/swagger && go build -buildvcs=false ./...
+      - name: Prepare shared Go caches
+        run: |
+          TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+          PROJECT_TMP_DIR="$TMP_ROOT/apimgr/shortner"
+          mkdir -p "$PROJECT_TMP_DIR/go/mod" "$PROJECT_TMP_DIR/go/build"
+          printf 'PROJECT_TMP_DIR=%s\nGOMODCACHE=%s/go/mod\nGOCACHE=%s/go/build\n' "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" >> "$FORGEJO_ENV"
+      - run: go run ./src/api-spec-check && go build -buildvcs=false ./...
 
   vuln-scan:
     runs-on: ubuntu-26.04
@@ -134,6 +156,12 @@ jobs:
       GOFLAGS: -buildvcs=false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Prepare shared Go caches
+        run: |
+          TMP_ROOT="${TMPDIR:-$HOME/.local/tmp}"
+          PROJECT_TMP_DIR="$TMP_ROOT/apimgr/shortner"
+          mkdir -p "$PROJECT_TMP_DIR/go/mod" "$PROJECT_TMP_DIR/go/build"
+          printf 'PROJECT_TMP_DIR=%s\nGOMODCACHE=%s/go/mod\nGOCACHE=%s/go/build\n' "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" "$PROJECT_TMP_DIR" >> "$FORGEJO_ENV"
       - run: govulncheck ./...
 
   image-scan:

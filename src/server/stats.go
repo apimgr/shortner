@@ -239,14 +239,18 @@ func (s *Stats) Stop(ctx context.Context) error {
 	return s.Flush(ctx)
 }
 
-func loadStoredRequestHours(ctx context.Context, handle db.Handle) (map[int64]int64, error) {
+func loadStoredRequestHours(ctx context.Context, handle db.Handle) (stored map[int64]int64, resultErr error) {
 	cutoff := time.Now().Unix()/3600*3600 - 23*3600
 	rows, err := handle.QueryContext(ctx, `SELECT hour_start, requests FROM server_stats_hourly WHERE hour_start >= ?`, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("request statistics: load hourly counters")
 	}
-	defer rows.Close()
-	stored := make(map[int64]int64)
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("request statistics: close hourly counters: %w", err))
+		}
+	}()
+	stored = make(map[int64]int64)
 	for rows.Next() {
 		var hour, count int64
 		if err := rows.Scan(&hour, &count); err != nil {

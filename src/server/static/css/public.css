@@ -94,7 +94,7 @@ main.container {
 }
 
 .tagline {
-  color: var(--color-fg-muted);
+  color: var(--color-muted);
 }
 
 .result-row {
@@ -110,7 +110,7 @@ main.container {
 
 .result-label {
   display: block;
-  color: var(--color-fg-muted);
+  color: var(--color-muted);
   font-size: 0.875rem;
   margin-bottom: 0.25rem;
 }
@@ -180,7 +180,7 @@ article pre {
   padding: 1.25rem 0;
   text-align: center;
   font-size: 0.875rem;
-  color: var(--color-fg-muted);
+  color: var(--color-muted);
 }
 
 .site-footer p {

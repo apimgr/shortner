@@ -64,7 +64,11 @@ func testSchedulerLogger(t *testing.T) *applog.Logger {
 	if err != nil {
 		t.Fatalf("applog.Open() error = %v", err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() {
+		if err := l.Close(); err != nil {
+			t.Errorf("close test scheduler log: %v", err)
+		}
+	})
 	return l
 }
 
@@ -88,7 +92,11 @@ func testScheduler(t *testing.T) *scheduler.Scheduler {
 	if err := sched.Start(ctx); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
-	t.Cleanup(func() { sched.Stop() })
+	t.Cleanup(func() {
+		if err := sched.Stop(); err != nil {
+			t.Errorf("stop test scheduler: %v", err)
+		}
+	})
 	return sched
 }
 

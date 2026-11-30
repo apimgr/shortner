@@ -13,27 +13,12 @@ import (
 	"github.com/apimgr/shortner/src/scheduler"
 )
 
-// schedulerHelp is the --scheduler --help text.
-const schedulerHelp = `Usage: %s --scheduler COMMAND [ID]
-
-Manage the built-in background task scheduler.
-
-Commands:
-  list             List all tasks and their status
-  show <id>        Show task detail and recent history
-  run <id>         Run a task immediately
-  enable <id>      Enable a task
-  disable <id>     Disable a task
-  history <id>     Show a task's execution history
-  --help           Show this help
-`
-
 // runSchedulerCLI dispatches --scheduler COMMAND [ID] against sched and
 // returns the process exit code.
 func runSchedulerCLI(binaryName string, sched *scheduler.Scheduler, command, arg string) int {
 	switch command {
 	case "", "help", "--help", "-h":
-		fmt.Printf(schedulerHelp, binaryName)
+		fmt.Println(cliTF("cli.scheduler.help", map[string]string{"binary_name": binaryName}))
 		return 0
 	}
 
@@ -53,7 +38,7 @@ func runSchedulerCLI(binaryName string, sched *scheduler.Scheduler, command, arg
 	case "history":
 		return schedulerHistory(ctx, binaryName, sched, arg)
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown --scheduler command %q (run '%s --scheduler --help')\n", binaryName, command, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.unknown", map[string]string{"binary_name": binaryName, "command": command}))
 		return 1
 	}
 }
@@ -83,10 +68,10 @@ func formatTime(t *time.Time) string {
 func schedulerList(ctx context.Context, binaryName string, sched *scheduler.Scheduler) int {
 	tasks, err := sched.List(ctx)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("%-20s %-16s %-20s %-20s %s\n", "TASK", "SCHEDULE", "LAST RUN", "NEXT RUN", "STATUS")
+	fmt.Printf("%-20s %-16s %-20s %-20s %s\n", cliT("cli.scheduler.task"), cliT("cli.scheduler.schedule"), cliT("cli.scheduler.last_run"), cliT("cli.scheduler.next_run"), cliT("cli.scheduler.status"))
 	for _, t := range tasks {
 		fmt.Printf("%-20s %-16s %-20s %-20s %s %s\n",
 			t.Name, t.Schedule, formatTime(t.LastRun), formatTime(t.NextRun),
@@ -97,42 +82,42 @@ func schedulerList(ctx context.Context, binaryName string, sched *scheduler.Sche
 
 func enabledLabel(enabled bool) string {
 	if enabled {
-		return "(enabled)"
+		return cliT("cli.scheduler.enabled")
 	}
-	return "(disabled)"
+	return cliT("cli.scheduler.disabled")
 }
 
 func schedulerShow(ctx context.Context, binaryName string, sched *scheduler.Scheduler, id string) int {
 	if id == "" {
-		fmt.Fprintf(os.Stderr, "%s: --scheduler show requires a task ID\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.id_required", map[string]string{"binary_name": binaryName, "command": "show"}))
 		return 2
 	}
 	t, err := sched.Show(ctx, id)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if t == nil {
-		fmt.Fprintf(os.Stderr, "%s: unknown task %q\n", binaryName, id)
+		fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.unknown_task", map[string]string{"binary_name": binaryName, "task_id": id}))
 		return 1
 	}
-	fmt.Printf("Task:        %s (%s)\n", t.Name, t.ID)
-	fmt.Printf("Status:      %s %s\n", statusIcon(t.LastStatus), enabledLabel(t.Enabled))
-	fmt.Printf("Schedule:    %s\n", t.Schedule)
-	fmt.Printf("Last Run:    %s\n", formatTime(t.LastRun))
-	fmt.Printf("Next Run:    %s\n", formatTime(t.NextRun))
-	fmt.Printf("Run Count:   %d successful, %d failed\n", t.RunCount, t.FailCount)
+	fmt.Println(cliTF("cli.scheduler.task_detail", map[string]string{"name": t.Name, "id": t.ID}))
+	fmt.Println(cliTF("cli.scheduler.status_detail", map[string]string{"status": statusIcon(t.LastStatus), "enabled": enabledLabel(t.Enabled)}))
+	fmt.Println(cliTF("cli.scheduler.schedule_detail", map[string]string{"schedule": t.Schedule}))
+	fmt.Println(cliTF("cli.scheduler.last_run_detail", map[string]string{"time": formatTime(t.LastRun)}))
+	fmt.Println(cliTF("cli.scheduler.next_run_detail", map[string]string{"time": formatTime(t.NextRun)}))
+	fmt.Println(cliTF("cli.scheduler.run_count", map[string]string{"success": fmt.Sprint(t.RunCount), "failed": fmt.Sprint(t.FailCount)}))
 	if t.LastError != "" {
-		fmt.Printf("Last Error:  %s\n", t.LastError)
+		fmt.Println(cliTF("cli.scheduler.last_error", map[string]string{"error": t.LastError}))
 	}
 
 	history, err := sched.History(ctx, id, 5)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if len(history) > 0 {
-		fmt.Println("\nRecent History:")
+		fmt.Println("\n" + cliT("cli.scheduler.recent_history") + ":")
 		for _, h := range history {
 			fmt.Printf("  %s  %s  %s\n", formatTime(&h.StartedAt), statusIcon(h.Status), h.Error)
 		}
@@ -142,49 +127,49 @@ func schedulerShow(ctx context.Context, binaryName string, sched *scheduler.Sche
 
 func schedulerRun(ctx context.Context, binaryName string, sched *scheduler.Scheduler, id string) int {
 	if id == "" {
-		fmt.Fprintf(os.Stderr, "%s: --scheduler run requires a task ID\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.id_required", map[string]string{"binary_name": binaryName, "command": "run"}))
 		return 2
 	}
 	if err := sched.RunNow(ctx, id); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": task failed: "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.run_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("%s: task %q completed successfully\n", binaryName, id)
+	fmt.Println(cliTF("cli.scheduler.run_done", map[string]string{"binary_name": binaryName, "task_id": id}))
 	return 0
 }
 
 func schedulerSetEnabled(ctx context.Context, binaryName string, sched *scheduler.Scheduler, id string, enabled bool) int {
 	if id == "" {
-		fmt.Fprintf(os.Stderr, "%s: --scheduler enable/disable requires a task ID\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.id_required", map[string]string{"binary_name": binaryName, "command": "enable/disable"}))
 		return 2
 	}
 	if err := sched.SetEnabled(ctx, id, enabled); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	verb := "enabled"
+	key := "cli.scheduler.enabled_task"
 	if !enabled {
-		verb = "disabled"
+		key = "cli.scheduler.disabled_task"
 	}
-	fmt.Printf("%s: task %q %s\n", binaryName, id, verb)
+	fmt.Println(cliTF(key, map[string]string{"binary_name": binaryName, "task_id": id}))
 	return 0
 }
 
 func schedulerHistory(ctx context.Context, binaryName string, sched *scheduler.Scheduler, id string) int {
 	if id == "" {
-		fmt.Fprintf(os.Stderr, "%s: --scheduler history requires a task ID\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.id_required", map[string]string{"binary_name": binaryName, "command": "history"}))
 		return 2
 	}
 	history, err := sched.History(ctx, id, 20)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if len(history) == 0 {
-		fmt.Printf("%s: no history for task %q\n", binaryName, id)
+		fmt.Println(cliTF("cli.scheduler.no_history", map[string]string{"binary_name": binaryName, "task_id": id}))
 		return 0
 	}
-	fmt.Printf("%-20s %-10s %-12s %s\n", "STARTED", "STATUS", "DURATION", "ERROR")
+	fmt.Printf("%-20s %-10s %-12s %s\n", cliT("cli.scheduler.started"), cliT("cli.scheduler.status"), cliT("cli.scheduler.duration"), cliT("cli.scheduler.error"))
 	for _, h := range history {
 		duration := "-"
 		if h.FinishedAt != nil {

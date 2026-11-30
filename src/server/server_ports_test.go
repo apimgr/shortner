@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/apimgr/shortner/src/config"
@@ -45,6 +46,13 @@ func TestParsePortSetting(t *testing.T) {
 	}
 }
 
+func TestIPv4ListenerFallbackWarningUsesConfiguredLanguage(t *testing.T) {
+	warning := ipv4ListenerFallbackWarningText("shortner", "es")
+	if !strings.Contains(warning, "shortner: advertencia:") {
+		t.Fatalf("IPv4 fallback warning = %q, want Spanish warning", warning)
+	}
+}
+
 func TestServeUsesPreboundListener(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -56,7 +64,7 @@ func TestServeUsesPreboundListener(t *testing.T) {
 		}
 	})}
 	done := make(chan error, 1)
-	go func() { done <- serve(server, listener) }()
+	go func() { done <- serve(server, listener, func() {}) }()
 
 	response, err := http.Get("http://" + listener.Addr().String())
 	if err != nil {

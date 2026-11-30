@@ -1,67 +1,66 @@
 package main
 
 import (
-	"errors"
+	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/apimgr/shortner/src/service"
 )
 
 type fakeRestoreService struct {
-	status   service.Status
-	stopErr  error
-	startErr error
-	stops    int
-	starts   int
+	status service.Status
+}
+
+func TestPrintRestoreCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		token            string
+		serviceInstalled bool
+		want             []string
+		avoid            []string
+	}{
+		{name: "new token and installed service", token: "generated-test-token", serviceInstalled: true, want: []string{"New operator token (shown once): generated-test-token", "shortner --service start"}},
+		{name: "existing token is never disclosed", serviceInstalled: true, want: []string{"shortner --service start"}, avoid: []string{"operator token"}},
+		{name: "no installed service is reported", token: "generated-test-token", want: []string{"generated-test-token", "No installed service was detected"}, avoid: []string{"--service start"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := printRestoreCompletion(&out, "shortner", tc.token, tc.serviceInstalled); err != nil {
+				t.Fatalf("printRestoreCompletion() error = %v", err)
+			}
+			got := out.String()
+			for _, want := range tc.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("output %q does not contain %q", got, want)
+				}
+			}
+			for _, avoid := range tc.avoid {
+				if strings.Contains(got, avoid) {
+					t.Errorf("output %q unexpectedly contains %q", got, avoid)
+				}
+			}
+		})
+	}
 }
 
 func (f *fakeRestoreService) Status() service.Status { return f.status }
-func (f *fakeRestoreService) Stop() error {
-	f.stops++
-	return f.stopErr
-}
-func (f *fakeRestoreService) Start() error {
-	f.starts++
-	return f.startErr
-}
 
-func TestRestoreServiceLifecycle(t *testing.T) {
-	t.Run("stops and restarts an active service", func(t *testing.T) {
-		manager := &fakeRestoreService{status: service.Status{Installed: true, State: "running"}}
-		wasRunning, err := stopServiceForRestore(manager)
-		if err != nil || !wasRunning {
-			t.Fatalf("stopServiceForRestore() = (%v, %v), want running service", wasRunning, err)
-		}
-		if err := restartServiceAfterRestore(manager, wasRunning); err != nil {
-			t.Fatal(err)
-		}
-		if manager.stops != 1 || manager.starts != 1 {
-			t.Fatalf("service calls = stop %d, start %d; want one each", manager.stops, manager.starts)
-		}
-	})
-
-	t.Run("leaves a stopped service stopped", func(t *testing.T) {
-		manager := &fakeRestoreService{status: service.Status{Installed: true, State: "stopped"}}
-		wasRunning, err := stopServiceForRestore(manager)
-		if err != nil || wasRunning {
-			t.Fatalf("stopServiceForRestore() = (%v, %v), want stopped service", wasRunning, err)
-		}
-		if err := restartServiceAfterRestore(manager, wasRunning); err != nil {
-			t.Fatal(err)
-		}
-		if manager.stops != 0 || manager.starts != 0 {
-			t.Fatalf("service calls = stop %d, start %d; want none", manager.stops, manager.starts)
-		}
-	})
-
-	t.Run("does not restart if stopping failed", func(t *testing.T) {
-		manager := &fakeRestoreService{status: service.Status{Installed: true, State: "running"}, stopErr: errors.New("stop error")}
-		wasRunning, err := stopServiceForRestore(manager)
-		if err == nil || wasRunning {
-			t.Fatalf("stopServiceForRestore() = (%v, %v), want stop error", wasRunning, err)
-		}
-		if manager.stops != 1 || manager.starts != 0 {
-			t.Fatalf("service calls = stop %d, start %d; want stop only", manager.stops, manager.starts)
-		}
-	})
+func TestRequireStoppedService(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  service.Status
+		wantErr bool
+	}{
+		{name: "running service is rejected", status: service.Status{Installed: true, State: "running"}, wantErr: true},
+		{name: "stopped service is accepted", status: service.Status{Installed: true, State: "stopped"}},
+		{name: "missing service is accepted", status: service.Status{State: "stopped"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := requireStoppedService(&fakeRestoreService{status: tc.status})
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("requireStoppedService() error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
 }

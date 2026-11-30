@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -32,12 +33,43 @@ func TestLocaleFilesMatchRegistry(t *testing.T) {
 	if len(localeRegistry) != len(catalog) || len(localeRegistry) < 6 {
 		t.Fatalf("registry has %d entries and catalog has %d locales; want the same set and at least six", len(localeRegistry), len(catalog))
 	}
+	entries, err := localeFS.ReadDir("locales")
+	if err != nil {
+		t.Fatalf("read embedded locale directory: %v", err)
+	}
+	actualFiles := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
+			actualFiles = append(actualFiles, strings.TrimSuffix(entry.Name(), ".json"))
+		}
+	}
+	expectedFiles := make([]string, 0, len(localeRegistry))
+	for _, spec := range localeRegistry {
+		expectedFiles = append(expectedFiles, spec.code)
+	}
+	sort.Strings(actualFiles)
+	sort.Strings(expectedFiles)
+	if strings.Join(actualFiles, "\n") != strings.Join(expectedFiles, "\n") {
+		t.Fatalf("embedded locale files = %v, want registry files %v", actualFiles, expectedFiles)
+	}
 	for _, spec := range localeRegistry {
 		if _, ok := catalog[spec.code]; !ok {
 			t.Errorf("registry locale %q has no embedded catalog", spec.code)
 		}
-		meta := metas[spec.code]
-		if meta.Name != spec.name || meta.NativeName != spec.nativeName || meta.Direction != spec.direction {
+		raw, err := localeFS.ReadFile("locales/" + spec.code + ".json")
+		if err != nil {
+			t.Errorf("read locale %q: %v", spec.code, err)
+			continue
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Errorf("locale %q is invalid JSON: %v", spec.code, err)
+			continue
+		}
+		flat := map[string]string{}
+		flatten("", doc, flat)
+		meta := metaFrom(spec.code, flat)
+		if meta.Language != spec.code || meta.Name != spec.name || meta.NativeName != spec.nativeName || meta.Direction != spec.direction {
 			t.Errorf("locale %q metadata does not match registry: %+v", spec.code, meta)
 		}
 		for key, want := range map[string]string{
@@ -46,7 +78,7 @@ func TestLocaleFilesMatchRegistry(t *testing.T) {
 			"meta.native_name": spec.nativeName,
 			"meta.direction":   spec.direction,
 		} {
-			if got := catalog[spec.code][key]; got != want {
+			if got := flat[key]; got != want {
 				t.Errorf("locale %q metadata %s = %q, want %q", spec.code, key, got, want)
 			}
 		}
@@ -195,8 +227,33 @@ func TestTranslateFallsBackToEnglish(t *testing.T) {
 	if got, want := Translate("kl", "common.close"), Translate("en", "common.close"); got != want {
 		t.Errorf("Translate(kl, common.close) = %q, want English %q", got, want)
 	}
+	spanish := catalog["es"]["common.close"]
+	delete(catalog["es"], "common.close")
+	if got, want := Translate("es", "common.close"), Translate("en", "common.close"); got != want {
+		t.Errorf("Translate(es, missing active key) = %q, want English %q", got, want)
+	}
+	catalog["es"]["common.close"] = spanish
 	if got := Translate("es", "no.such.key.anywhere"); got != "no.such.key.anywhere" {
 		t.Errorf("Translate(es, missing) = %q, want the key itself", got)
+	}
+}
+
+func TestLoadCatalogFallsBackForCorruptAndMissingLocales(t *testing.T) {
+	filesystem := fstest.MapFS{
+		"locales/en.json": &fstest.MapFile{Data: []byte(`{"meta":{"language":"en","name":"English","native_name":"English","direction":"ltr","version":"1"},"common":{"save":"Save"}}`)},
+		"locales/es.json": &fstest.MapFile{Data: []byte("not-json")},
+	}
+	loaded, loadedMeta, loadedCodes := loadCatalog(filesystem)
+	for _, lang := range []string{"es", "fr", "ja"} {
+		if got := loaded[lang]["common.save"]; got != "Save" {
+			t.Errorf("fallback catalog %q common.save = %q, want English Save", lang, got)
+		}
+	}
+	if got := loadedMeta["ar"].Direction; got != "rtl" {
+		t.Errorf("fallback Arabic direction = %q, want rtl", got)
+	}
+	if len(loadedCodes) != len(localeRegistry) {
+		t.Errorf("loaded locale count = %d, want %d", len(loadedCodes), len(localeRegistry))
 	}
 }
 
@@ -375,6 +432,7 @@ func TestCLILanguage(t *testing.T) {
 		{"LC_ALL beats LANG", "", "", map[string]string{"LC_ALL": "es_ES.UTF-8", "LANG": "ja_JP.UTF-8"}, "es"},
 		{"nothing set means English", "", "", nil, "en"},
 		{"unsupported flag falls back to English", "kl", "", nil, "en"},
+		{"unsupported flag does not fall through", "kl", "de", map[string]string{"LANG": "ja_JP.UTF-8"}, "en"},
 		{"C locale is not a language", "", "", map[string]string{"LANG": "C"}, "en"},
 	}
 	for _, tt := range tests {

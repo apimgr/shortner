@@ -11,10 +11,11 @@ import (
 
 // LinkResolver reads public link data using the application's shared database.
 type LinkResolver struct {
-	DB       db.Handle
-	Request  *http.Request
-	BuildURL func(*http.Request, string) string
-	ReadAPI  func(string) (any, error)
+	DB          db.Handle
+	Request     *http.Request
+	ExcludedIDs []int64
+	BuildURL    func(*http.Request, string) string
+	ReadAPI     func(string) (any, error)
 }
 
 func (r LinkResolver) APIRead(path string) (any, error) {
@@ -29,6 +30,9 @@ func (r LinkResolver) Link(slug string) (*Link, error) {
 	if err != nil {
 		return nil, err
 	}
+	if containsLinkID(r.ExcludedIDs, item.ID) {
+		return nil, db.ErrNotFound
+	}
 	return r.convert(item), nil
 }
 
@@ -42,7 +46,7 @@ func (r LinkResolver) Links(limit, offset int) ([]Link, error) {
 	if offset < 0 {
 		offset = 0
 	}
-	items, _, err := db.ListLinks(r.Request.Context(), r.DB, limit, offset)
+	items, _, err := db.ListLinksExcludingIDs(r.Request.Context(), r.DB, limit, offset, r.ExcludedIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +61,9 @@ func (r LinkResolver) LinkStats(slug string) (*LinkStats, error) {
 	link, err := db.GetLinkByShortCode(r.Request.Context(), r.DB, slug)
 	if err != nil {
 		return nil, err
+	}
+	if containsLinkID(r.ExcludedIDs, link.ID) {
+		return nil, db.ErrNotFound
 	}
 	clicks, err := db.ClicksForLink(r.Request.Context(), r.DB, link.ID, 1000)
 	if err != nil {
@@ -108,10 +115,19 @@ func optionalString(value string) *string {
 
 func (r LinkResolver) convert(item *db.Link) *Link {
 	shortURL := r.BuildURL(r.Request, "/"+item.ShortCode)
-	result := &Link{ShortCode: item.ShortCode, ShortURL: shortURL, DestinationURL: item.DestinationURL, CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339), ClickCount: item.ClickCount}
+	result := &Link{ID: item.ID, ShortCode: item.ShortCode, ShortURL: shortURL, DestinationURL: item.DestinationURL, CreatedAt: item.CreatedAt.UTC().Format(time.RFC3339), ClickCount: item.ClickCount}
 	if item.ExpiresAt != nil {
 		expires := item.ExpiresAt.UTC().Format(time.RFC3339)
 		result.ExpiresAt = &expires
 	}
 	return result
+}
+
+func containsLinkID(ids []int64, wanted int64) bool {
+	for _, id := range ids {
+		if id == wanted {
+			return true
+		}
+	}
+	return false
 }

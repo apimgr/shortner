@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/apimgr/shortner/src/certmgr"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/fqdn"
@@ -23,6 +24,7 @@ type Options struct {
 	Config       *config.Config
 	ConfigDir    string
 	InternalName string
+	OutputLang   string
 	Database     db.Handle
 	OnRenewed    func(host string, notAfter time.Time)
 }
@@ -78,7 +80,7 @@ func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler,
 			stamp := time.Now().UTC().Format(time.RFC3339)
 			if opts.Database != nil {
 				if err := db.SetSecret(context.Background(), opts.Database, db.SecretDNSValidatedAt, stamp); err != nil {
-					fmt.Fprintln(os.Stderr, "shortner: ERROR: update DNS validation timestamp")
+					fmt.Fprintln(os.Stderr, dnsTimestampFailureMessage(opts.OutputLang, opts.InternalName))
 				}
 			}
 			if renewed && opts.OnRenewed != nil {
@@ -102,6 +104,12 @@ func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler,
 	}
 	tlsConfig.MinVersion = minVersion
 	return tlsConfig, challengeHandler, nil
+}
+
+func dnsTimestampFailureMessage(lang, binaryName string) string {
+	return i18n.TranslateFormat(lang, "cli.startup.dns_timestamp_failed", map[string]string{
+		"binary_name": binaryName,
+	})
 }
 
 func resolveConfigPath(configDir, value string) (string, error) {

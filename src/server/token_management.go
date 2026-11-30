@@ -65,11 +65,12 @@ func (fd *frontendDeps) tokenPageHandler(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-store")
 	owner, primary, ok := fd.webPrimaryOwner(w, r)
 	data := tokenPageData{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "token_page.title"), fd.cfg.Server.Branding.Description), Restore: !ok, ResourceLabel: "items"}
-	view, cookieErr := r.Cookie(tokenViewCookieName)
 	viewCard := ""
-	if cookieErr == nil {
-		viewCard = verifyTokenViewCookie(fd.secretKeys, view.Value)
-		clearTokenViewCookie(w)
+	if !requestWasHEAD(r) {
+		if view, cookieErr := r.Cookie(tokenViewCookieName); cookieErr == nil {
+			viewCard = verifyTokenViewCookie(fd.secretKeys, view.Value)
+			clearTokenViewCookie(w)
+		}
 	}
 	if ok {
 		data.OwnerID = owner.ID
@@ -399,7 +400,7 @@ func (fd *frontendDeps) tokenAPICreateHandler(w http.ResponseWriter, r *http.Req
 		ExpiresOn string `json:"expires_on"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input); err != nil {
-		sendError(w, r, apperr.New(apperr.CodeBadRequest))
+		sendError(w, r, requestBodyDecodeError(err))
 		return
 	}
 	if input.Scope == "" {
@@ -577,7 +578,7 @@ func (fd *frontendDeps) tokenAPIActionHandler(w http.ResponseWriter, r *http.Req
 		ExpiresOn string `json:"expires_on"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input); err != nil {
-		sendError(w, r, apperr.New(apperr.CodeBadRequest))
+		sendError(w, r, requestBodyDecodeError(err))
 		return
 	}
 	if input.Expires == "custom" || (input.Expires != "" && input.ExpiresOn != "") {
@@ -650,17 +651,29 @@ func (fd *frontendDeps) webPrimaryOwner(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return nil, nil, false
 	}
-	tok, err := db.LookupTokenByRaw(r.Context(), fd.ld.sqlDB, cookie.Value, fd.ld.tokenKey)
+	var tok *db.APIToken
+	var err error
+	if requestWasHEAD(r) {
+		tok, err = db.LookupTokenForRateLimit(r.Context(), fd.ld.sqlDB, cookie.Value)
+	} else {
+		tok, err = db.LookupTokenByRaw(r.Context(), fd.ld.sqlDB, cookie.Value, fd.ld.tokenKey)
+	}
 	if err != nil || tok.Kind != "primary" {
-		clearOwnerTokenCookie(w, r, fd.cfg, fd.resolver)
+		if !requestWasHEAD(r) {
+			clearOwnerTokenCookie(w, r, fd.cfg, fd.resolver)
+		}
 		return nil, nil, false
 	}
 	owner, err := db.GetOwner(r.Context(), fd.ld.sqlDB, tok.OwnerID)
 	if err != nil {
-		clearOwnerTokenCookie(w, r, fd.cfg, fd.resolver)
+		if !requestWasHEAD(r) {
+			clearOwnerTokenCookie(w, r, fd.cfg, fd.resolver)
+		}
 		return nil, nil, false
 	}
-	setOwnerTokenCookie(w, r, fd.cfg, fd.resolver, cookie.Value)
+	if !requestWasHEAD(r) {
+		setOwnerTokenCookie(w, r, fd.cfg, fd.resolver, cookie.Value)
+	}
 	return owner, tok, true
 }
 
@@ -691,10 +704,7 @@ func tokenCardFor(t *db.APIToken, revealed string, encryptionKey []byte) tokenCa
 		return tokenCard{}
 	}
 	revealAvailable := false
-	if t.TokenEnc != "" {
-		_, err := db.RevealToken(t, encryptionKey)
-		revealAvailable = err == nil
-	}
+	revealAvailable = t.TokenEnc != "" && len(encryptionKey) == 32
 	kind, scope := t.Kind, t.Scope
 	if kind == "" {
 		kind = "linked"

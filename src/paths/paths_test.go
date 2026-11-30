@@ -120,6 +120,29 @@ func TestWindowsPathsNonAdminBranch(t *testing.T) {
 	}
 }
 
+func TestWindowsPathsAdministratorBranch(t *testing.T) {
+	programData := `C:\ProgramData`
+	base := filepath.Join(programData, internalOrg, internalName)
+	p := windowsPathsWithPrivilege(programData, "", "", true)
+	want := Paths{
+		Binary:     filepath.Join(`C:\Program Files`, internalOrg, internalName, projectName+".exe"),
+		Config:     filepath.Join(base, "config"),
+		ConfigFile: filepath.Join(base, "config", "server.yml"),
+		Data:       filepath.Join(base, "data"),
+		Cache:      filepath.Join(base, "cache"),
+		Logs:       filepath.Join(base, "logs"),
+		LogFile:    filepath.Join(base, "logs", "server.log"),
+		Backup:     filepath.Join(programData, "Backups", internalOrg, internalName),
+		PIDFile:    filepath.Join(base, internalName+".pid"),
+		SSL:        filepath.Join(base, "ssl"),
+		Security:   filepath.Join(base, "data", "security"),
+		DB:         filepath.Join(base, "data", "db"),
+	}
+	if p != want {
+		t.Errorf("administrator windowsPaths() = %+v, want %+v", p, want)
+	}
+}
+
 func TestIsAdministratorNonWindows(t *testing.T) {
 	// On any non-Windows GOOS, IsAdministrator must always be false
 	// regardless of privilege level.

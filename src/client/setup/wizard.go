@@ -16,6 +16,7 @@ import (
 
 	"github.com/apimgr/shortner/src/client/api"
 	"github.com/apimgr/shortner/src/common/display"
+	"github.com/apimgr/shortner/src/common/i18n"
 )
 
 // Mode is the interface the wizard runs in.
@@ -44,6 +45,7 @@ type Options struct {
 	CurrentToken  string
 	UserAgent     string
 	APIVersion    string
+	Language      string
 }
 
 // Result is the configuration the user confirmed.
@@ -175,6 +177,7 @@ func (m wizardModel) testConnection() tea.Cmd {
 			APIVersion: apiVersion,
 			UserAgent:  userAgent,
 			Token:      token,
+			Language:   m.opts.Language,
 			Timeout:    15 * time.Second,
 		})
 		health, err := client.Health(ctx)
@@ -208,7 +211,7 @@ func (m wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.refocus()
 		case tea.KeyEnter:
 			if m.inputs[fieldServer].Value() == "" {
-				m.err = errors.New("a server URL is required")
+				m.err = errors.New(i18n.Translate(m.opts.Language, "client.server_required"))
 				return m, nil
 			}
 			if !m.tested {

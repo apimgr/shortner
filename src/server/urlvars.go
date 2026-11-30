@@ -7,7 +7,12 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
+
+	"github.com/apimgr/shortner/src/fqdn"
 )
 
 // alwaysTrustedCIDRs are the private/loopback/link-local ranges trusted
@@ -35,12 +40,21 @@ type ProxyResolver struct {
 	refreshMu      sync.Mutex
 	ips            map[string]bool
 	lastDNSUpdate  time.Time
+	startupOrigin  atomic.Pointer[urlOrigin]
+	baseURL        atomic.Pointer[string]
 	// overlayMu guards overlayHosts, which holds the live `.onion` and
 	// `.b32.i2p` addresses (AI.md PART 31). They are only known once the
 	// provider has published them, and change on every regeneration, so
 	// they are set after construction rather than read from server.yml.
 	overlayMu    sync.RWMutex
 	overlayHosts map[OverlayNetwork]string
+}
+
+type urlOrigin struct {
+	proto string
+	host  string
+	port  string
+	base  string
 }
 
 // NewProxyResolver builds a resolver trusting the always-trusted private
@@ -251,7 +265,73 @@ func (r *ProxyResolver) GetURLVars(req *http.Request) (proto, fqdn, port string)
 			}
 		}
 	}
+	if !validResolvedHost(fqdn) || !requestHostAllowed(fqdn) {
+		if origin := r.startupOrigin.Load(); origin != nil {
+			return origin.proto, origin.host, origin.port
+		}
+		return proto, "", ""
+	}
 	return proto, fqdn, port
+}
+
+func validResolvedHost(host string) bool {
+	host = strings.TrimSuffix(strings.TrimSpace(host), ".")
+	if host == "" || strings.EqualFold(host, "localhost") || len(host) > 253 || strings.ContainsAny(host, " /\\@?#") {
+		return false
+	}
+	if net.ParseIP(host) != nil {
+		return !net.ParseIP(host).IsLoopback()
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, char := range label {
+			if !validHostnameCharacter(char) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validHostnameCharacter(char rune) bool {
+	return char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '-'
+}
+
+func validBaseURLCharacter(char rune) bool {
+	return char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '_' || char == '-'
+}
+
+func requestHostAllowed(host string) bool {
+	domains := fqdn.GetAllDomains()
+	if len(domains) == 0 {
+		return true
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if net.ParseIP(host) != nil {
+		for _, domain := range domains {
+			if strings.EqualFold(host, strings.TrimSpace(domain)) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, configured := range domains {
+		configured = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(configured), "."))
+		if host == configured {
+			return true
+		}
+		if net.ParseIP(configured) != nil {
+			continue
+		}
+		hostETLD, hostErr := publicsuffix.EffectiveTLDPlusOne(host)
+		configuredETLD, configuredErr := publicsuffix.EffectiveTLDPlusOne(configured)
+		if hostErr == nil && configuredErr == nil && hostETLD == configuredETLD {
+			return true
+		}
+	}
+	return false
 }
 
 // splitHostPort splits a "host" or "host:port" value into its parts. If
@@ -268,19 +348,146 @@ func splitHostPort(host string) (fqdn, port string) {
 // (80/443) are stripped.
 func (r *ProxyResolver) BuildURL(req *http.Request, reqPath string) string {
 	proto, fqdn, port := r.GetURLVars(req)
+	if fqdn == "" {
+		return ""
+	}
 	var b strings.Builder
 	b.WriteString(proto)
 	b.WriteString("://")
-	b.WriteString(fqdn)
+	b.WriteString(formatURLHost(fqdn))
 	if port != "" && !isDefaultPort(proto, port) {
 		b.WriteByte(':')
 		b.WriteString(port)
 	}
-	if !strings.HasPrefix(reqPath, "/") {
-		b.WriteByte('/')
+	path := normalizeURLPath(reqPath)
+	base := r.ResolveBaseURL(req)
+	if base != "/" && path != "/" {
+		path = base + path
+	} else if base != "/" {
+		path = base + "/"
 	}
-	b.WriteString(reqPath)
+	b.WriteString(path)
 	return b.String()
+}
+
+// ResolveBaseURL selects a trusted proxy prefix, then the configured prefix.
+func (r *ProxyResolver) ResolveBaseURL(req *http.Request) string {
+	if req != nil && r.IsTrustedPeer(req.RemoteAddr) {
+		for _, header := range []string{"X-Forwarded-Prefix", "X-Forwarded-Path", "X-Script-Name"} {
+			if value := strings.TrimSpace(req.Header.Get(header)); value != "" {
+				if prefix, ok := normalizeBaseURL(value); ok {
+					return prefix
+				}
+			}
+		}
+	}
+	if value := r.baseURL.Load(); value != nil && *value != "" {
+		return *value
+	}
+	return "/"
+}
+
+func normalizeBaseURL(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "/" {
+		return "/", true
+	}
+	if strings.ContainsAny(value, "?#\\") {
+		return "", false
+	}
+	segments := make([]string, 0)
+	for _, segment := range strings.Split(strings.Trim(value, "/"), "/") {
+		if segment == "" {
+			continue
+		}
+		if segment == "." || segment == ".." {
+			return "", false
+		}
+		for _, char := range segment {
+			if !validBaseURLCharacter(char) {
+				return "", false
+			}
+		}
+		segments = append(segments, segment)
+	}
+	if len(segments) == 0 {
+		return "/", true
+	}
+	return "/" + strings.Join(segments, "/"), true
+}
+
+func normalizeURLPath(value string) string {
+	if value == "" {
+		return "/"
+	}
+	if !strings.HasPrefix(value, "/") {
+		return "/" + value
+	}
+	return value
+}
+
+// SetStartupOrigin atomically replaces the config-backed URL origin used
+// before any request arrives. Empty hosts disable startup URL generation.
+func (r *ProxyResolver) SetStartupOrigin(proto, host, port, base string) {
+	if normalized, ok := normalizeBaseURL(base); ok {
+		base = normalized
+	} else {
+		base = "/"
+	}
+	baseValue := base
+	r.baseURL.Store(&baseValue)
+	host = strings.TrimSpace(host)
+	if !validResolvedHost(host) || (proto != "http" && proto != "https") {
+		r.startupOrigin.Store(nil)
+		return
+	}
+	r.startupOrigin.Store(&urlOrigin{proto: proto, host: host, port: port, base: base})
+}
+
+// BuildStartupURL builds an absolute URL from the current configured origin
+// without consulting request headers, Host, or server.fqdn.
+func (r *ProxyResolver) BuildStartupURL(reqPath string) (string, bool) {
+	origin := r.startupOrigin.Load()
+	if origin == nil {
+		return "", false
+	}
+	return buildStartupURL(*origin, reqPath)
+}
+
+func (r *ProxyResolver) BuildStartupURLVariant(proto, port, reqPath string) (string, bool) {
+	origin := r.startupOrigin.Load()
+	if origin == nil || (proto != "http" && proto != "https") {
+		return "", false
+	}
+	variant := *origin
+	variant.proto = proto
+	variant.port = port
+	return buildStartupURL(variant, reqPath)
+}
+
+func buildStartupURL(origin urlOrigin, reqPath string) (string, bool) {
+	path := reqPath
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	if origin.base != "/" {
+		path = origin.base + path
+	}
+	port := origin.port
+	if port != "" && !isDefaultPort(origin.proto, port) {
+		return origin.proto + "://" + formatURLHost(origin.host) + ":" + port + path, true
+	}
+	return origin.proto + "://" + formatURLHost(origin.host) + path, true
+}
+
+func formatURLHost(host string) string {
+	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
+		return "[" + ip.String() + "]"
+	}
+	return host
 }
 
 // isDefaultPort reports whether port is the implicit default for proto.

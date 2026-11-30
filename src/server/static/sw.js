@@ -7,6 +7,10 @@ const PRECACHE = [
   "/static/css/components.css?v=__BUILD_STAMP__",
   "/static/css/public.css?v=__BUILD_STAMP__",
   "/static/js/app.js?v=__BUILD_STAMP__",
+  "/static/favicon.ico?v=__BUILD_STAMP__",
+  "/static/images/shortner-og.png?v=__BUILD_STAMP__",
+  "/static/splash/iphone-1179x2556.png?v=__BUILD_STAMP__",
+  "/static/splash/iphone-1284x2778.png?v=__BUILD_STAMP__",
   "/static/icons/icon-72.png?v=__BUILD_STAMP__",
   "/static/icons/icon-96.png?v=__BUILD_STAMP__",
   "/static/icons/icon-128.png?v=__BUILD_STAMP__",
@@ -62,13 +66,13 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(withTimeout(fetch(request), NAV_TIMEOUT_MS).then(async (response) => {
       if (response.redirected) {
-        await caches.open(CACHE_NAME).then((cache) => cache.delete(request));
-        return new Response("", { status: 504, statusText: "Gateway Timeout" });
+        event.waitUntil(caches.open(CACHE_NAME).then((cache) => deletePageVariants(cache, request)).catch(() => false));
+        return response;
       }
       if (response.ok && !response.redirected && response.headers.get("X-Offline-Cache") === "public") {
         event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())).catch(() => false));
       } else {
-        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.delete(request)).catch(() => false));
+        event.waitUntil(caches.open(CACHE_NAME).then((cache) => deletePageVariants(cache, request)).catch(() => false));
       }
       return response;
     }).catch(async () => (await cachedResponse(request)) || offlineFallbackResponse()).catch(() => offlineFallbackResponse()));
@@ -85,8 +89,13 @@ self.addEventListener("fetch", (event) => {
 });
 
 async function cachedResponse(request) {
-  const response = await caches.match(request);
+  const response = await (await caches.open(CACHE_NAME)).match(request);
   return response && response.ok && !response.redirected ? response : null;
+}
+
+async function deletePageVariants(cache, request) {
+  const keys = await cache.keys();
+  await Promise.all(keys.filter((key) => key.url === request.url).map((key) => cache.delete(key)));
 }
 
 const STRINGS_CACHE = "shortner-offline-strings";

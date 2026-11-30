@@ -9,7 +9,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"io/fs"
 	"strings"
 
 	"golang.org/x/text/feature/plural"
@@ -77,49 +77,60 @@ var (
 )
 
 func init() {
-	entries, err := localeFS.ReadDir("locales")
-	if err != nil {
-		panic("i18n: locales directory missing from the embedded filesystem: " + err.Error())
+	catalog, metas, codes = loadCatalog(localeFS)
+}
+
+func loadCatalog(filesystem fs.FS) (map[string]map[string]string, map[string]Meta, []string) {
+	loaded := make(map[string]map[string]string, len(localeRegistry))
+	loadedMeta := make(map[string]Meta, len(localeRegistry))
+	entries, err := fs.ReadDir(filesystem, "locales")
+	if err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			code := strings.TrimSuffix(e.Name(), ".json")
+			raw, err := fs.ReadFile(filesystem, "locales/"+e.Name())
+			if err != nil {
+				continue
+			}
+			var doc map[string]any
+			if err := json.Unmarshal(raw, &doc); err != nil {
+				continue
+			}
+			flat := map[string]string{}
+			flatten("", doc, flat)
+			loaded[code] = flat
+			loadedMeta[code] = metaFrom(code, flat)
+		}
 	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		code := strings.TrimSuffix(e.Name(), ".json")
-		raw, err := localeFS.ReadFile("locales/" + e.Name())
-		if err != nil {
-			panic("i18n: cannot read embedded locale " + e.Name() + ": " + err.Error())
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			panic("i18n: locale " + e.Name() + " is not valid JSON: " + err.Error())
-		}
-		flat := map[string]string{}
-		flatten("", doc, flat)
-		catalog[code] = flat
-		metas[code] = metaFrom(code, flat)
-		codes = append(codes, code)
+
+	english := loaded[DefaultLanguage]
+	if english == nil {
+		english = make(map[string]string)
 	}
-	registered := make(map[string]bool, len(localeRegistry))
+	all := make(map[string]map[string]string, len(localeRegistry))
+	allMeta := make(map[string]Meta, len(localeRegistry))
+	allCodes := make([]string, 0, len(localeRegistry))
 	for _, spec := range localeRegistry {
-		registered[spec.code] = true
-		if _, ok := catalog[spec.code]; !ok {
-			panic("i18n: registered locale " + spec.code + ".json is missing")
+		flat, ok := loaded[spec.code]
+		meta := loadedMeta[spec.code]
+		if !ok || meta.Language != spec.code || meta.Name != spec.name || meta.NativeName != spec.nativeName || meta.Direction != spec.direction {
+			flat = make(map[string]string, len(english))
+			for key, value := range english {
+				flat[key] = value
+			}
+			flat["meta.language"] = spec.code
+			flat["meta.name"] = spec.name
+			flat["meta.native_name"] = spec.nativeName
+			flat["meta.direction"] = spec.direction
+			meta = metaFrom(spec.code, flat)
 		}
-		meta := metas[spec.code]
-		if meta.Language != spec.code || meta.Name != spec.name || meta.NativeName != spec.nativeName || meta.Direction != spec.direction {
-			panic("i18n: locale metadata does not match registry for " + spec.code)
-		}
+		all[spec.code] = flat
+		allMeta[spec.code] = meta
+		allCodes = append(allCodes, spec.code)
 	}
-	for _, code := range codes {
-		if !registered[code] {
-			panic("i18n: embedded locale " + code + ".json is not registered")
-		}
-	}
-	if _, ok := catalog[DefaultLanguage]; !ok {
-		panic("i18n: the default locale " + DefaultLanguage + ".json is missing")
-	}
-	sortCodes()
+	return all, allMeta, allCodes
 }
 
 // flatten walks a decoded locale document, joining nested object keys with
@@ -164,29 +175,6 @@ func metaFrom(code string, flat map[string]string) Meta {
 		m.Direction = "ltr"
 	}
 	return m
-}
-
-// sortCodes orders the loaded language codes by the PART 30 table first,
-// then alphabetically for anything added later.
-func sortCodes() {
-	rank := map[string]int{}
-	for i, spec := range localeRegistry {
-		rank[spec.code] = i
-	}
-	sort.Slice(codes, func(i, j int) bool {
-		ri, oki := rank[codes[i]]
-		rj, okj := rank[codes[j]]
-		switch {
-		case oki && okj:
-			return ri < rj
-		case oki:
-			return true
-		case okj:
-			return false
-		default:
-			return codes[i] < codes[j]
-		}
-	})
 }
 
 // IsSupported reports whether lang has an embedded locale file. Matching is

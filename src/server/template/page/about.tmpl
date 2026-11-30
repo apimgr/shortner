@@ -33,6 +33,11 @@
 {{if .AboutContent}}<div class="about-extra">{{.AboutContent}}</div>{{end}}
 
 <section class="section-card" aria-labelledby="about-geoip"><h2 class="section-card-title" id="about-geoip">{{t .Base.Lang "about.geoip_title"}}</h2>
+<p>{{t .Base.Lang "about.geoip_details"}}</p>
 <p><a href="https://db-ip.com/">IP Geolocation by DB-IP</a></p>
+</section>
+
+<section class="section-card" aria-labelledby="about-original-content"><h2 class="section-card-title" id="about-original-content">{{t .Base.Lang "about.original_content_title"}}</h2>
+<p>{{t .Base.Lang "about.original_content"}}</p>
 </section>
 {{end}}

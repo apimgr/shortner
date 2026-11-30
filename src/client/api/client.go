@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/urlutil"
 )
 
@@ -125,6 +126,7 @@ type Client struct {
 	httpClient *http.Client
 	userAgent  string
 	token      string
+	language   string
 	retry      int
 	retryDelay time.Duration
 }
@@ -135,6 +137,7 @@ type Options struct {
 	APIVersion string
 	UserAgent  string
 	Token      string
+	Language   string
 	Timeout    time.Duration
 	Retry      int
 	RetryDelay time.Duration
@@ -161,6 +164,7 @@ func New(opts Options) *Client {
 		httpClient: &http.Client{Timeout: timeout},
 		userAgent:  opts.UserAgent,
 		token:      opts.Token,
+		language:   i18n.Resolve(opts.Language),
 		retry:      opts.Retry,
 		retryDelay: opts.RetryDelay,
 	}
@@ -218,6 +222,7 @@ func (c *Client) do(ctx context.Context, method, url string, body any, out any) 
 		}
 		req.Header.Set("User-Agent", c.userAgent)
 		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Accept-Language", c.language)
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -423,6 +428,7 @@ func (c *Client) DownloadCLIBinary(ctx context.Context, projectName, osArch stri
 		return 0, err
 	}
 	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("Accept-Language", c.language)
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}

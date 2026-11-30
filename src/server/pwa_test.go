@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"fmt"
+	"image/png"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -94,7 +96,7 @@ func TestPWAServiceWorkerUsesBuildStampAndNoCache(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `response.headers.get("X-Offline-Cache") === "public"`) {
 		t.Errorf("service worker does not require the public-page cache signal")
 	}
-	if !strings.Contains(rec.Body.String(), `cache.delete(request)`) {
+	if !strings.Contains(rec.Body.String(), `deletePageVariants(cache, request)`) {
 		t.Errorf("service worker does not remove a stale cached copy of a private page")
 	}
 	if !strings.Contains(rec.Body.String(), `shortner-offline-strings`) || !strings.Contains(rec.Body.String(), `offline-strings.json`) {
@@ -107,14 +109,24 @@ func TestPWAServiceWorkerUsesBuildStampAndNoCache(t *testing.T) {
 		"const NAV_TIMEOUT_MS = 8000",
 		"withTimeout(fetch(request), NAV_TIMEOUT_MS)",
 		"if (response.redirected) {",
-		"return new Response(\"\", { status: 504, statusText: \"Gateway Timeout\" })",
+		"return response;",
 		"response.ok && !response.redirected",
 		"if (!response.ok || response.redirected) throw",
+		"await (await caches.open(CACHE_NAME)).match(request)",
 		"return response && response.ok && !response.redirected ? response : null",
+		"key.url === request.url",
+		"cache.delete(key)",
+		"/static/favicon.ico?v=1.2.3-abc1234",
+		"/static/images/shortner-og.png?v=1.2.3-abc1234",
+		"/static/splash/iphone-1179x2556.png?v=1.2.3-abc1234",
+		"/static/splash/iphone-1284x2778.png?v=1.2.3-abc1234",
 	} {
 		if !strings.Contains(rec.Body.String(), required) {
 			t.Errorf("service worker missing required recovery rule %q", required)
 		}
+	}
+	if strings.Contains(rec.Body.String(), "ignoreVary") || strings.Contains(rec.Body.String(), "caches.match(request)") {
+		t.Error("service worker must use the current build cache and honor Cache API Vary matching")
 	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Errorf("Cache-Control = %q, want no-cache", got)
@@ -128,6 +140,73 @@ func TestPWAServiceWorkerUsesBuildStampAndNoCache(t *testing.T) {
 	router.ServeHTTP(conditionalRec, conditional)
 	if conditionalRec.Code != http.StatusNotModified {
 		t.Errorf("conditional service worker status = %d, want 304", conditionalRec.Code)
+	}
+}
+
+func TestPWAResourcesUseConfiguredBaseURL(t *testing.T) {
+	resolver := NewProxyResolver(nil)
+	resolver.SetStartupOrigin("https", "example.com", "443", "/myproject")
+	router := chi.NewRouter()
+	registerPWARoutes(router, "1.2.3", "abc1234", resolver)
+
+	manifest := httptest.NewRecorder()
+	router.ServeHTTP(manifest, httptest.NewRequest(http.MethodGet, "/manifest.json", nil))
+	for _, expected := range []string{`"start_url":"/myproject/?source=pwa"`, `"scope":"/myproject/"`, `"src":"/myproject/static/icons/icon-180.png?v=1.2.3-abc1234"`} {
+		if !strings.Contains(manifest.Body.String(), expected) {
+			t.Errorf("manifest missing %q: %s", expected, manifest.Body.String())
+		}
+	}
+
+	worker := httptest.NewRecorder()
+	router.ServeHTTP(worker, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	if !strings.Contains(worker.Body.String(), `"/myproject/static/css/common.css`) {
+		t.Error("service worker precache paths do not include the configured base URL")
+	}
+	if got, want := worker.Header().Get("Service-Worker-Allowed"), "/myproject/"; got != want {
+		t.Errorf("Service-Worker-Allowed = %q, want %q", got, want)
+	}
+}
+
+func TestEmbeddedArtworkDimensions(t *testing.T) {
+	assets := map[string][2]int{
+		"static/icons/favicon-16.png":        {16, 16},
+		"static/icons/favicon-32.png":        {32, 32},
+		"static/icons/favicon-48.png":        {48, 48},
+		"static/icons/icon-72.png":           {72, 72},
+		"static/icons/icon-96.png":           {96, 96},
+		"static/icons/icon-128.png":          {128, 128},
+		"static/icons/icon-144.png":          {144, 144},
+		"static/icons/icon-152.png":          {152, 152},
+		"static/icons/icon-180.png":          {180, 180},
+		"static/icons/icon-192.png":          {192, 192},
+		"static/icons/icon-384.png":          {384, 384},
+		"static/icons/icon-512.png":          {512, 512},
+		"static/icons/icon-maskable-192.png": {192, 192},
+		"static/icons/icon-maskable-512.png": {512, 512},
+		"static/icons/apple-touch-icon.png":  {180, 180},
+		"static/images/shortner-og.png":      {1200, 630},
+		"static/splash/iphone-1179x2556.png": {1179, 2556},
+		"static/splash/iphone-1284x2778.png": {1284, 2778},
+	}
+	for path, want := range assets {
+		data, err := fs.ReadFile(StaticFS, path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		config, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		if config.Width != want[0] || config.Height != want[1] {
+			t.Errorf("%s dimensions = %dx%d, want %dx%d", path, config.Width, config.Height, want[0], want[1])
+		}
+	}
+	icon, err := fs.ReadFile(StaticFS, "static/favicon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(icon) < 6 || icon[0] != 0 || icon[1] != 0 || icon[2] != 1 || icon[3] != 0 || icon[4] != 3 {
+		t.Fatalf("favicon.ico header does not describe a three-image ICO file")
 	}
 }
 

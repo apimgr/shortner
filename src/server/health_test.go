@@ -14,6 +14,7 @@ import (
 
 	"github.com/apimgr/shortner/src/blocklist"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/health"
 	_ "modernc.org/sqlite"
 )
 
@@ -31,23 +32,142 @@ func testHealthDeps(t *testing.T, sqlDB *sql.DB) *healthDeps {
 	}
 }
 
-func TestGeoIPDatasetStatusUses21DayTimestamp(t *testing.T) {
+func TestGeoIPDatasetStatusUsesPerDatabase21DayTimestamp(t *testing.T) {
 	dir := t.TempDir()
-	if got := geoipDatasetStatus(dir); got != "error" {
-		t.Fatalf("missing timestamp status = %q", got)
+	name := "city_ipv4"
+	filename := "dbip-city-ipv4.mmdb"
+	if err := os.WriteFile(filepath.Join(dir, filename), []byte("valid database"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	marker := filepath.Join(dir, ".last_updated")
+	if got := geoipDatasetStatus(dir, name); got != "degraded" {
+		t.Fatalf("missing timestamp status = %q, want degraded", got)
+	}
+	marker := filepath.Join(dir, name+".last_updated")
 	if err := os.WriteFile(marker, []byte(time.Now().UTC().Add(-22*24*time.Hour).Format(time.RFC3339)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := geoipDatasetStatus(dir); got != "degraded" {
+	if got := geoipDatasetStatus(dir, name); got != "degraded" {
 		t.Fatalf("stale timestamp status = %q", got)
 	}
 	if err := os.WriteFile(marker, []byte(time.Now().UTC().Format(time.RFC3339)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := geoipDatasetStatus(dir); got != "ok" {
+	if got := geoipDatasetStatus(dir, name); got != "ok" {
 		t.Fatalf("fresh timestamp status = %q", got)
+	}
+}
+
+func TestCriticalDatasetErrorIsUnhealthy(t *testing.T) {
+	if !hasCriticalDatasetError([]DatasetCheck{{Key: "data_required", Status: "error", Critical: true}}) {
+		t.Fatal("critical dataset error was not classified as unhealthy")
+	}
+	if hasCriticalDatasetError([]DatasetCheck{{Key: "geoip_country", Status: "error"}}) {
+		t.Fatal("noncritical dataset error was classified as unhealthy")
+	}
+}
+
+func TestGeoIPCityChecksAreIndependent(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"dbip-city-ipv4.mmdb", "dbip-city-ipv6.mmdb"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("valid database"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "city_ipv4.last_updated"), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "city_ipv6.last_updated"), []byte(time.Now().UTC().Add(-22*24*time.Hour).Format(time.RFC3339)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registry := health.NewRegistry()
+	registry.Register("geoip_city_ipv4", false, func() string { return geoipDatasetStatus(dir, "city_ipv4") })
+	registry.Register("geoip_city_ipv6", false, func() string { return geoipDatasetStatus(dir, "city_ipv6") })
+	registry.Register("cve_nvd", false, func() string { return "error" })
+	h := &healthDeps{
+		sqlDB:           openTestDB(t),
+		dataDir:         t.TempDir(),
+		startTime:       time.Now(),
+		stats:           NewStats(),
+		version:         "test",
+		scheduler:       testSchedulerReporter(true),
+		cacheStatus:     func(context.Context) string { return "ok" },
+		datasetRegistry: registry,
+	}
+	response := h.buildHealthResponse(context.Background())
+	if response.Features.GeoIP != "active" {
+		t.Errorf("features.geoip = %q, want active", response.Features.GeoIP)
+	}
+	want := map[string]string{"geoip_city_ipv4": "ok", "geoip_city_ipv6": "degraded", "cve_nvd": "error"}
+	for _, check := range response.Checks.Datasets {
+		if expected, exists := want[check.Key]; exists {
+			if check.Status != expected {
+				t.Errorf("check %s = %q, want %q", check.Key, check.Status, expected)
+			}
+			delete(want, check.Key)
+		}
+	}
+	for key := range want {
+		t.Errorf("health response omitted check %s", key)
+	}
+	if response.Status != "degraded" {
+		t.Errorf("overall status = %q, want degraded for noncritical dataset errors", response.Status)
+	}
+}
+
+func TestHealthResponsesReadScheduledProbeAndDatasetSnapshots(t *testing.T) {
+	h := testHealthDeps(t, openTestDB(t))
+	cacheChecks := 0
+	datasetChecks := 0
+	h.cacheStatus = func(context.Context) string {
+		cacheChecks++
+		return "ok"
+	}
+	h.datasetRegistry = health.NewRegistry()
+	h.datasetRegistry.Register("data_probe", false, func() string {
+		datasetChecks++
+		return "ok"
+	})
+
+	h.refreshHealthChecks(context.Background(), true)
+	if cacheChecks != 1 || datasetChecks != 1 {
+		t.Fatalf("initial refresh ran cache=%d dataset=%d checks, want 1 each", cacheChecks, datasetChecks)
+	}
+	h.buildHealthResponse(context.Background())
+	h.buildHealthResponse(context.Background())
+	if cacheChecks != 1 || datasetChecks != 1 {
+		t.Fatalf("health requests reran probes: cache=%d dataset=%d checks", cacheChecks, datasetChecks)
+	}
+	h.refreshHealthChecks(context.Background(), false)
+	if cacheChecks != 2 || datasetChecks != 1 {
+		t.Fatalf("scheduled refresh counts = cache:%d dataset:%d, want 2 and 1", cacheChecks, datasetChecks)
+	}
+	h.refreshHealthChecks(context.Background(), true)
+	if cacheChecks != 3 || datasetChecks != 2 {
+		t.Fatalf("forced dataset refresh counts = cache:%d dataset:%d, want 3 and 2", cacheChecks, datasetChecks)
+	}
+}
+
+func TestRefreshHealthDatasetsDoesNotProbeCoreWithCanceledContext(t *testing.T) {
+	h := testHealthDeps(t, openTestDB(t))
+	coreProbes := 0
+	datasetProbes := 0
+	h.cacheStatus = func(context.Context) string {
+		coreProbes++
+		return "ok"
+	}
+	h.datasetRegistry = health.NewRegistry()
+	h.datasetRegistry.Register("data_probe", false, func() string {
+		datasetProbes++
+		return "ok"
+	})
+	s := &Server{healthDeps: h}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.RefreshHealthDatasets(ctx); err != nil {
+		t.Fatalf("RefreshHealthDatasets() error = %v", err)
+	}
+	if coreProbes != 0 || datasetProbes != 1 {
+		t.Fatalf("refresh ran core=%d dataset=%d probes, want core=0 dataset=1", coreProbes, datasetProbes)
 	}
 }
 
@@ -155,12 +275,13 @@ func TestHealthIncludesOrderedBlocklistChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.blocklists = manager
+	h.datasetRegistry = health.NewRegistry()
+	manager.RegisterHealth(h.datasetRegistry)
 	resp := h.buildHealthResponse(context.Background())
 	if resp.Status != "degraded" {
 		t.Fatalf("Status = %q, want degraded for a never-loaded feed", resp.Status)
 	}
-	if len(resp.Checks.Datasets) != 1 || resp.Checks.Datasets[0].Key != "blocklist_firehol_level1" || resp.Checks.Datasets[0].Status != "error" {
+	if len(resp.Checks.Datasets) != 1 || resp.Checks.Datasets[0].Key != "blocklist_firehol_level1" || resp.Checks.Datasets[0].Status != "degraded" {
 		t.Fatalf("dataset checks = %+v", resp.Checks.Datasets)
 	}
 	encoded, err := json.Marshal(resp.Checks)
@@ -168,7 +289,7 @@ func TestHealthIncludesOrderedBlocklistChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(encoded)
-	if !strings.Contains(text, `"scheduler":"ok","blocklist_firehol_level1":"error"`) {
+	if !strings.Contains(text, `"scheduler":"ok","blocklist_firehol_level1":"degraded"`) {
 		t.Fatalf("checks JSON did not preserve dataset order: %s", text)
 	}
 }
@@ -341,6 +462,9 @@ func TestFormatHealthTextCanonicalOrder(t *testing.T) {
 			t.Fatalf("body missing %q or out of order:\n%s", key, body)
 		}
 		pos += idx + len(key)
+	}
+	if !strings.Contains(body, "features.geoip: active\n") {
+		t.Errorf("plain-text GeoIP feature = %q, want active", body)
 	}
 }
 

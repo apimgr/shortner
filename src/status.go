@@ -27,7 +27,10 @@ import (
 func runStatus(binaryName string, p paths.Paths) int {
 	running, pid, err := pidfile.CheckPIDFile(p.PIDFile)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{
+			"binary_name": binaryName,
+			"error":       err.Error(),
+		}))
 		return 1
 	}
 
@@ -62,8 +65,8 @@ func runStatus(binaryName string, p paths.Paths) int {
 func printOverlayStatus(p paths.Paths) {
 	if onion := tor.ReadOnionAddress(p.Data); onion != "" {
 		fmt.Println()
-		fmt.Println("Tor Hidden Service: Connected")
-		fmt.Println("  Address: " + onion)
+		fmt.Println(cliT("cli.tor.connected"))
+		fmt.Println(cliTF("cli.i2p.address", map[string]string{"address": onion}))
 	}
 
 	// AI.md PART 31.2 "CLI" enumerates the I2P Eepsite values as
@@ -77,17 +80,17 @@ func printOverlayStatus(p paths.Paths) {
 	}
 	fmt.Println()
 	if !cfg.Server.I2P.Enabled {
-		fmt.Println("I2P Eepsite: Disabled")
+		fmt.Println(cliT("cli.i2p.status_disabled"))
 		return
 	}
 	address := i2p.ReadEepsiteAddress(p.Data)
 	if address == "" {
-		fmt.Println("I2P Eepsite: No Provider")
+		fmt.Println(cliT("cli.i2p.status_no_provider"))
 		return
 	}
 	provider, _ := i2p.ResolveProvider(cfg.Server.I2P)
-	fmt.Println("I2P Eepsite: Running (" + provider.Name() + ")")
-	fmt.Println("  Address: " + address)
+	fmt.Println(cliTF("cli.i2p.status_running", map[string]string{"provider": provider.Name()}))
+	fmt.Println(cliTF("cli.i2p.address", map[string]string{"address": address}))
 }
 
 // printPendingUpdate surfaces the "update available" notice in --status

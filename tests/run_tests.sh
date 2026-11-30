@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @@License      : WTFPL
+# @@License      : MIT
 # @@Description  : Docker-only basic test entry point for shortner (AI.md PART 28)
 #
 # Runs tests/docker.sh. The Incus-based full-app suite, clean-OS VM suite,
@@ -12,7 +12,12 @@
 
 set -eo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+run_script_path="${BASH_SOURCE[0]}"
+case "$run_script_path" in
+  /*) ;;
+  *) run_script_path="$PWD/$run_script_path" ;;
+esac
+script_dir="$(cd "${run_script_path%/*}" && pwd -P)"
 if ! command -v docker >/dev/null 2>&1; then
   printf 'ERROR: docker not found: the basic test suite requires Docker\n' >&2
   printf 'Install Docker: https://docker.com/\n' >&2

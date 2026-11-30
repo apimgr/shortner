@@ -15,22 +15,6 @@ import (
 	"github.com/apimgr/shortner/src/paths"
 )
 
-// i2pHelp is the `i2p --help` text.
-const i2pHelp = `I2P eepsite management:
-
-status                                - Show eepsite status and address
-validate                              - Validate the I2P configuration
-regenerate                            - Generate a brand new .b32.i2p address
-                                        THE OLD ADDRESS IS LOST FOREVER
-
-I2P is opt-in: set server.i2p.enabled to true in server.yml. The eepsite
-runs inside the server process, so regenerate requires the server stopped.
-
-Examples:
-  %[1]s i2p status
-  %[1]s i2p validate
-`
-
 // runI2P dispatches `i2p [COMMAND]` and returns the process exit code:
 // 0 on success, 1 on failure, 2 on a usage error.
 func runI2P(binaryName string, p paths.Paths, args []string) int {
@@ -40,7 +24,7 @@ func runI2P(binaryName string, p paths.Paths, args []string) int {
 	}
 	switch command {
 	case "", "help", "--help", "-h":
-		fmt.Printf(i2pHelp, binaryName)
+		fmt.Print(cliTF("cli.i2p.help", map[string]string{"binary_name": binaryName}))
 		return 0
 	case "status":
 		return runI2PStatus(p)
@@ -49,7 +33,10 @@ func runI2P(binaryName string, p paths.Paths, args []string) int {
 	case "regenerate":
 		return runI2PRegenerate(binaryName, p)
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown i2p command %q (run '%s i2p --help')\n", binaryName, command, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.i2p.unknown_command", map[string]string{
+			"binary_name": binaryName,
+			"command":     command,
+		}))
 		return 2
 	}
 }
@@ -73,19 +60,19 @@ func i2pCLIConfig(p paths.Paths) config.I2P {
 // (provider) / Disabled / No Provider / Error.
 func i2pStatusLine(cfg config.I2P, address string, running bool) string {
 	if !cfg.Enabled {
-		return "I2P Eepsite: Disabled"
+		return cliT("cli.i2p.status_disabled")
 	}
 	provider, _ := i2p.ResolveProvider(cfg.Normalized())
 	if provider == i2p.ProviderNone {
-		return "I2P Eepsite: No Provider"
+		return cliT("cli.i2p.status_no_provider")
 	}
 	if !running {
-		return "I2P Eepsite: Stopped"
+		return cliT("cli.i2p.status_stopped")
 	}
 	if address == "" {
-		return "I2P Eepsite: Error"
+		return cliT("cli.i2p.status_error")
 	}
-	return fmt.Sprintf("I2P Eepsite: Running (%s)", provider.Name())
+	return cliTF("cli.i2p.status_running", map[string]string{"provider": provider.Name()})
 }
 
 // runI2PStatus prints the eepsite state from on-disk data.
@@ -94,11 +81,11 @@ func runI2PStatus(p paths.Paths) int {
 	address := i2p.ReadEepsiteAddress(p.Data)
 	fmt.Println(i2pStatusLine(cfg, address, serverRunning(p)))
 	if address != "" {
-		fmt.Printf("  Address: %s\n", address)
-		fmt.Printf("  Virtual Port: %d\n", cfg.Normalized().VirtualPort)
+		fmt.Println(cliTF("cli.i2p.address", map[string]string{"address": address}))
+		fmt.Println(cliTF("cli.i2p.virtual_port", map[string]string{"port": fmt.Sprint(cfg.Normalized().VirtualPort)}))
 	}
 	if cfg.Enabled {
-		fmt.Printf("  Destination Key: %s\n", i2pDirs(p).KeysPath())
+		fmt.Println(cliTF("cli.i2p.destination_key", map[string]string{"path": i2pDirs(p).KeysPath()}))
 	}
 	return 0
 }
@@ -107,9 +94,13 @@ func runI2PStatus(p paths.Paths) int {
 // eepsite with: opt-in state, a reachable provider, settings in range, and
 // creatable directories.
 func runI2PValidate(p paths.Paths) int {
-	raw := i2pCLIConfig(p)
+	loaded, err := config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
+	if err != nil {
+		loaded = config.Default(filepath.Join(p.DB, "server.db"))
+	}
+	raw := loaded.Server.I2P
 	if !raw.Enabled {
-		fmt.Println("! server.i2p.enabled is false — the eepsite is off and nothing else is checked")
+		fmt.Println(cliT("cli.i2p.disabled_validation"))
 		return 0
 	}
 	cfg := raw.Normalized()
@@ -117,27 +108,34 @@ func runI2PValidate(p paths.Paths) int {
 
 	switch provider, binary := i2p.ResolveProvider(cfg); provider {
 	case i2p.ProviderI2PD:
-		fmt.Printf("✓ provider: i2pd (%s)\n", binary)
+		fmt.Println(cliTF("cli.i2p.provider_i2pd", map[string]string{"binary": binary}))
 	case i2p.ProviderSAM:
-		fmt.Printf("✓ provider: SAM bridge at %s\n", cfg.SAMAddress)
+		fmt.Println(cliTF("cli.i2p.provider_sam", map[string]string{"address": cfg.SAMAddress}))
 	default:
-		fmt.Printf("✗ provider: no i2pd binary and SAM %s is unreachable\n", cfg.SAMAddress)
+		fmt.Println(cliTF("cli.i2p.provider_unavailable", map[string]string{"address": cfg.SAMAddress}))
 		failed = true
 	}
 
 	warnings := config.ValidateI2P(raw)
 	if len(warnings) == 0 {
-		fmt.Println("✓ server.i2p settings are all in range")
+		fmt.Println(cliT("cli.i2p.settings_valid"))
 	}
 	for _, w := range warnings {
-		fmt.Printf("! %s\n", w)
+		if location, ok := config.WarningLocation(loaded, w); ok {
+			fmt.Println(cliConfigWarning(internalName, w, location))
+		} else {
+			fmt.Println(cliConfigWarning(internalName, w))
+		}
 	}
 
 	if err := i2p.EnsureDirs(i2pDirs(p)); err != nil {
-		fmt.Printf("✗ directories: %v\n", err)
+		fmt.Println(cliTF("cli.i2p.directory_error", map[string]string{"error": err.Error()}))
 		failed = true
 	} else {
-		fmt.Printf("✓ directories: %s, %s\n", i2pDirs(p).ConfigPath(), i2pDirs(p).DataPath())
+		fmt.Println(cliTF("cli.i2p.directories", map[string]string{
+			"config": i2pDirs(p).ConfigPath(),
+			"data":   i2pDirs(p).DataPath(),
+		}))
 	}
 
 	if failed {
@@ -155,21 +153,24 @@ func runI2PRegenerate(binaryName string, p paths.Paths) int {
 	}
 	current := i2p.ReadEepsiteAddress(p.Data)
 	if current == "" {
-		fmt.Println("No .b32.i2p address exists yet; one is generated on the next start.")
+		fmt.Println(cliT("cli.i2p.no_address"))
 		return 0
 	}
-	fmt.Printf("Current address: %s\n", current)
-	if !confirmOverlay("This permanently destroys the current .b32.i2p address. Continue? [y/N] ") {
-		fmt.Println("Cancelled.")
+	fmt.Println(cliTF("cli.i2p.current_address", map[string]string{"address": current}))
+	if !confirmOverlay(cliT("cli.i2p.regenerate_confirmation")) {
+		fmt.Println(cliT("cli.i2p.cancelled"))
 		return 1
 	}
 	dirs := i2pDirs(p)
 	for _, path := range []string{dirs.KeysPath(), dirs.HostnamePath()} {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{
+				"binary_name": binaryName,
+				"error":       err.Error(),
+			}))
 			return 1
 		}
 	}
-	fmt.Println("Destination key deleted. A new address is generated on the next start.")
+	fmt.Println(cliT("cli.i2p.destination_deleted"))
 	return 0
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -80,7 +81,14 @@ func ParseSize(s string, def int64) (int64, error) {
 // config never fails startup — it is logged and defaulted.
 func Validate(cfg *Config) []string {
 	warnings := ValidateBranding(cfg)
+	if normalized, ok := normalizeBaseURL(cfg.Server.BaseURL); !ok {
+		warnings = append(warnings, "invalid server.baseurl, using default /")
+		cfg.Server.BaseURL = "/"
+	} else {
+		cfg.Server.BaseURL = normalized
+	}
 	warnings = append(warnings, ValidateConnectionSettings(cfg)...)
+	warnings = append(warnings, ValidateGeoIP(cfg)...)
 	defaults := Default("")
 	databaseCache := &cfg.Server.Database.Cache
 	defaultDatabaseCache := defaults.Server.Database.Cache
@@ -200,6 +208,10 @@ func Validate(cfg *Config) []string {
 		warnings = append(warnings, fmt.Sprintf("invalid server.limits.max_body_size %q, using default %q", cfg.Server.Limits.MaxBodySize, defaults.Server.Limits.MaxBodySize))
 		cfg.Server.Limits.MaxBodySize = defaults.Server.Limits.MaxBodySize
 	}
+	if cfg.Server.Limits.MaxActiveRequests < 1 || cfg.Server.Limits.MaxActiveRequests > 65536 {
+		warnings = append(warnings, fmt.Sprintf("invalid server.limits.max_active_requests %d, using CPU-scaled default %d", cfg.Server.Limits.MaxActiveRequests, defaultMaxActiveRequests()))
+		cfg.Server.Limits.MaxActiveRequests = defaultMaxActiveRequests()
+	}
 	for name, field := range map[string]*string{
 		"read_timeout":  &cfg.Server.Limits.ReadTimeout,
 		"write_timeout": &cfg.Server.Limits.WriteTimeout,
@@ -292,6 +304,42 @@ func Validate(cfg *Config) []string {
 	}
 
 	return warnings
+}
+
+func normalizeBaseURL(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "/" {
+		return "/", true
+	}
+	value = "/" + strings.Trim(value, "/")
+	segments := strings.Split(strings.Trim(value, "/"), "/")
+	normalized := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		if segment == "" {
+			continue
+		}
+		if segment == "." || segment == ".." {
+			return "", false
+		}
+		for _, char := range segment {
+			if !validBaseURLCharacter(char) {
+				return "", false
+			}
+		}
+		normalized = append(normalized, segment)
+	}
+	if len(normalized) == 0 {
+		return "/", true
+	}
+	return "/" + strings.Join(normalized, "/"), true
+}
+
+func validBaseURLCharacter(char rune) bool {
+	return char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '_' || char == '-'
+}
+
+func defaultMaxActiveRequests() int {
+	return max(32, min(4096, runtime.NumCPU()*64))
 }
 
 func validateRestore(cfg, defaults *Config) []string {

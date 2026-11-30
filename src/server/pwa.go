@@ -15,14 +15,20 @@ import (
 	"github.com/apimgr/shortner/src/apperr"
 )
 
-func registerPWARoutes(r chi.Router, version, commitID string, branding ...*brandingStateStore) {
+func registerPWARoutes(r chi.Router, version, commitID string, extras ...any) {
 	stamp := assetStamp(version, commitID)
 	var brandState *brandingStateStore
-	if len(branding) > 0 {
-		brandState = branding[0]
+	var resolver *ProxyResolver
+	for _, extra := range extras {
+		switch value := extra.(type) {
+		case *brandingStateStore:
+			brandState = value
+		case *ProxyResolver:
+			resolver = value
+		}
 	}
 	manifest := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		serveManifest(w, req, brandState, stamp)
+		serveManifest(w, req, brandState, stamp, resolver)
 	})
 	r.Get("/manifest.json", manifest)
 	r.Head("/manifest.json", manifest)
@@ -39,7 +45,16 @@ func registerPWARoutes(r chi.Router, version, commitID string, branding ...*bran
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		w.Header().Set("Service-Worker-Allowed", "/")
+		base := "/"
+		if resolver != nil {
+			base = resolver.ResolveBaseURL(req)
+		}
+		if base == "/" {
+			w.Header().Set("Service-Worker-Allowed", "/")
+		} else {
+			body = prefixServiceWorkerPaths(body, base)
+			w.Header().Set("Service-Worker-Allowed", base+"/")
+		}
 		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 		w.WriteHeader(http.StatusOK)
 		if req.Method != http.MethodHead {
@@ -50,7 +65,7 @@ func registerPWARoutes(r chi.Router, version, commitID string, branding ...*bran
 	r.Head("/sw.js", worker)
 }
 
-func serveManifest(w http.ResponseWriter, r *http.Request, branding *brandingStateStore, stamp string) {
+func serveManifest(w http.ResponseWriter, r *http.Request, branding *brandingStateStore, stamp string, resolvers ...*ProxyResolver) {
 	body, err := fs.ReadFile(StaticFS, "static/manifest.json")
 	if err != nil {
 		sendError(w, r, apperr.New(apperr.CodeNotFound))
@@ -84,7 +99,11 @@ func serveManifest(w http.ResponseWriter, r *http.Request, branding *brandingSta
 			}
 		}
 	}
-	body = stampManifestAssets(body, stamp)
+	base := "/"
+	if len(resolvers) > 0 && resolvers[0] != nil {
+		base = resolvers[0].ResolveBaseURL(r)
+	}
+	body = stampManifestAssets(body, stamp, base)
 	etag := manifestETag(body, stamp)
 	w.Header().Set("Content-Type", "application/manifest+json")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -106,7 +125,11 @@ func manifestETag(body []byte, stamp string) string {
 	return buildETag(stamp + "-" + hex.EncodeToString(digest[:]))
 }
 
-func stampManifestAssets(body []byte, stamp string) []byte {
+func stampManifestAssets(body []byte, stamp string, bases ...string) []byte {
+	base := "/"
+	if len(bases) > 0 {
+		base = bases[0]
+	}
 	var manifest map[string]json.RawMessage
 	if err := json.Unmarshal(body, &manifest); err != nil {
 		return body
@@ -117,7 +140,14 @@ func stampManifestAssets(body []byte, stamp string) []byte {
 	}
 	for _, icon := range icons {
 		src, ok := icon["src"].(string)
-		if !ok || !strings.HasPrefix(src, "/static/") {
+		if !ok || !strings.HasPrefix(src, "/") {
+			continue
+		}
+		if base != "/" {
+			src = base + src
+		}
+		if !strings.HasPrefix(src, base+"/static/") && base != "/" || !strings.HasPrefix(src, "/static/") && base == "/" {
+			icon["src"] = src
 			continue
 		}
 		separator := "?"
@@ -131,6 +161,10 @@ func stampManifestAssets(body []byte, stamp string) []byte {
 		return body
 	}
 	manifest["icons"] = updatedIcons
+	if base != "/" {
+		manifest["start_url"], _ = json.Marshal(base + "/?source=pwa")
+		manifest["scope"], _ = json.Marshal(base + "/")
+	}
 	updated, err := json.Marshal(manifest)
 	if err != nil {
 		return body
@@ -144,6 +178,10 @@ func serviceWorkerBody(version, commitID string) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(strings.ReplaceAll(string(body), "__BUILD_STAMP__", assetStamp(version, commitID))), nil
+}
+
+func prefixServiceWorkerPaths(body []byte, base string) []byte {
+	return []byte(strings.ReplaceAll(string(body), `"/`, `"`+base+`/`))
 }
 
 func assetStamp(version, commitID string) string {

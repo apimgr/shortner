@@ -30,6 +30,21 @@ func (c I18N) Language() string {
 	return i18n.Resolve(c.DefaultLanguage)
 }
 
+// EmailLanguage applies AI.md PART 17's email fallback to the configured
+// default language and the languages the operator makes available.
+func (c I18N) EmailLanguage() string {
+	lang := c.Language()
+	if len(c.AvailableLanguages) == 0 {
+		return lang
+	}
+	for _, available := range c.AvailableLanguages {
+		if i18n.Normalize(available) == lang {
+			return lang
+		}
+	}
+	return i18n.DefaultLanguage
+}
+
 // validateI18N reports configuration that would silently degrade the user
 // experience. Nothing here is fatal — AI.md PART 30 requires an
 // unsupported language to fall back to English rather than error.

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/apimgr/shortner/src/common/i18n"
+	"github.com/apimgr/shortner/src/routecontract"
 	"github.com/apimgr/shortner/src/swagger"
 	"github.com/graphql-go/graphql"
 )
@@ -95,7 +96,7 @@ func Schema(languages ...string) (graphql.Schema, error) {
 		}},
 	}
 	for _, route := range swagger.RouteAnnotations(lang) {
-		if route.Method != "get" || route.OperationID == "importSyncedPreferences" || strings.HasPrefix(route.OperationID, "executeGraphQL") || strings.HasPrefix(route.Path, "/cli/") {
+		if !isPublicGraphQLReadRoute(route) {
 			continue
 		}
 		route := route
@@ -118,6 +119,10 @@ func Schema(languages ...string) (graphql.Schema, error) {
 	}
 	query := graphql.NewObject(graphql.ObjectConfig{Name: "Query", Description: i18n.Translate(lang, "graphql.type.query"), Fields: fields})
 	return graphql.NewSchema(graphql.SchemaConfig{Query: query})
+}
+
+func isPublicGraphQLReadRoute(route swagger.Route) bool {
+	return route.Method == "get" && !route.Internal && route.Auth == routecontract.AuthNone && route.Binary == "" && route.OperationID != "importSyncedPreferences" && !strings.HasPrefix(route.OperationID, "executeGraphQL") && !strings.HasPrefix(route.Path, "/cli/")
 }
 
 func routePathArguments(path string) []string {

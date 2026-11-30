@@ -220,17 +220,25 @@ func (m Manifest) HasFile(name string) bool {
 	return false
 }
 
-func ReadManifestFromArchive(pathname string) (*Manifest, error) {
+func ReadManifestFromArchive(pathname string) (result *Manifest, resultErr error) {
 	f, err := os.Open(pathname)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() {
+		if err := f.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("backup: close archive %s: %w", pathname, err))
+		}
+	}()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
 		return nil, err
 	}
-	defer gz.Close()
+	defer func() {
+		if err := gz.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("backup: close compressed archive %s: %w", pathname, err))
+		}
+	}()
 	tr := tar.NewReader(gz)
 	hdr, err := tr.Next()
 	if err != nil {
@@ -244,11 +252,11 @@ func ReadManifestFromArchive(pathname string) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	var manifest Manifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
+	var parsed Manifest
+	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, err
 	}
-	return &manifest, nil
+	return &parsed, nil
 }
 
 // sourceFile is one file selected for inclusion in an archive.
@@ -621,7 +629,8 @@ func checksumOf(files map[string]string) string {
 
 	h := sha256.New()
 	for _, name := range names {
-		fmt.Fprintf(h, "%s  %s\n", strings.TrimPrefix(files[name], "sha256:"), name)
+		// hash.Hash never returns a write error; keep the operation explicit for errcheck.
+		_, _ = fmt.Fprintf(h, "%s  %s\n", strings.TrimPrefix(files[name], "sha256:"), name)
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
@@ -802,7 +811,7 @@ func (w limitedWriter) Write(p []byte) (int, error) {
 
 func extractOneLimited(r io.Reader, name string, mode fs.FileMode, destDir string, limits ArchiveLimits, usage *expansionUsage) (digest string, resultErr error) {
 	h := sha256.New()
-	var w io.Writer = h
+	var w io.Writer
 
 	if destDir != "" {
 		target := filepath.Join(destDir, filepath.FromSlash(name))

@@ -28,7 +28,7 @@
 
 .page-lead {
   max-width: 70ch;
-  color: var(--color-fg-muted);
+  color: var(--color-muted);
 }
 
 .consent-required-notice {
@@ -79,7 +79,7 @@
 }
 
 .hub-title { font-weight: 600; }
-.hub-desc { color: var(--color-fg-muted); }
+.hub-desc { color: var(--color-muted); }
 
 .btn-primary {
   background: var(--color-primary);
@@ -315,7 +315,7 @@
 }
 
 .info-label {
-  color: var(--color-fg-muted);
+  color: var(--color-muted);
 }
 
 .table-wrapper {
@@ -535,7 +535,7 @@
 }
 
 .field-help {
-  color: var(--color-fg-muted);
+  color: var(--color-muted);
   font-size: 0.8125rem;
 }
 

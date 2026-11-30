@@ -28,6 +28,13 @@ type State struct {
 	// NotifiedKey is Release.Key of the version the operator has already
 	// been told about, so the WARN log fires once per version.
 	NotifiedKey string `json:"notified_key,omitempty"`
+	// FailedKey prevents repeated staging of a release whose privileged
+	// apply step failed. A different release key remains eligible.
+	FailedKey string `json:"failed_key,omitempty"`
+	// PendingInstalledVersion is consumed by the new process after a
+	// successful staged replace to deliver the update_installed event once.
+	PendingInstalledVersion string `json:"pending_installed_version,omitempty"`
+	PendingPreviousVersion  string `json:"pending_previous_version,omitempty"`
 }
 
 // StatePath returns the update state file path inside dataDir.

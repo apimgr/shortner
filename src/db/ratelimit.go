@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -10,21 +11,24 @@ import (
 // RateLimitCounter is the persisted snapshot of one HMAC-keyed weighted
 // sliding-window counter, per AI.md PART 10 and PART 12.
 type RateLimitCounter struct {
-	Key        string
-	Count      int64
-	PrevCount  int64
+	Key         string
+	Count       int64
+	PrevCount   int64
 	WindowStart int64
-	UpdatedAt  int64
+	UpdatedAt   int64
 }
 
 // LoadRateLimitCounters restores the last persisted counter snapshot.
-func LoadRateLimitCounters(ctx context.Context, handle Handle) ([]RateLimitCounter, error) {
+func LoadRateLimitCounters(ctx context.Context, handle Handle) (counters []RateLimitCounter, resultErr error) {
 	rows, err := handle.QueryContext(ctx, `SELECT key, count, prev_count, window_start, updated_at FROM rate_limits`)
 	if err != nil {
 		return nil, fmt.Errorf("db: load rate-limit counters: %w", err)
 	}
-	defer rows.Close()
-	var counters []RateLimitCounter
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("db: close rate-limit counters: %w", err))
+		}
+	}()
 	for rows.Next() {
 		var counter RateLimitCounter
 		if err := rows.Scan(&counter.Key, &counter.Count, &counter.PrevCount, &counter.WindowStart, &counter.UpdatedAt); err != nil {
@@ -51,7 +55,7 @@ func SaveRateLimitCounters(ctx context.Context, handle Handle, counters []RateLi
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM rate_limits WHERE window_start < ?`, stamp-int64((48*time.Hour).Seconds()))
+		_, err := tx.ExecContext(ctx, `DELETE FROM rate_limits WHERE window_start + ? <= ?`, int64((48 * time.Hour).Seconds()), stamp)
 		return err
 	})
 	if err != nil {

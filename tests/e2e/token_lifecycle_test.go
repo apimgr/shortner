@@ -38,32 +38,30 @@ func TestTier1TokenLifecycleAndPrimaryOnlyManagement(t *testing.T) {
 	primaryReveal := tokenAPIRequest(t, client, http.MethodPost, "/api/v1/server/preferences/tokens/primary/reveal", "", primary)
 	var revealed struct {
 		Data struct {
-			Token string `json:"token"`
+			OwnerToken string `json:"owner_token"`
 		} `json:"data"`
 	}
 	decodeErr := json.NewDecoder(primaryReveal.Body).Decode(&revealed)
 	_ = primaryReveal.Body.Close()
-	if primaryReveal.StatusCode != http.StatusOK || decodeErr != nil || revealed.Data.Token != primary {
+	if primaryReveal.StatusCode != http.StatusOK || decodeErr != nil || revealed.Data.OwnerToken != primary {
 		t.Fatalf("primary reveal failed: status=%d decode_error=%v", primaryReveal.StatusCode, decodeErr)
 	}
 
 	linkedCreate := tokenAPIRequest(t, client, http.MethodPost, "/api/v1/server/preferences/tokens", `{"name":"lifecycle integration","expiry":"never"}`, primary)
 	var linkedResult struct {
 		Data struct {
-			Token string `json:"token"`
-			Data  struct {
-				ID int64 `json:"id"`
-			} `json:"data"`
+			LinkedToken string `json:"linked_token"`
+			ID          string `json:"id"`
 		} `json:"data"`
 	}
 	decodeErr = json.NewDecoder(linkedCreate.Body).Decode(&linkedResult)
 	_ = linkedCreate.Body.Close()
-	if linkedCreate.StatusCode != http.StatusOK || decodeErr != nil || linkedResult.Data.Token == "" || linkedResult.Data.Data.ID <= 0 {
+	if linkedCreate.StatusCode != http.StatusCreated || decodeErr != nil || linkedResult.Data.LinkedToken == "" || linkedResult.Data.ID == "" {
 		t.Fatalf("linked-token creation failed: status=%d decode_error=%v", linkedCreate.StatusCode, decodeErr)
 	}
-	linked := linkedResult.Data.Token
-	linkedID := linkedResult.Data.Data.ID
-	linkedPath := fmt.Sprintf("/api/v1/server/preferences/tokens/%d", linkedID)
+	linked := linkedResult.Data.LinkedToken
+	linkedID := linkedResult.Data.ID
+	linkedPath := fmt.Sprintf("/api/v1/server/preferences/tokens/%s", linkedID)
 
 	managementCalls := []struct {
 		name   string
@@ -97,15 +95,15 @@ func TestTier1TokenLifecycleAndPrimaryOnlyManagement(t *testing.T) {
 	primaryRotate := tokenAPIRequest(t, client, http.MethodPost, "/api/v1/server/preferences/tokens/primary/rotate", "", primary)
 	var primaryRotated struct {
 		Data struct {
-			Token string `json:"token"`
+			OwnerToken string `json:"owner_token"`
 		} `json:"data"`
 	}
 	decodeErr = json.NewDecoder(primaryRotate.Body).Decode(&primaryRotated)
 	_ = primaryRotate.Body.Close()
-	if primaryRotate.StatusCode != http.StatusOK || decodeErr != nil || primaryRotated.Data.Token == "" || primaryRotated.Data.Token == primary {
+	if primaryRotate.StatusCode != http.StatusOK || decodeErr != nil || primaryRotated.Data.OwnerToken == "" || primaryRotated.Data.OwnerToken == primary {
 		t.Fatalf("primary rotation failed: status=%d decode_error=%v", primaryRotate.StatusCode, decodeErr)
 	}
-	newPrimary := primaryRotated.Data.Token
+	newPrimary := primaryRotated.Data.OwnerToken
 	oldPrimary := tokenAPIRequest(t, client, http.MethodGet, "/api/v1/server/preferences/tokens", "", primary)
 	_ = oldPrimary.Body.Close()
 	if oldPrimary.StatusCode != http.StatusUnauthorized {
@@ -125,27 +123,27 @@ func TestTier1TokenLifecycleAndPrimaryOnlyManagement(t *testing.T) {
 	linkedReveal := tokenAPIRequest(t, client, http.MethodPost, linkedPath+"/reveal", "", newPrimary)
 	var revealedLinked struct {
 		Data struct {
-			Token string `json:"token"`
+			LinkedToken string `json:"linked_token"`
 		} `json:"data"`
 	}
 	decodeErr = json.NewDecoder(linkedReveal.Body).Decode(&revealedLinked)
 	_ = linkedReveal.Body.Close()
-	if linkedReveal.StatusCode != http.StatusOK || decodeErr != nil || revealedLinked.Data.Token != linked {
+	if linkedReveal.StatusCode != http.StatusOK || decodeErr != nil || revealedLinked.Data.LinkedToken != linked {
 		t.Errorf("linked reveal failed: status=%d decode_error=%v", linkedReveal.StatusCode, decodeErr)
 	}
 
 	linkedRotate := tokenAPIRequest(t, client, http.MethodPost, linkedPath+"/rotate", "", newPrimary)
 	var linkedRotated struct {
 		Data struct {
-			Token string `json:"token"`
+			LinkedToken string `json:"linked_token"`
 		} `json:"data"`
 	}
 	decodeErr = json.NewDecoder(linkedRotate.Body).Decode(&linkedRotated)
 	_ = linkedRotate.Body.Close()
-	if linkedRotate.StatusCode != http.StatusOK || decodeErr != nil || linkedRotated.Data.Token == "" || linkedRotated.Data.Token == linked {
+	if linkedRotate.StatusCode != http.StatusOK || decodeErr != nil || linkedRotated.Data.LinkedToken == "" || linkedRotated.Data.LinkedToken == linked {
 		t.Fatalf("linked rotation failed: status=%d decode_error=%v", linkedRotate.StatusCode, decodeErr)
 	}
-	newLinked := linkedRotated.Data.Token
+	newLinked := linkedRotated.Data.LinkedToken
 	oldLinked := tokenAPIRequest(t, client, http.MethodPatch, "/api/v1/links/tier1lifecycle", `{"url":"https://example.com/old-linked"}`, linked)
 	_ = oldLinked.Body.Close()
 	if oldLinked.StatusCode != http.StatusNotFound {
@@ -176,12 +174,12 @@ func TestTier1TokenLifecycleAndPrimaryOnlyManagement(t *testing.T) {
 	remainingCreate := tokenAPIRequest(t, client, http.MethodPost, "/api/v1/server/preferences/tokens", `{"name":"primary revoke check","expiry":"never"}`, newPrimary)
 	var remainingToken struct {
 		Data struct {
-			Token string `json:"token"`
+			LinkedToken string `json:"linked_token"`
 		} `json:"data"`
 	}
 	decodeErr = json.NewDecoder(remainingCreate.Body).Decode(&remainingToken)
 	_ = remainingCreate.Body.Close()
-	if remainingCreate.StatusCode != http.StatusOK || decodeErr != nil || remainingToken.Data.Token == "" {
+	if remainingCreate.StatusCode != http.StatusCreated || decodeErr != nil || remainingToken.Data.LinkedToken == "" {
 		t.Fatalf("create linked token for primary-revoke test: status=%d decode_error=%v", remainingCreate.StatusCode, decodeErr)
 	}
 
@@ -190,7 +188,7 @@ func TestTier1TokenLifecycleAndPrimaryOnlyManagement(t *testing.T) {
 	if primaryRevoke.StatusCode != http.StatusOK {
 		t.Fatalf("primary revoke = %d, want 200", primaryRevoke.StatusCode)
 	}
-	for label, token := range map[string]string{"primary": newPrimary, "linked": remainingToken.Data.Token} {
+	for label, token := range map[string]string{"primary": newPrimary, "linked": remainingToken.Data.LinkedToken} {
 		denied := tokenAPIRequest(t, client, http.MethodGet, "/api/v1/server/preferences/tokens", "", token)
 		_ = denied.Body.Close()
 		if denied.StatusCode != http.StatusUnauthorized {

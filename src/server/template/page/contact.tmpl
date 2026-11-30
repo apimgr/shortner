@@ -8,7 +8,7 @@
 {{else if .Chooser}}
 <p>{{t $lang "contact.purpose_notice"}}</p>
 <nav aria-label="{{t $lang "contact.type"}}"><ul>
-{{range .Types}}<li><a href="/server/contact?type={{.}}">{{t $lang (printf "contact.type_%s" .)}}</a></li>{{end}}
+{{range .Types}}<li><a href="{{path (printf "/server/contact?type=%s" .)}}">{{t $lang (printf "contact.type_%s" .)}}</a></li>{{end}}
 </ul></nav>
 {{else if .Review}}
 <section class="section-card" aria-labelledby="contact-review-title">
@@ -18,7 +18,7 @@
 <p>{{t $lang "contact.review_email"}}: <strong>{{.Email}}</strong></p>
 <p>{{t $lang "contact.type"}}: {{t $lang (printf "contact.type_%s" .Type)}}</p>
 <p>{{t $lang "contact.subject"}}: {{.Subject}}</p>
-<form method="POST" action="/server/contact">
+<form method="POST" action="{{path "/server/contact"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><input type="hidden" name="step" value="confirm">
 <input type="hidden" name="review_token" value="{{.ReviewToken}}">
 <input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="email" value="{{.Email}}">
@@ -30,13 +30,13 @@
 <div class="form-group form-check"><input type="checkbox" id="confirmed" name="confirmed" value="true" required><label for="confirmed">{{t $lang "contact.review_confirm"}}</label></div>
 <button type="submit" class="btn btn-primary">{{t $lang "contact.review_submit"}}</button>
 </form>
-<form method="POST" action="/server/contact"><input type="hidden" name="step" value="edit"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="email" value="{{.Email}}"><input type="hidden" name="subject" value="{{.Subject}}"><input type="hidden" name="message" value="{{.Message}}"><input type="hidden" name="type" value="{{.Type}}">{{if eq .Type "abuse"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="reason" value="{{.Reason}}">{{else if eq .Type "dmca"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="copyrighted_work" value="{{.CopyrightedWork}}"><input type="hidden" name="good_faith_statement" value="true"><input type="hidden" name="accuracy_statement" value="true"><input type="hidden" name="signature" value="{{.Signature}}">{{else if eq .Type "privacy"}}<input type="hidden" name="request_kind" value="{{.RequestKind}}">{{end}}<input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="website" value=""><button type="submit" class="btn">{{t $lang "contact.review_edit"}}</button></form>
+<form method="POST" action="{{path "/server/contact"}}"><input type="hidden" name="step" value="edit"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="email" value="{{.Email}}"><input type="hidden" name="subject" value="{{.Subject}}"><input type="hidden" name="message" value="{{.Message}}"><input type="hidden" name="type" value="{{.Type}}">{{if eq .Type "abuse"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="reason" value="{{.Reason}}">{{else if eq .Type "dmca"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="copyrighted_work" value="{{.CopyrightedWork}}"><input type="hidden" name="good_faith_statement" value="true"><input type="hidden" name="accuracy_statement" value="true"><input type="hidden" name="signature" value="{{.Signature}}">{{else if eq .Type "privacy"}}<input type="hidden" name="request_kind" value="{{.RequestKind}}">{{end}}<input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="website" value=""><button type="submit" class="btn">{{t $lang "contact.review_edit"}}</button></form>
 </section>
 {{else}}
 <p>{{t $lang "contact.purpose_notice"}}</p>
 <section class="section-card" aria-labelledby="contact-type-title">
 <h2 class="section-card-title" id="contact-type-title">{{t $lang (printf "contact.type_%s" .Type)}}</h2>
-<form method="POST" action="/server/contact" data-action="contact-form" novalidate>
+<form method="POST" action="{{path "/server/contact"}}" data-action="contact-form" novalidate>
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 <input type="hidden" name="type" value="{{.Type}}">
@@ -119,14 +119,14 @@
 {{if .Chooser}}
 <section class="section-card" aria-labelledby="contact-security"><h2 class="section-card-title" id="contact-security">{{t $lang "contact.security_title"}}</h2>
 <p>{{t $lang "contact.security_body_before"}}
-<a href="/server/security">/server/security</a>.</p>
+<a href="{{path "/server/security"}}">/server/security</a>.</p>
 </section>
 
 <section class="section-card" aria-labelledby="contact-abuse"><h2 class="section-card-title" id="contact-abuse">{{t $lang "contact.abuse_title"}}</h2>
 <p>{{t $lang "contact.abuse_body"}}{{if .AbuseEmail}} {{tf $lang "contact.abuse_or_email" "email" .AbuseEmail}}{{end}}</p>
 </section>
 {{else}}
-<section class="section-card" aria-labelledby="contact-security"><h2 class="section-card-title" id="contact-security">{{t $lang "contact.security_title"}}</h2><p>{{t $lang "contact.security_body_before"}} <a href="/server/security">/server/security</a>.</p></section>
+<section class="section-card" aria-labelledby="contact-security"><h2 class="section-card-title" id="contact-security">{{t $lang "contact.security_title"}}</h2><p>{{t $lang "contact.security_body_before"}} <a href="{{path "/server/security"}}">/server/security</a>.</p></section>
 {{end}}
 </article>
 {{end}}

@@ -240,6 +240,8 @@ type tokenUpdateRequestModel struct {
 // routecontract depend on the server package.
 func ModelForName(name string) any {
 	switch name {
+	case "HomepageResponse":
+		return homepageModel{}
 	case "Health":
 		return healthModel{}
 	case "CLIAutodiscover":
@@ -303,6 +305,14 @@ func ModelForName(name string) any {
 	default:
 		return nil
 	}
+}
+
+type homepageModel struct {
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Tagline      string `json:"tagline"`
+	SiteName     string `json:"site_name"`
+	CanonicalURL string `json:"canonical_url"`
 }
 
 // FieldsForModel returns serialized JSON field order for a named model.

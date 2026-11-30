@@ -544,6 +544,6 @@ func (fd *frontendDeps) mcpHelpPage(w http.ResponseWriter, r *http.Request) {
 		{"405", t(r, "mcp.error_405_problem"), t(r, "mcp.error_405_fix")},
 	}
 	if err := renderPage(w, http.StatusOK, "mcp-help", data); err != nil {
-		http.Error(w, "unable to render MCP help", http.StatusInternalServerError)
+		http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @@License      : WTFPL
+# @@License      : MIT
 # @@Description  : Beta testing with Docker — alpine:latest (AI.md PART 28)
 #
 # Builds the binaries in casjaysdev/go:latest, boots a disposable
@@ -7,7 +7,7 @@
 # and runs the full integration suite there. Nothing is ever built or
 # executed on the host, and no runtime data touches the project directory:
 # the container's working root is a bind mount of
-# ${TMPDIR:-/tmp}/{project_org}/{internal_name}-XXXXXX/volumes.
+# $PROJECT_TMP_DIR/runs/{run-id}/volumes.
 #
 # This is the Docker half of tests/run_tests.sh. Run it directly for a
 # quick beta pass without Incus:
@@ -16,22 +16,35 @@
 
 set -eo pipefail
 
+docker_script_path="${BASH_SOURCE[0]}"
+case "$docker_script_path" in
+  /*) ;;
+  *) docker_script_path="$PWD/$docker_script_path" ;;
+esac
+docker_script_dir="$(cd "${docker_script_path%/*}" && pwd -P)"
 # shellcheck source=tests/common.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+. "$docker_script_dir/common.sh"
 
 container_name="$project_name-$(__random_suffix)"
 temp_dir=""
 
 __cleanup() {
+  trap - EXIT INT TERM
   __docker rm -f "$container_name" >/dev/null 2>&1 || true
   if [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
-    rm -rf -- "$temp_dir"
-  fi
-  if [ -n "$bin_dir" ] && [ -d "$bin_dir" ]; then
-    rm -rf -- "$bin_dir"
+    if [ -d "$temp_dir" ]; then rm -r -- "$temp_dir"; fi
   fi
 }
-trap __cleanup EXIT
+# ShellCheck does not follow the signal trap when deciding whether functions run.
+# shellcheck disable=SC2329
+__signal_cleanup() {
+  local exit_code="$1"
+  __cleanup
+  exit "$exit_code"
+}
+trap __cleanup EXIT INT TERM
+trap '__signal_cleanup 130' INT
+trap '__signal_cleanup 143' TERM
 
 if ! __have_cmd docker; then
   printf 'docker is not installed — cannot run the Docker beta suite\n' >&2
@@ -67,9 +80,9 @@ __docker run -d --rm \
   "$docker_test_image" \
   sleep 900 >/dev/null
 
-# The suite needs bash/curl/file/jq, and server startup needs the account
-# tools supplied by shadow; alpine ships none of them in the base image.
-__docker exec "$container_name" sh -c 'apk add --no-cache bash curl file jq ca-certificates shadow tor i2pd tzdata >/dev/null'
+# The suite needs bash/curl/file/jq; Alpine supplies the account tools used
+# during server startup through BusyBox.
+__docker exec "$container_name" sh -c 'apk add --no-cache bash curl file jq ca-certificates tor i2pd tzdata >/dev/null'
 __pass "test tooling installed in the container"
 
 __docker exec "$container_name" mkdir -p /opt/tests

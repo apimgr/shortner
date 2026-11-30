@@ -18,41 +18,8 @@ import (
 	"github.com/apimgr/shortner/src/common/version"
 )
 
-// TestVersionParts covers v-prefix stripping, pre-release/build-metadata
-// cutting, and the malformed-input failure case.
-func TestVersionParts(t *testing.T) {
-	cases := []struct {
-		name  string
-		value string
-		want  [3]int
-		ok    bool
-	}{
-		{"plain", "1.2.3", [3]int{1, 2, 3}, true},
-		{"v prefix", "v1.2.3", [3]int{1, 2, 3}, true},
-		{"pre-release suffix", "1.2.3-beta.1", [3]int{1, 2, 3}, true},
-		{"build metadata suffix", "1.2.3+build5", [3]int{1, 2, 3}, true},
-		{"empty", "", [3]int{}, false},
-		{"only v", "v", [3]int{}, false},
-		{"non-numeric", "a.b.c", [3]int{}, false},
-		{"missing patch defaults to zero", "1.2", [3]int{1, 2, 0}, true},
-		{"devel", "devel", [3]int{}, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, ok := versionParts(tc.value)
-			if ok != tc.ok {
-				t.Fatalf("ok = %v, want %v", ok, tc.ok)
-			}
-			if ok && got != tc.want {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestCompareVersions covers ordering, equality, the identical-string
-// shortcut, and the "unparseable treated as equal" rule that keeps a devel
-// build from ever triggering an update.
+// TestCompareVersions covers stable, beta, and devel ordering plus the
+// fail-closed format mismatch behavior required by AI.md PART 32.
 func TestCompareVersions(t *testing.T) {
 	cases := []struct {
 		name string
@@ -64,10 +31,13 @@ func TestCompareVersions(t *testing.T) {
 		{"a greater by patch", "1.2.4", "1.2.3", 1},
 		{"a less by minor", "1.2.9", "1.3.0", -1},
 		{"a less by major", "1.9.9", "2.0.0", -1},
-		{"v prefix mixed", "v1.2.3", "1.2.3", 0},
-		{"unparseable a", "devel", "1.2.3", 0},
-		{"unparseable b", "1.2.3", "devel", 0},
-		{"both unparseable", "devel", "unknown", 0},
+		{"stable prerelease precedence", "1.2.3-beta.2", "1.2.3", -1},
+		{"stable build metadata ignored", "1.2.3+one", "1.2.3+two", 0},
+		{"beta timestamp ordering", "20261001000000-beta", "20261002000000-beta", -1},
+		{"same devel id", "abcdef1", "ABCDEF1", 0},
+		{"different devel ids", "abcdef1", "abcdef2", -1},
+		{"format mismatch requires published cli", "1.2.3", "20261001000000-beta", -1},
+		{"malformed version requires published cli", "devel", "1.2.3", -1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

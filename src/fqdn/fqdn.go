@@ -46,6 +46,15 @@ func GetAllDomains() []string {
 // header resolution (priority 1 in the full table) is request-scoped and
 // handled separately by server.ProxyResolver.
 func GetFQDN(projectName string) string {
+	if host := GetFQDNOptional(); host != "" {
+		return host
+	}
+	return "localhost"
+}
+
+// GetFQDNOptional resolves a public origin host without inventing localhost
+// when no safe value is available. Startup URLs use this form.
+func GetFQDNOptional() string {
 	if domains := GetAllDomains(); len(domains) > 0 {
 		return domains[0]
 	}
@@ -69,7 +78,7 @@ func GetFQDN(projectName string) string {
 		return ipv4
 	}
 
-	return "localhost"
+	return ""
 }
 
 // isLoopback reports whether host is "localhost" or a loopback IP.

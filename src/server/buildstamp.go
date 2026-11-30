@@ -30,12 +30,14 @@ func (w *buildStampWriter) WriteHeader(status int) {
 	if isHTMLResponse(w.Header().Get("Content-Type")) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("ETag", buildETag(w.stamp))
-		w.Header().Add("Set-Cookie", (&http.Cookie{
-			Name: "shortner_build", Value: w.stamp, Path: "/", MaxAge: 31536000,
-			Secure: true, SameSite: http.SameSiteLaxMode,
-		}).String())
-		if w.shouldPurge(status) {
-			w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
+		if !requestWasHEAD(w.request) {
+			w.Header().Add("Set-Cookie", (&http.Cookie{
+				Name: "shortner_build", Value: w.stamp, Path: "/", MaxAge: 31536000,
+				Secure: true, SameSite: http.SameSiteLaxMode,
+			}).String())
+			if w.shouldPurge(status) {
+				w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
+			}
 		}
 	}
 	w.ResponseWriter.WriteHeader(status)

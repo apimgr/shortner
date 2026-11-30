@@ -66,6 +66,7 @@ const rlCounterRetention = 48 * time.Hour
 // IP or valid-token identity.
 type RateLimiter struct {
 	mu           sync.Mutex
+	cfgMu        sync.RWMutex
 	cfg          config.RateLimit
 	secret       string
 	store        db.Handle
@@ -98,6 +99,16 @@ func NewRateLimiter(cfg config.RateLimit, backend ...rateCounter) *RateLimiter {
 // SetMetrics connects the limiter's in-process counters to PART 20 cache metrics.
 func (rl *RateLimiter) SetMetrics(m *metrics.Metrics) { rl.metrics = m }
 
+// SetConfig replaces rate-limit policy without discarding live counters.
+func (rl *RateLimiter) SetConfig(cfg config.RateLimit) {
+	if rl == nil {
+		return
+	}
+	rl.cfgMu.Lock()
+	rl.cfg = cfg
+	rl.cfgMu.Unlock()
+}
+
 // ConfigurePersistence restores HMAC-keyed counters and starts the 30-second
 // snapshot flush required by AI.md PART 10 and PART 12.
 func (rl *RateLimiter) ConfigurePersistence(secret string, store db.Handle) {
@@ -126,6 +137,8 @@ func (rl *RateLimiter) ConfigurePersistence(secret string, store db.Handle) {
 
 // classLimit returns the configured (requests, window) for class.
 func (rl *RateLimiter) classLimit(class rlClass) config.RateLimitClass {
+	rl.cfgMu.RLock()
+	defer rl.cfgMu.RUnlock()
 	switch class {
 	case rlWrite:
 		return rl.cfg.Write
@@ -136,6 +149,24 @@ func (rl *RateLimiter) classLimit(class rlClass) config.RateLimitClass {
 	default:
 		return rl.cfg.Read
 	}
+}
+
+func (rl *RateLimiter) globalBurst() int {
+	rl.cfgMu.RLock()
+	defer rl.cfgMu.RUnlock()
+	return rl.cfg.GlobalBurst
+}
+
+func (rl *RateLimiter) strictLimit() config.RateLimitClass {
+	rl.cfgMu.RLock()
+	defer rl.cfgMu.RUnlock()
+	return rl.cfg.Strict
+}
+
+func (rl *RateLimiter) authFailureLimit() config.RateLimitClass {
+	rl.cfgMu.RLock()
+	defer rl.cfgMu.RUnlock()
+	return rl.cfg.AuthFailures
 }
 
 // Allow reports whether ip may proceed for class, and if not, the number of
@@ -149,13 +180,14 @@ func (rl *RateLimiter) Allow(ip string, class rlClass) (allowed bool, retryAfter
 // valid bearer auth).
 func (rl *RateLimiter) AllowIdentity(identity string, class rlClass) (allowed bool, retryAfterSeconds int) {
 	limit := rl.classLimit(class)
+	globalBurst := rl.globalBurst()
 	now := time.Now()
 	classKey := security.RateLimitKey(rl.secret, identity, class.String())
 	globalKey := security.RateLimitKey(rl.secret, identity, "global")
 	rl.mu.Lock()
 	hit := rl.counters[classKey].windowStart != 0 || rl.counters[globalKey].windowStart != 0
 	classAllowed, classRetry := incrementWeighted(rl.counters, classKey, time.Duration(limit.Window)*time.Second, limit.Requests, now)
-	globalAllowed, globalRetry := incrementWeighted(rl.counters, globalKey, time.Minute, rl.cfg.GlobalBurst, now)
+	globalAllowed, globalRetry := incrementWeighted(rl.counters, globalKey, time.Minute, globalBurst, now)
 	rl.dirty[classKey] = struct{}{}
 	rl.dirty[globalKey] = struct{}{}
 	if now.Sub(rl.lastSweep) >= rlSweepInterval {
@@ -175,7 +207,7 @@ func (rl *RateLimiter) AllowIdentity(identity string, class rlClass) (allowed bo
 	}
 	rl.mu.Unlock()
 	if rl.backend != nil {
-		if backendAllowed, backendRetry, decided, classState, globalState := rl.backend.AllowRate(classKey, globalKey, limit.Requests, rl.cfg.GlobalBurst, time.Duration(limit.Window)*time.Second, time.Minute, now); decided {
+		if backendAllowed, backendRetry, decided, classState, globalState := rl.backend.AllowRate(classKey, globalKey, limit.Requests, globalBurst, time.Duration(limit.Window)*time.Second, time.Minute, now); decided {
 			rl.saveBackendStates(classKey, globalKey, classState, globalState)
 			if backendRetry > retry {
 				retry = backendRetry
@@ -201,14 +233,14 @@ func (rl *RateLimiter) AllowIdentity(identity string, class rlClass) (allowed bo
 // AllowStrict charges each sensitive token action to its owner identity or
 // the caller IP when no valid owner identity is available.
 func (rl *RateLimiter) AllowStrict(identity string) (bool, int) {
-	limit := rl.cfg.Strict
+	limit := rl.strictLimit()
 	return rl.allowSpecial(identity, "strict", limit, false, true)
 }
 
 // AllowAuthFailure increments failed attempts only, while checking the
 // existing per-IP lockout on every request, including authenticated ones.
 func (rl *RateLimiter) AllowAuthFailure(ip string, failed bool) (bool, int) {
-	limit := rl.cfg.AuthFailures
+	limit := rl.authFailureLimit()
 	return rl.allowSpecial("ip:"+ip, "auth_failures", limit, true, failed)
 }
 

@@ -1,6 +1,5 @@
 // The AI.md PART 17 (Email & Notifications) startup wiring: build the
-// notifier, run the startup SMTP check, persist an auto-detected server,
-// and report the resulting state on the console.
+// notifier, run the startup SMTP check, and report the resulting state.
 package main
 
 import (
@@ -29,6 +28,7 @@ func newNotifier(cfg *config.Config, p paths.Paths, fqdnHost string) *notify.Not
 		Recipients:  operatorRecipients(cfg),
 		Version:     version.String(),
 		ProjectName: internalName,
+		Language:    cfg.Server.I18N.EmailLanguage(),
 		Mode:        mode.GetCurrentAppMode().String(),
 	})
 }
@@ -75,10 +75,10 @@ func operatorRecipients(cfg *config.Config) []string {
 // rule, because an operator has to be able to see which mail server was
 // picked. When nothing works, email is simply off: nothing is queued, and
 // no "would have sent" line is ever written.
-func startupNotifications(binaryName string, n *notify.Notifier, cfg *config.Config, p paths.Paths, fqdnHost string, log *applog.Logger) {
+func startupNotifications(binaryName string, n *notify.Notifier, cfg *config.Config, _ paths.Paths, fqdnHost string, log *applog.Logger) {
 	if strings.TrimSpace(cfg.Server.Contact.Admin.Email) == "" {
 		line := "server.contact.admin.email is empty; operator email notifications have no fallback recipient"
-		fmt.Fprintln(os.Stderr, binaryName+": warning: "+line)
+		fmt.Fprintln(os.Stderr, cliTF("cli.notifications.admin_recipient_missing", map[string]string{"binary_name": binaryName}))
 		writeLine(log, applog.LevelWarn, line)
 	}
 	res := n.Startup(fqdnHost)
@@ -86,19 +86,11 @@ func startupNotifications(binaryName string, n *notify.Notifier, cfg *config.Con
 	switch {
 	case res.Detected:
 		line := fmt.Sprintf("email: SMTP detected at %s:%d (%s)", res.Host, res.Port, res.Source)
-		fmt.Println(binaryName + ": " + line)
+		fmt.Println(cliTF("cli.notifications.smtp_detected", map[string]string{"binary_name": binaryName, "host": res.Host, "port": fmt.Sprint(res.Port), "source": res.Source}))
 		writeLine(log, applog.LevelInfo, line)
-		// Persist so the next start runs the cheap connection test against a
-		// known server instead of re-probing every candidate.
-		cfg.Server.Notifications.Email.SMTP.Host = res.Host
-		cfg.Server.Notifications.Email.SMTP.Port = res.Port
-		cfg.Server.Notifications.Email.Enabled = true
-		if err := config.Save(p.ConfigFile, cfg); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": warning: "+err.Error())
-		}
 	case res.Err != nil:
 		line := fmt.Sprintf("email: SMTP %s:%d is unreachable (%v) — email notifications disabled", res.Host, res.Port, res.Err)
-		fmt.Fprintln(os.Stderr, binaryName+": warning: "+line)
+		fmt.Fprintln(os.Stderr, cliTF("cli.notifications.smtp_unreachable", map[string]string{"binary_name": binaryName, "host": res.Host, "port": fmt.Sprint(res.Port), "error": res.Err.Error()}))
 		writeLine(log, applog.LevelWarn, line)
 	case res.Enabled:
 		line := fmt.Sprintf("email: SMTP %s:%d verified", res.Host, res.Port)

@@ -111,6 +111,7 @@ nav:
     - Translating: translating.md
   - Development:
     - Contributing: development.md
+    - Artwork and Static Assets: assets.md
 
 extra:
   social:

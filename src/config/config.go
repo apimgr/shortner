@@ -31,6 +31,7 @@ type Config struct {
 	cacheURLConfigured    bool
 	databaseURLSeeded     bool
 	cacheURLSeeded        bool
+	warningLocations      map[string]SettingLocation
 }
 
 // CLI configures server-published client binaries in yaml.d/maintenance.yml.
@@ -73,6 +74,7 @@ type Server struct {
 	Listen    string `yaml:"address"`
 	Port      string `yaml:"port"`
 	Daemonize bool   `yaml:"daemonize"`
+	PIDFile   bool   `yaml:"pidfile"`
 	BaseURL   string `yaml:"baseurl"`
 	// APIVersion is the version segment of /api/{api_version}/ routes. The
 	// router itself accepts any segment (AI.md PART 14 route naming); this
@@ -372,21 +374,18 @@ type MetricsLoki struct {
 	MaxAge     string `yaml:"max_age"`
 }
 
-// GeoIP holds `server.geoip`, per AI.md PART 19 "GeoIP". Zero-config on
-// first run: enabled with no country restrictions, all three databases on.
-// Dir defaults to "" here (config.Default only receives a DB file path, not
-// a data directory) and is resolved by main.go to
-// "{data_dir}/security/geoip", mirroring how DataDir is resolved elsewhere.
+// GeoIP holds the operator policy under `server.geoip`, per AI.md PART 19.
 type GeoIP struct {
-	Enabled        bool           `yaml:"enabled"`
-	Dir            string         `yaml:"dir"`
-	DenyCountries  []string       `yaml:"deny_countries"`
-	AllowCountries []string       `yaml:"allow_countries"`
-	Databases      GeoIPDatabases `yaml:"databases"`
+	DenyCountries       []string            `yaml:"deny_countries"`
+	AllowCountries      []string            `yaml:"allow_countries"`
+	UnknownBehavior     string              `yaml:"unknown_behavior"`
+	TorBehavior         string              `yaml:"tor_behavior"`
+	Presets             map[string][]string `yaml:"presets"`
+	ContentRestrictions map[string][]string `yaml:"content_restrictions"`
 }
 
-// GeoIPDatabases toggles which of the three MMDB categories are
-// downloaded/loaded, per AI.md PART 19's `server.geoip.databases` block.
+// GeoIPDatabases selects MMDB categories for the internal database manager.
+// It is not an operator configuration type; production always selects all.
 type GeoIPDatabases struct {
 	ASN     bool `yaml:"asn"`
 	Country bool `yaml:"country"`
@@ -851,10 +850,11 @@ type DatabaseCache struct {
 // value can be replaced with a default (Validate) instead of failing
 // startup.
 type Limits struct {
-	MaxBodySize  string `yaml:"max_body_size"`
-	ReadTimeout  string `yaml:"read_timeout"`
-	WriteTimeout string `yaml:"write_timeout"`
-	IdleTimeout  string `yaml:"idle_timeout"`
+	MaxBodySize       string `yaml:"max_body_size"`
+	MaxActiveRequests int    `yaml:"max_active_requests"`
+	ReadTimeout       string `yaml:"read_timeout"`
+	WriteTimeout      string `yaml:"write_timeout"`
+	IdleTimeout       string `yaml:"idle_timeout"`
 }
 
 // Compression holds `server.compression`, per AI.md PART 12 "Response
@@ -909,6 +909,7 @@ type LogDefaults struct {
 
 type LogKind struct {
 	Enabled  *bool  `yaml:"enabled,omitempty"`
+	Group    string `yaml:"group,omitempty"`
 	Format   string `yaml:"format,omitempty"`
 	Custom   string `yaml:"custom,omitempty"`
 	Rotate   string `yaml:"rotate,omitempty"`
@@ -994,6 +995,7 @@ func Default(dbPath string) *Config {
 			Listen:     "[::]",
 			Port:       "8090",
 			Daemonize:  false,
+			PIDFile:    true,
 			BaseURL:    "/",
 			APIVersion: "v1",
 			Database: Database{
@@ -1007,10 +1009,11 @@ func Default(dbPath string) *Config {
 				Notify:      MaintenanceNotify{OnEnter: true, OnExit: true},
 			},
 			Limits: Limits{
-				MaxBodySize:  "10MB",
-				ReadTimeout:  "30s",
-				WriteTimeout: "30s",
-				IdleTimeout:  "120s",
+				MaxBodySize:       "10MB",
+				MaxActiveRequests: defaultMaxActiveRequests(),
+				ReadTimeout:       "30s",
+				WriteTimeout:      "30s",
+				IdleTimeout:       "120s",
 			},
 			Compression: Compression{
 				Enabled: true,
@@ -1080,35 +1083,34 @@ func Default(dbPath string) *Config {
 				MaxLinks: 10, RejectMarkup: true, Strikes: 3, BanHours: 24, DuplicateWindowHours: 24,
 			}},
 			GeoIP: GeoIP{
-				Enabled:        true,
-				Dir:            "",
-				DenyCountries:  []string{},
-				AllowCountries: []string{},
-				Databases: GeoIPDatabases{
-					ASN:     true,
-					Country: true,
-					City:    true,
-				},
+				DenyCountries:       []string{},
+				AllowCountries:      []string{},
+				UnknownBehavior:     "allow",
+				TorBehavior:         "allow",
+				Presets:             map[string][]string{},
+				ContentRestrictions: map[string][]string{},
 			},
 			Scheduler: Scheduler{
 				Timezone:      "America/New_York",
 				CatchUpWindow: "1h",
 				Tasks: map[string]SchedulerTaskYAML{
-					"ssl_renewal":      {Schedule: "0 3 * * *", Enabled: true},
-					"geoip_update":     {Schedule: "0 3 * * 0", Enabled: true},
-					"blocklist_update": {Schedule: "0 4 * * *", Enabled: true, RetryOnFail: true, RetryDelay: "1h"},
-					"database_check":   {Schedule: "@every 1m", Enabled: true},
-					"keyserver_retry":  {Schedule: "@every 15m", Enabled: true},
-					"cve_update":       {Schedule: "0 5 * * *", Enabled: true},
-					"update_check":     {Schedule: "0 6 * * *", Enabled: true},
-					"token_cleanup":    {Schedule: "@every 15m", Enabled: true},
-					"security_cleanup": {Schedule: "30 3 * * *", Enabled: true},
-					"log_rotation":     {Schedule: "0 0 * * *", Enabled: true},
-					"backup_daily":     {Schedule: "0 2 * * *", Enabled: true},
-					"backup_hourly":    {Schedule: "@hourly", Enabled: false},
-					"healthcheck_self": {Schedule: "@every 5m", Enabled: true},
-					"tor_health":       {Schedule: "@every 10m", Enabled: true},
-					"i2p_health":       {Schedule: "@every 10m", Enabled: true},
+					"health_refresh":    {Schedule: "@every 30s", Enabled: true},
+					"ssl_renewal":       {Schedule: "0 3 * * *", Enabled: true},
+					"geoip_update":      {Schedule: "0 3 * * 0", Enabled: true},
+					"public_ip_refresh": {Schedule: "@every 12h", Enabled: true},
+					"blocklist_update":  {Schedule: "0 4 * * *", Enabled: true, RetryOnFail: true, RetryDelay: "1h"},
+					"database_check":    {Schedule: "@every 1m", Enabled: true},
+					"keyserver_retry":   {Schedule: "@every 15m", Enabled: true},
+					"cve_update":        {Schedule: "0 5 * * *", Enabled: true},
+					"update_check":      {Schedule: "0 6 * * *", Enabled: true},
+					"token_cleanup":     {Schedule: "@every 15m", Enabled: true},
+					"security_cleanup":  {Schedule: "30 3 * * *", Enabled: true},
+					"log_rotation":      {Schedule: "0 0 * * *", Enabled: true},
+					"backup_daily":      {Schedule: "0 2 * * *", Enabled: true},
+					"backup_hourly":     {Schedule: "@hourly", Enabled: false},
+					"healthcheck_self":  {Schedule: "@every 5m", Enabled: true},
+					"tor_health":        {Schedule: "@every 10m", Enabled: true},
+					"i2p_health":        {Schedule: "@every 10m", Enabled: true},
 				},
 			},
 			Metrics: Metrics{
@@ -1239,7 +1241,7 @@ The available operations come from the live OpenAPI registry. Link creation is h
 // Default(dbPath) without writing anything — callers decide when to persist
 // a first-run config via Save.
 func Load(path, dbPath string) (*Config, error) {
-	data, err := readMergedConfig(path)
+	data, warningLocations, err := readMergedConfigWithLocations(path)
 	if err != nil {
 		return nil, err
 	}
@@ -1295,6 +1297,7 @@ func Load(path, dbPath string) (*Config, error) {
 				if err := yaml.Unmarshal(merged, cfg); err != nil {
 					log.Printf("config: ignoring invalid merged secrets file %s: %v", secretsPath, err)
 				} else {
+					mergeSettingLocations(warningLocations, settingLocations(secretData, secretsPath))
 					cfg.Web.CSP.ModeExplicit = cspModeIsExplicit(data)
 				}
 			}
@@ -1351,11 +1354,14 @@ func Load(path, dbPath string) (*Config, error) {
 		}
 	}
 	ApplyConnectionEnvironment(cfg)
+	if len(warningLocations) > 0 {
+		cfg.warningLocations = warningLocations
+	}
 	return cfg, nil
 }
 
 // readMergedConfig reads server.yml, ordered yaml.d drop-ins, then secrets.yml.
-func readMergedConfig(path string) ([]byte, error) {
+func readMergedConfigWithLocations(path string) ([]byte, map[string]SettingLocation, error) {
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		log.Printf("config: ignoring unreadable server.yml %s: %v", path, err)
@@ -1368,6 +1374,7 @@ func readMergedConfig(path string) ([]byte, error) {
 		log.Printf("config: ignoring invalid server.yml %s: %v", path, err)
 		data = []byte("{}\n")
 	}
+	locations := settingLocations(data, path)
 	configDir := filepath.Dir(path)
 	dropDir := filepath.Join(configDir, "yaml.d")
 	entries, err := os.ReadDir(dropDir)
@@ -1417,8 +1424,9 @@ func readMergedConfig(path string) ([]byte, error) {
 			log.Printf("config: ignoring unmergeable drop-in %s: %v", candidate, err)
 			continue
 		}
+		mergeSettingLocations(locations, settingLocations(part, candidate))
 	}
-	return merged, nil
+	return merged, locations, nil
 }
 
 func parseConfigDocument(data []byte) (*yaml.Node, error) {
@@ -1685,14 +1693,51 @@ func PeekServerSettings(path string) (address, port string, err error) {
 // PeekServerStartupSettings reads only the startup-only listener and
 // daemonize values from server.yml and ordered yaml.d drop-ins.
 func PeekServerStartupSettings(path string) (address, port string, daemonize bool, err error) {
-	type startupProbe struct {
-		Server struct {
-			Address   *string `yaml:"address"`
-			Listen    *string `yaml:"listen"`
-			Port      *string `yaml:"port"`
-			Daemonize *bool   `yaml:"daemonize"`
-		} `yaml:"server"`
+	probe := peekServerStartupProbe(path)
+	if probe.Server.Address != nil {
+		address = *probe.Server.Address
+	} else if probe.Server.Listen != nil {
+		address = *probe.Server.Listen
 	}
+	if probe.Server.Port != nil {
+		port = *probe.Server.Port
+	}
+	if probe.Server.Daemonize != nil {
+		daemonize = *probe.Server.Daemonize
+	}
+	return strings.TrimSpace(address), strings.TrimSpace(port), daemonize, nil
+}
+
+// PeekServerDefaultLanguage reads only the configured CLI output language.
+// It does not load or migrate secrets, so immediate operator commands can
+// honor the language setting without changing configuration files.
+func PeekServerDefaultLanguage(path string) string {
+	probe := peekServerStartupProbe(path)
+	if probe.Server.I18N.DefaultLanguage == nil {
+		return ""
+	}
+	return strings.TrimSpace(*probe.Server.I18N.DefaultLanguage)
+}
+
+type startupProbe struct {
+	Server struct {
+		Address   *string `yaml:"address"`
+		Listen    *string `yaml:"listen"`
+		Port      *string `yaml:"port"`
+		Daemonize *bool   `yaml:"daemonize"`
+		PIDFile   *bool   `yaml:"pidfile"`
+		I18N      struct {
+			DefaultLanguage *string `yaml:"default_language"`
+		} `yaml:"i18n"`
+		Logs struct {
+			Audit struct {
+				Group *string `yaml:"group"`
+			} `yaml:"audit"`
+		} `yaml:"logs"`
+	} `yaml:"server"`
+}
+
+func peekServerStartupProbe(path string) startupProbe {
 	files := []string{path}
 	dropDir := filepath.Join(filepath.Dir(path), "yaml.d")
 	entries, readErr := os.ReadDir(dropDir)
@@ -1726,19 +1771,27 @@ func PeekServerStartupSettings(path string) (address, port string, daemonize boo
 		if overlay.Server.Daemonize != nil {
 			probe.Server.Daemonize = overlay.Server.Daemonize
 		}
+		if overlay.Server.PIDFile != nil {
+			probe.Server.PIDFile = overlay.Server.PIDFile
+		}
+		if overlay.Server.I18N.DefaultLanguage != nil {
+			probe.Server.I18N.DefaultLanguage = overlay.Server.I18N.DefaultLanguage
+		}
+		if overlay.Server.Logs.Audit.Group != nil {
+			probe.Server.Logs.Audit.Group = overlay.Server.Logs.Audit.Group
+		}
 	}
-	if probe.Server.Address != nil {
-		address = *probe.Server.Address
-	} else if probe.Server.Listen != nil {
-		address = *probe.Server.Listen
+	return probe
+}
+
+// PeekServerPIDFile reads only the early startup PID-file setting from the
+// merged server.yml and yaml.d view. The default is enabled.
+func PeekServerPIDFile(path string) bool {
+	probe := peekServerStartupProbe(path)
+	if probe.Server.PIDFile == nil {
+		return true
 	}
-	if probe.Server.Port != nil {
-		port = *probe.Server.Port
-	}
-	if probe.Server.Daemonize != nil {
-		daemonize = *probe.Server.Daemonize
-	}
-	return strings.TrimSpace(address), strings.TrimSpace(port), daemonize, nil
+	return *probe.Server.PIDFile
 }
 
 // PeekServerPort remains a narrow convenience for callers that need only
@@ -2132,7 +2185,10 @@ func writeAtomic(path string, data []byte, perm os.FileMode) (resultErr error) {
 // chars) when cfg.Server.Token is empty, per AI.md PART 11 "API Token
 // Model". Returns true when a new token was generated.
 func EnsureToken(cfg *Config) (bool, error) {
-	if validGeneratedToken(cfg.Server.Token, "adm") {
+	if cfg.Server.Token != "" {
+		if !validGeneratedToken(cfg.Server.Token, "adm") {
+			return false, fmt.Errorf("config: invalid server.token format")
+		}
 		return false, nil
 	}
 	tok, err := generateToken("adm")

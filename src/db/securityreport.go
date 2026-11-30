@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type SecurityReport struct {
 	CreditPref        string
 	CreditName        string
 	ResearcherComment string
+	ResearcherLanguage string
 	CVERequested      bool
 	TokenHash         string
 	TokenLastUsed     time.Time
@@ -116,10 +118,10 @@ func InsertSecurityReport(ctx context.Context, sqlDB Handle, rep SecurityReport)
 		researcherComment = rep.Comments
 	}
 	_, err := sqlDB.ExecContext(ctx,
-		`INSERT INTO security_reports (tracking_id, security_id, id_window, received_at, created_at, updated_at, severity, component, status, body_enc, body_alg, contact_enc, credit_pref, credit_name, researcher_comment, disclosure_date, cve_requested, token_hash, closed_at, last_viewed_at, disclosure_at, comments)
-		 VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO security_reports (tracking_id, security_id, id_window, received_at, created_at, updated_at, severity, component, status, body_enc, body_alg, contact_enc, researcher_language, credit_pref, credit_name, researcher_comment, disclosure_date, cve_requested, token_hash, closed_at, last_viewed_at, disclosure_at, comments)
+		 VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rep.TrackingID, idWindow, created.Unix(), created.Unix(), created.Unix(), rep.Severity, rep.Component, StatusReceived, body, bodyAlg,
-		rep.ContactEnc, defaultCreditPref(rep.CreditPref), nullString(rep.CreditName), researcherComment, nullableDate(rep.DisclosureAt), rep.CVERequested, rep.TokenHash,
+		rep.ContactEnc, defaultLanguage(rep.ResearcherLanguage), defaultCreditPref(rep.CreditPref), nullString(rep.CreditName), researcherComment, nullableDate(rep.DisclosureAt), rep.CVERequested, rep.TokenHash,
 		unixOrZero(rep.ClosedAt), unixOrZero(rep.LastViewedAt), unixOrZero(rep.DisclosureAt), researcherComment)
 	if err != nil {
 		return HandleQueryError(err)
@@ -135,7 +137,7 @@ func GetSecurityReport(ctx context.Context, sqlDB Handle, trackingID string) (*S
 	return scanSecurityReport(sqlDB.QueryRowContext(ctx, securityReportSelect+` WHERE tracking_id = ?`, trackingID))
 }
 
-const securityReportSelect = `SELECT tracking_id, id_window, created_at, updated_at, severity, component, status, body_enc, body_alg, contact_enc, credit_pref, credit_name, researcher_comment, disclosure_date, cve_requested, token_hash, token_last_used, closed_at, last_viewed_at FROM security_reports`
+const securityReportSelect = `SELECT tracking_id, id_window, created_at, updated_at, severity, component, status, body_enc, body_alg, contact_enc, researcher_language, credit_pref, credit_name, researcher_comment, disclosure_date, cve_requested, token_hash, token_last_used, closed_at, last_viewed_at FROM security_reports`
 
 func scanSecurityReport(row interface{ Scan(...any) error }) (*SecurityReport, error) {
 	var (
@@ -146,7 +148,7 @@ func scanSecurityReport(row interface{ Scan(...any) error }) (*SecurityReport, e
 		cveRequested                              int
 	)
 	err := row.Scan(&rep.TrackingID, &rep.IDWindow, &created, &updated, &rep.Severity, &rep.Component, &rep.Status, &body, &rep.BodyAlg,
-		&rep.ContactEnc, &rep.CreditPref, &creditName, &rep.ResearcherComment, &disclosureDate, &cveRequested, &rep.TokenHash, &tokenLastUsed, &closed, &viewed)
+		&rep.ContactEnc, &rep.ResearcherLanguage, &rep.CreditPref, &creditName, &rep.ResearcherComment, &disclosureDate, &cveRequested, &rep.TokenHash, &tokenLastUsed, &closed, &viewed)
 	if err != nil {
 		return nil, HandleQueryError(err)
 	}
@@ -171,8 +173,15 @@ func scanSecurityReport(row interface{ Scan(...any) error }) (*SecurityReport, e
 	return &rep, nil
 }
 
+func defaultLanguage(language string) string {
+	if strings.TrimSpace(language) == "" {
+		return "en"
+	}
+	return language
+}
+
 // ListSecurityReports returns triage metadata only, optionally filtered by status.
-func ListSecurityReports(ctx context.Context, sqlDB Handle, status string) ([]SecurityReport, error) {
+func ListSecurityReports(ctx context.Context, sqlDB Handle, status string) (reports []SecurityReport, resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	query := `SELECT tracking_id, created_at, updated_at, severity, component, status FROM security_reports`
@@ -186,8 +195,11 @@ func ListSecurityReports(ctx context.Context, sqlDB Handle, status string) ([]Se
 	if err != nil {
 		return nil, HandleQueryError(err)
 	}
-	defer rows.Close()
-	var reports []SecurityReport
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, HandleQueryError(err))
+		}
+	}()
 	for rows.Next() {
 		var rep SecurityReport
 		var received, updated int64

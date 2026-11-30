@@ -52,11 +52,19 @@ func TestFeedHandlersSharePublicLinksAndConditionalCaching(t *testing.T) {
 
 func TestEmptyFeedsRemainValidAndXMLTextIsBounded(t *testing.T) {
 	_, sqlDB := testLinkDeps(t)
-	deps := &sitemapDeps{cfg: config.Default(""), resolver: NewProxyResolver(nil), startTime: time.Now().UTC(), sqlDB: sqlDB}
+	deps := &sitemapDeps{cfg: config.Default(""), resolver: NewProxyResolver(nil), startTime: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), sqlDB: sqlDB}
+	atom := httptest.NewRecorder()
+	deps.atomFeedHandler(atom, httptest.NewRequest(http.MethodGet, "/feed.xml", nil))
+	if atom.Code != http.StatusOK || !strings.Contains(atom.Body.String(), "<updated>") || strings.Contains(atom.Body.String(), "2020-01-01") {
+		t.Errorf("empty Atom feed updated timestamp did not use response time: %s", atom.Body.String())
+	}
 	rec := httptest.NewRecorder()
 	deps.rssFeedHandler(rec, httptest.NewRequest(http.MethodGet, "/rss.xml", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<rss version=\"2.0\">") {
 		t.Fatalf("empty RSS response = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "lastBuildDate") {
+		t.Errorf("empty RSS feed must omit lastBuildDate: %s", rec.Body.String())
 	}
 	if got := len([]rune(truncateXMLText(strings.Repeat("a", 200), 140))); got != 140 {
 		t.Errorf("truncated title length = %d, want 140 runes", got)

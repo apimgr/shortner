@@ -117,6 +117,10 @@ func dnsProviderCredentials(provider string, credentials map[string]string) map[
 			values[canonical] = value
 		}
 	}
+	if values["DNSUPDATE_TSIG_ALGORITHM"] == "" {
+		values["DNSUPDATE_TSIG_ALGORITHM"] = "hmac-sha256."
+		values["RFC2136_TSIG_ALGORITHM"] = "hmac-sha256."
+	}
 	return values
 }
 

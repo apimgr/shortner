@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,10 +55,10 @@ type Deps struct {
 	SecurityReportRetentionDays int
 	PGPStore                    *pgp.Store
 	Keyservers                  []string
-	// GeoIP feeds geoip_update (AI.md PART 19). Nil when GeoIP is disabled
-	// — the task then honestly skips instead of downloading unused files.
+	// GeoIP feeds geoip_update (AI.md PART 19). Nil only during isolated
+	// tests or startup teardown; production always provides the manager.
 	GeoIP      *geoip.Manager
-	GeoIPCfg   config.GeoIP
+	GeoIPDir   string
 	Blocklists *blocklist.Manager
 	// Backup feeds backup_daily/backup_hourly (AI.md PART 21). A zero
 	// value leaves both tasks registered but inert.
@@ -70,9 +71,12 @@ type Deps struct {
 	// update_available/update_installed). Nil is safe — every Notifier
 	// method is inert on a nil receiver, which is exactly PART 17's
 	// "no SMTP = no email, ever" behaviour.
-	Notifier        *notify.Notifier
-	Logger          *applog.Logger
-	MaintainSecrets func(context.Context) error
+	Notifier             *notify.Notifier
+	Logger               *applog.Logger
+	MaintainSecrets      func(context.Context) error
+	HealthRefresh        func(context.Context) error
+	DatasetHealthRefresh func(context.Context) error
+	PublicIPRefresh      func(context.Context) error
 	// Tor and I2P feed tor_health and i2p_health (AI.md PART 18, PART 31).
 	// Nil means that overlay network is not configured at all, in which
 	// case the task registers and honestly skips.
@@ -92,6 +96,12 @@ func BuiltinTasks(cfg config.Scheduler, deps Deps) []TaskDef {
 	}
 
 	tasks := []TaskDef{
+		{ID: "health_refresh", Name: "Health Check Refresh", Run: func(ctx context.Context) error {
+			if deps.HealthRefresh == nil {
+				return nil
+			}
+			return deps.HealthRefresh(ctx)
+		}},
 		{ID: "database_check", Name: "Database Connection Check", Run: databaseCheckTask(deps)},
 		{ID: "token_cleanup", Name: "Token Cleanup", Run: tokenCleanupTask(deps.DB, deps.Tokens)},
 		{ID: "security_cleanup", Name: "Security Report Cleanup", Run: securityCleanupTask(deps)},
@@ -100,12 +110,18 @@ func BuiltinTasks(cfg config.Scheduler, deps Deps) []TaskDef {
 		{ID: "healthcheck_self", Name: "Self Health Check", Run: healthcheckSelfTask(deps.DB)},
 		{ID: "ssl_renewal", Name: "SSL Certificate Renewal", Run: sslRenewalTask(deps)},
 		{ID: "geoip_update", Name: "GeoIP Database Update", Run: geoipUpdateTask(deps)},
+		{ID: "public_ip_refresh", Name: "Public IP Refresh", Run: func(ctx context.Context) error {
+			if deps.PublicIPRefresh == nil {
+				return errors.New("scheduler: public IP refresh dependency is unavailable")
+			}
+			return deps.PublicIPRefresh(ctx)
+		}},
 		{ID: "cve_update", Name: "CVE Database Update", Run: cveUpdateTask(deps)},
 		{ID: "backup_daily", Name: "Daily Backup", Run: backupDailyTask(deps)},
 		{ID: "backup_hourly", Name: "Hourly Backup", Run: backupHourlyTask(deps)},
 		{ID: "update_check", Name: "Update Check", Run: updateCheckTask(deps)},
 		{ID: "keyserver_retry", Name: "PGP Keyserver Retry", Run: keyserverRetryTask(deps)},
-		{ID: "blocklist_update", Name: "Blocklist Update", Run: blocklistUpdateTask(deps.Blocklists)},
+		{ID: "blocklist_update", Name: "Blocklist Update", Run: blocklistUpdateTask(deps)},
 	}
 	if deps.Tor != nil && deps.Tor.Enabled() {
 		tasks = append(tasks, TaskDef{ID: "tor_health", Name: "Tor Health Check", Run: torHealthTask(deps)})
@@ -238,13 +254,27 @@ func databaseCheckTask(deps Deps) TaskFunc {
 	}
 }
 
-func blocklistUpdateTask(manager *blocklist.Manager) TaskFunc {
+func blocklistUpdateTask(deps Deps) TaskFunc {
 	return func(ctx context.Context) error {
-		if manager == nil {
+		if deps.Blocklists == nil {
 			return fmt.Errorf("blocklist_update: manager unavailable")
 		}
-		return manager.Update(ctx)
+		return refreshDatasetHealthAfterUpdate(ctx, "blocklist_update", deps.Blocklists.Update(ctx), deps.DatasetHealthRefresh)
 	}
+}
+
+func refreshDatasetHealthAfterUpdate(ctx context.Context, task string, updateErr error, refresh func(context.Context) error) error {
+	var refreshErr error
+	if refresh != nil {
+		refreshErr = refresh(ctx)
+	}
+	if updateErr != nil {
+		updateErr = fmt.Errorf("%s: %w", task, updateErr)
+	}
+	if refreshErr != nil {
+		refreshErr = fmt.Errorf("%s: refresh health checks: %w", task, refreshErr)
+	}
+	return errors.Join(updateErr, refreshErr)
 }
 
 // keyserverRetryTask resumes persisted PGP submissions whose backoff has
@@ -417,22 +447,30 @@ func notifySSL(deps Deps, notAfter time.Time) {
 	_ = deps.Notifier.Send(notify.EventSSLRenewalFailed, vars)
 }
 
-// geoipUpdateTask re-downloads the enabled MMDB files and reloads the
+// geoipUpdateTask re-downloads all required MMDB files and reloads the
 // shared Manager, per AI.md PART 18 "geoip_update" / PART 19 "GeoIP
-// databases are ... kept updated via the built-in scheduler". A nil
-// Manager (GeoIP disabled) is not a failure — the task simply has nothing
-// to do.
+// databases are ... kept updated via the built-in scheduler". A missing
+// Manager is a no-op during isolated tests or startup teardown.
 func geoipUpdateTask(deps Deps) TaskFunc {
 	return func(ctx context.Context) error {
-		if deps.GeoIP == nil || !deps.GeoIPCfg.Enabled {
+		if deps.GeoIP == nil {
 			return nil
 		}
-		if err := geoip.Download(ctx, deps.GeoIPCfg.Dir, deps.GeoIPCfg.Databases); err != nil {
-			return fmt.Errorf("geoip_update: %w", err)
-		}
-		deps.GeoIP.Reload()
-		return nil
+		err := downloadAndReloadGeoIP(deps.GeoIP, func() error {
+			return geoip.Download(ctx, deps.GeoIPDir, config.GeoIPDatabases{ASN: true, Country: true, City: true})
+		})
+		return refreshDatasetHealthAfterUpdate(ctx, "geoip_update", err, deps.DatasetHealthRefresh)
 	}
+}
+
+type geoIPReloader interface {
+	Reload()
+}
+
+func downloadAndReloadGeoIP(manager geoIPReloader, download func() error) error {
+	err := download()
+	manager.Reload()
+	return err
 }
 
 func cveUpdateTask(deps Deps) TaskFunc {
@@ -440,10 +478,8 @@ func cveUpdateTask(deps Deps) TaskFunc {
 		if deps.CVEOptions.SecurityDir == "" {
 			return fmt.Errorf("cve_update: security data directory is not configured")
 		}
-		if err := cve.Update(ctx, deps.CVEOptions); err != nil {
-			return fmt.Errorf("cve_update: %w", err)
-		}
-		return nil
+		updateErr := cve.Update(ctx, deps.CVEOptions)
+		return refreshDatasetHealthAfterUpdate(ctx, "cve_update", updateErr, deps.DatasetHealthRefresh)
 	}
 }
 

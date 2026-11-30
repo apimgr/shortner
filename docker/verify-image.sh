@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @@License      : WTFPL
+# @@License      : MIT
 # @@Description  : Verify a built shortner runtime image against AI.md PART 26
 
 set -eo pipefail
@@ -28,7 +28,12 @@ printf 'Checking required runtime commands in %s...\n' "$image"
 # The single-quoted program must expand variables inside the image's shell.
 # shellcheck disable=SC2016
 __docker run --rm --no-healthcheck --name "$project_name-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" --entrypoint sh "$image" \
-  -c 'for command in git bash curl tor i2pd tini; do command -v "$command" >/dev/null || exit 1; done; test -s /usr/share/zoneinfo/UTC && test -s /etc/ssl/certs/ca-certificates.crt'
+  -c '
+    for command in git bash curl tor i2pd tini; do
+      command -v "$command" >/dev/null || exit 1
+    done
+    test -s /usr/share/zoneinfo/UTC && test -s /etc/ssl/certs/ca-certificates.crt
+  '
 
 __docker run --detach --rm --name "$container_name" -p 127.0.0.1::80 "$image" >/dev/null
 host_port="$(__docker port "$container_name" 80/tcp | sed 's/.*://')"
@@ -43,10 +48,19 @@ __health() {
 
 response=''
 health_ok=0
-health_deadline=$(( $(date +%s) + 60 ))
+health_deadline=$(($(date +%s) + 60))
 while [ "$(date +%s)" -lt "$health_deadline" ]; do
   response="$(__health)"
-  if printf '%s' "$response" | jq -e '(.status == "healthy" or .status == "degraded") and .checks.database == "ok" and .features.tor.enabled == true and (.features.tor.status == "starting" or .features.tor.status == "healthy" or .features.tor.status == "unavailable") and .features.tor.hostname == "" and .features.i2p.enabled == true and (.features.i2p.status == "starting" or .features.i2p.status == "healthy" or .features.i2p.status == "unavailable") and .features.i2p.hostname == ""' >/dev/null 2>&1; then
+  if printf '%s' "$response" | jq -e '
+    (.status == "healthy" or .status == "degraded")
+    and .checks.database == "ok"
+    and .features.tor.enabled == true
+    and (.features.tor.status == "starting" or .features.tor.status == "healthy" or .features.tor.status == "unavailable")
+    and .features.tor.hostname == ""
+    and .features.i2p.enabled == true
+    and (.features.i2p.status == "starting" or .features.i2p.status == "healthy" or .features.i2p.status == "unavailable")
+    and .features.i2p.hostname == ""
+  ' >/dev/null 2>&1; then
     health_ok=1
     break
   fi
@@ -60,12 +74,12 @@ fi
 
 __wait_overlay() {
   local feature="$1" wait_seconds="$2" deadline status hostname check
-  deadline=$(( $(date +%s) + wait_seconds ))
+  deadline=$(($(date +%s) + wait_seconds))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     response="$(__health)"
     status="$(printf '%s' "$response" | jq -r ".features.$feature.status // empty" 2>/dev/null || true)"
     case "$status" in
-      healthy|unavailable|error) break ;;
+      healthy | unavailable | error) break ;;
     esac
     sleep 2
   done
@@ -79,9 +93,15 @@ __wait_overlay() {
     fi
     if [ -n "$hostname" ]; then
       if [ "$feature" = tor ]; then
-        [[ "$hostname" =~ ^[a-z2-7]{56}\.onion$ ]] || { printf 'invalid Tor hostname\n' >&2; return 1; }
+        [[ "$hostname" =~ ^[a-z2-7]{56}\.onion$ ]] || {
+          printf 'invalid Tor hostname\n' >&2
+          return 1
+        }
       else
-        [[ "$hostname" =~ ^[a-z2-7]{52}\.b32\.i2p$ ]] || { printf 'invalid I2P hostname\n' >&2; return 1; }
+        [[ "$hostname" =~ ^[a-z2-7]{52}\.b32\.i2p$ ]] || {
+          printf 'invalid I2P hostname\n' >&2
+          return 1
+        }
       fi
     else
       printf '%s healthy; hostname withheld by expose policy\n' "$feature"

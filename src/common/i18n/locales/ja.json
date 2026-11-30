@@ -94,7 +94,7 @@
     "success": "成功しました！",
     "your_short_url": "短縮 URL",
     "copy_short_url": "短縮 URL をクリップボードにコピー",
-    "owner_token_label": "オーナートークン — 二度と表示されませんので、今すぐ保存してください"
+    "owner_token_label": "オーナートークン — 今表示されます。後でオーナートークンページから再表示できます"
   },
   "list": {
     "title": "すべてのリンク",
@@ -173,6 +173,7 @@
     "unavailable": "利用不可",
     "error": "エラー",
     "geoip": "GeoIP",
+    "geoip_active": "有効",
     "maintenance_message": "データベースに接続できません。サーバーは再接続を試みています。",
     "retry_attempts": "再試行回数",
     "next_retry": "次回の再試行",
@@ -194,7 +195,7 @@
     "source_code": "ソースコード",
     "geoip_attribution_before": "GeoIP データの提供元：",
     "geoip_attribution_link": "ip-location-db プロジェクト",
-    "geoip_attribution_after": "CC BY 4.0 ライセンスのもとで利用しています。",
+    "geoip_attribution_after": "都市データは CC BY 4.0、ASN と国のデータは PDDL に基づきます。",
     "title_named": "{site} について",
     "intro": "API とウェブインターフェースを備えた、セルフホスト型の URL 短縮サービスです。誰でも匿名で URL を短縮できます（レート制限あり）。作成された各リンクには、後で管理するためのリソースオーナートークンが発行されます。すべてのリンクには IP を匿名化したクリック解析ページがあり、訪問者の身元を明かすことなくトラフィックを確認できます。",
     "who_title": "対象となる方",
@@ -212,9 +213,12 @@
     "feature_no_accounts": "アカウント不要",
     "feature_no_accounts_desc": "登録もパスワードもセッションもありません。各リンクはそれ自体が 1 つのリソースであり、専用のトークンで認可されます",
     "geoip_title": "GeoIP のクレジット表示",
+    "geoip_details": "都市データは sapics/ip-location-db を通じて DB-IP から提供され、CC BY 4.0 でライセンスされています。ASN と国のデータは sapics/ip-location-db を通じて ip-location-db public data から提供され、PDDL に基づきます。",
     "geoip_before": "クリックのおおよその所在地データの提供元：",
     "geoip_link": "IP Geolocation by DB-IP",
-    "geoip_after": "国および ASN のデータは、Number Resource Organization（NRO）により CC BY 4.0 でライセンスされています。"
+    "geoip_after": "ip-location-db public data の国および ASN のデータは、PDDL に基づきパブリックドメインに提供されています。",
+    "original_content_title": "オリジナルコンテンツ",
+    "original_content": "favicon、PWA アイコン、iOS の起動画面画像は casjay が所有しています。本人の指示のもと AI の支援を受けて作成され、MIT ライセンスで公開されています。"
   },
   "contact": {
     "title": "報告を送信",
@@ -297,7 +301,7 @@
     "troubleshooting": "トラブルシューティング",
     "getting_started_intro": "API キーなしで、リクエスト 1 回で URL を短縮できます：",
     "response": "レスポンス：",
-    "owner_token_note": "owner_token は保存してください。そのリンクの編集や削除を認可するもので、一度しか表示されません。",
+    "owner_token_note": "owner_token はそのリンクの編集や削除を認可します。秘密に保管してください。オーナートークンページから再表示できます。",
     "custom_slugs": "カスタムスラッグ",
     "custom_slugs_intro": "自動生成の代わりに、任意の短縮コードを指定できます：",
     "slug_rules": "スラッグは 3〜20 文字で、英字・数字・ハイフンが使用でき、予約されたシステム名（例：api、server、static、about）とは重複できません。",
@@ -367,7 +371,14 @@
     "data_sale_body": "一部のデータは、以下に記載のとおり第三者に販売または共有される場合があります。",
     "contact_title": "お問い合わせ",
     "contact_fallback": "プライバシーに関する請求については、",
-    "contact_security_link": "連絡方法をご覧ください"
+    "contact_security_link": "連絡方法をご覧ください",
+    "consent": {
+      "message": "EU の GDPR に基づき、このメッセージを表示しています。",
+      "policy_label": "プライバシーポリシー",
+      "accept": "同意する",
+      "decline": "拒否する",
+      "preferences": "設定を管理"
+    }
   },
   "ccpa": {
     "title": "カリフォルニア州プライバシー権（CCPA）",
@@ -577,7 +588,8 @@
     "slug_format": "カスタムスラッグは 3〜20 文字で、英字、数字、ハイフンが使用できます。",
     "link_create_failed": "リンクの作成中に問題が発生しました。もう一度お試しください。",
     "all_fields_required": "すべての項目が必須です。",
-    "captcha_failed": "答えが正しくないようです。計算問題をもう一度お試しください。"
+    "captcha_failed": "答えが正しくないようです。計算問題をもう一度お試しください。",
+    "content_too_large": "リクエスト本文が許容される最大サイズを超えています"
   },
   "plurals": {
     "clicks": {
@@ -593,13 +605,16 @@
       "other": "{count} 件の結果"
     },
     "days": {
-      "other": "{count} 日"
+      "other": "{count} 日",
+      "zero": "{count} 日"
     },
     "hours": {
-      "other": "{count} 時間"
+      "other": "{count} 時間",
+      "zero": "{count} 時間"
     },
     "minutes": {
-      "other": "{count} 分"
+      "other": "{count} 分",
+      "zero": "{count} 分"
     }
   },
   "cli": {
@@ -646,7 +661,367 @@
     "cmd_tor": "Tor 秘匿サービスの管理（詳細は 'tor --help' を実行）",
     "cmd_i2p": "I2P eepsite の管理（詳細は 'i2p --help' を実行）",
     "flag_include_ssl": "--maintenance backup に SSL 証明書を含めます",
-    "flag_include_data": "--maintenance backup にデータディレクトリを含めます"
+    "flag_include_data": "--maintenance backup にデータディレクトリを含めます",
+    "i2p": {
+      "help": "I2P イープサイトの管理:\n\nstatus                                - イープサイトの状態とアドレスを表示\nvalidate                              - I2P 設定を検証\nregenerate                            - 新しい .b32.i2p アドレスを生成\n                                        古いアドレスは完全に失われます\n\nI2P は任意です。server.yml で server.i2p.enabled を true に設定します。イープサイトは\nサーバープロセス内で動作するため、アドレスの再生成前にサーバーを停止してください。\n\n使用例:\n  {binary_name} i2p status\n  {binary_name} i2p validate\n",
+      "unknown_command": "{binary_name}: 不明な I2P コマンド \"{command}\"（'{binary_name} i2p --help' を実行してください）",
+      "status_disabled": "I2P イープサイト: 無効",
+      "status_no_provider": "I2P イープサイト: プロバイダーなし",
+      "status_stopped": "I2P イープサイト: 停止中",
+      "status_error": "I2P イープサイト: エラー",
+      "status_running": "I2P イープサイト: 稼働中（{provider}）",
+      "address": "  アドレス: {address}",
+      "virtual_port": "  仮想ポート: {port}",
+      "destination_key": "  宛先キー: {path}",
+      "disabled_validation": "! server.i2p.enabled が false のため、イープサイトは無効で、他の検証も行いません",
+      "provider_i2pd": "✓ プロバイダー: i2pd（{binary}）",
+      "provider_sam": "✓ プロバイダー: {address} の SAM ブリッジ",
+      "provider_unavailable": "✗ プロバイダー: i2pd バイナリがなく、{address} の SAM に接続できません",
+      "settings_valid": "✓ server.i2p の設定はすべて有効範囲内です",
+      "warning": "! {warning}",
+      "directory_error": "✗ ディレクトリ: {error}",
+      "directories": "✓ ディレクトリ: {config}、{data}",
+      "no_address": ".b32.i2p アドレスはまだありません。次回起動時に生成されます。",
+      "current_address": "現在のアドレス: {address}",
+      "regenerate_confirmation": "現在の .b32.i2p アドレスは完全に削除されます。続行しますか？ [y/N] ",
+      "cancelled": "キャンセルしました。",
+      "destination_deleted": "宛先キーを削除しました。次回起動時に新しいアドレスが生成されます。"
+    },
+    "error_detail": "{binary_name}: {error}",
+    "tor": {
+      "connected": "Tor 隠しサービス: 接続済み",
+      "help": "Tor 隠しサービス管理:\n\nstatus — 状態とアドレスを表示\nvalidate — Tor 設定を検証\nrestart — 隠しサービスを再起動\nregenerate — 新しい .onion アドレスを生成（旧アドレスは永久に失われます）\nvanity start <prefix> — 条件に合うアドレスを検索（base32: a-z と 2-7）\nvanity stop — 検索をキャンセル\nvanity apply <address> — 検索済みアドレスを適用\nimport-keys <path> — Tor キーディレクトリをインポート\n\n変更コマンドにはサーバーの起動が必要です。\n例:\n  {binary_name} --maintenance tor status\n  {binary_name} --maintenance tor vanity start shrt\n  {binary_name} --maintenance tor import-keys /backup/onion-keys",
+      "unknown_command": "{binary_name}: 不明な Tor コマンド「{command}」（{binary_name} tor --help を実行）",
+      "import_path_required": "{binary_name}: tor import-keys には hs_ed25519_secret_key のパスが必要です",
+      "cannot_while_running": "{binary_name}: サーバー実行中は {action} できません",
+      "stop_first": "先に停止してください: {binary_name} --service stop",
+      "status_connected": "Tor 隠しサービス: 接続済み",
+      "status_no_binary": "Tor 隠しサービス: Tor バイナリなし",
+      "status_starting": "Tor 隠しサービス: 起動中",
+      "status_not_started": "Tor 隠しサービス: 未起動",
+      "status_stopped": "Tor 隠しサービス: 停止中",
+      "address": "  アドレス: {address}",
+      "vanity_search": "  Vanity 検索: {state}",
+      "virtual_port": "  仮想ポート: {port}",
+      "binary": "  バイナリ: {binary}",
+      "torrc": "  Torrc ファイル: {path}",
+      "hidden_service_dir": "  隠しサービスディレクトリ: {path}",
+      "staged_addresses": "  準備済み Vanity アドレス: {addresses}",
+      "settings_valid": "✓ server.tor 設定は範囲内です",
+      "validation_error": "✗ 項目 {field}: {message}",
+      "binary_error": "✗ Tor バイナリ: {error}",
+      "warning": "! {warning}",
+      "directory_error": "✗ ディレクトリ: {error}",
+      "directories": "✓ ディレクトリ: {config}, {data}",
+      "restarted": "Tor を再起動しました: {address}",
+      "current_address": "現在のアドレス: {address}",
+      "regenerate_confirmation": "現在の .onion アドレスは永久に失われます。続行しますか? [y/N] ",
+      "cancelled": "キャンセルしました。",
+      "new_address": "新しいアドレス: {address}",
+      "prefix_required": "{binary_name}: tor vanity start には prefix が必要です",
+      "workers_expected": "{binary_name}: --workers <count> を指定してください",
+      "workers_integer": "{binary_name}: workers は整数で指定してください",
+      "address_required": "{binary_name}: tor vanity apply にはアドレスが必要です",
+      "vanity_stopped": "Vanity 検索を停止しました。",
+      "unknown_vanity_command": "{binary_name}: 不明な Vanity コマンド「{command}」（start、stop、apply のいずれか）",
+      "vanity_started": "サーバープロセスで「{prefix}」の検索を開始しました。",
+      "apply_confirmation": "このアドレスを適用すると現在の .onion アドレスは永久に置き換わります。続行しますか? [y/N] ",
+      "applied": "適用しました: {address}。",
+      "import_confirmation": "Tor ID キーのインポートは取り消せません。続行しますか? [y/N] ",
+      "keys_imported": "キーをインポートしました: {address}",
+      "no_server": "エラー: 実行中のサーバーがありません。先にサーバーを起動してください",
+      "binary_success": "✓ Tor バイナリ: {binary}"
+    },
+    "email": {
+      "help": "メールと通知の管理:\n\ntest [address] — サンプルデータでテストメールを送信（省略時は reply_to を使用、件名に [TEST] を付加）\nlist — テンプレートとその種類を一覧表示\npreview <template> — サンプルデータでテンプレートを表示\nvalidate [template] — カスタムテンプレートを検証\nreset <template> — カスタム版を削除して埋め込み標準版に戻す\n\n例:\n  {binary_name} email test ops@example.com\n  {binary_name} email preview backup_failed\n  {binary_name} email reset security_alert",
+      "unknown_command": "{binary_name}: 不明な email コマンド「{command}」（{binary_name} email --help を実行）",
+      "no_recipient": "{binary_name}: 送信先がありません（アドレスを指定するか server.notifications.email.reply_to を設定してください）",
+      "no_smtp": "{binary_name}: 利用可能な SMTP サーバーがありません。送信もキュー登録も行われませんでした",
+      "sent": "{server} 経由で {recipient} に送信しました",
+      "subject": "件名: {subject}",
+      "default": "既定",
+      "custom": "カスタム: {path}",
+      "preview_required": "{binary_name}: email preview にはテンプレート名が必要です（{binary_name} email list を実行）",
+      "subject_body": "件名: {subject}\n\n{body}",
+      "validation_error": "  {template}: エラー: {error}",
+      "validation_warning": "  {template}: 警告: {warning}",
+      "validation_ok": "  {template}: 正常",
+      "reset_required": "{binary_name}: email reset にはテンプレート名が必要です（{binary_name} email list を実行）",
+      "unknown_template": "{binary_name}: 不明なテンプレート「{template}」（{binary_name} email list を実行）",
+      "reset_done": "{template} は埋め込みの既定テンプレートを使用します"
+    },
+    "backup": {
+      "password_prompt": "バックアップのパスワードを入力してください: ",
+      "password_empty": "{binary_name}: バックアップのパスワードを空にできません",
+      "unencrypted_warning": "{binary_name}: 警告: バックアップ暗号化が設定されていません。バックアップは暗号化されません。",
+      "creating": "バックアップを作成しています...",
+      "verify_ok": "バックアップの整合性を確認しました: OK",
+      "created": "バックアップを作成しました: {path}（{size} バイト、暗号化={encrypted}）",
+      "retention": "保持処理: 古いバックアップを {count} 件削除しました",
+      "list_header": "ファイル名\t日付\tサイズ\t種類",
+      "delete_filename_required": "{binary_name}: --maintenance backup delete にはバックアップのファイル名が必要です",
+      "not_found": "{binary_name}: バックアップ「{name}」が見つかりません",
+      "delete_confirmation": "確認のため DELETE {name} と入力してください: ",
+      "delete_cancelled": "バックアップの削除をキャンセルしました。",
+      "deleted": "バックアップ {name} を削除しました",
+      "restore_file_required": "{binary_name}: --maintenance restore にはバックアップファイルが必要です",
+      "verifying": "バックアップの整合性を確認しています... ",
+      "failed": "失敗",
+      "ok": "OK",
+      "restored": "{name} から {count} 個のファイルを復元しました",
+      "restore_confirmation": "現在の設定とデータベースを上書きします。続行しますか? [y/N]: ",
+      "password_hint": "パスワードのヒント: {hint}",
+      "compliance_required": "{binary_name}: コンプライアンスモードでは暗号化バックアップが必要です。server.yml の server.backup.encryption_password を設定してください",
+      "restore_denied": "{binary_name}: バックアップの復元は拒否されました。root またはオペレータートークンを持つサービスユーザーで実行してください",
+      "service_detect_failed": "{binary_name}: 復元前にサービスマネージャーを検出できません: {error}",
+      "restore_warning": "{binary_name}: 復元に関する警告: {warning}",
+      "invalid_config": "{binary_name}: 復元した設定が無効です: {error}",
+      "invalid_token": "{binary_name}: 復元した操作者トークンが無効です",
+      "save_token_failed": "{binary_name}: 生成した操作者トークンを保存できません: {error}",
+      "completion_failed": "{binary_name}: 復元完了を報告できません: {error}",
+      "new_token": "新しい操作者トークン（一度だけ表示）: {token}",
+      "start_service": "復元したサービスを起動: {binary_name} --service start",
+      "no_service_manager": "自動起動するインストール済みサービスが見つかりません。復元したサーバーを手動で起動してください。",
+      "restore_cancelled": "復元をキャンセルしました。"
+    },
+    "prompt": {
+      "operator_token": "オペレータートークンを入力してください: ",
+      "reset_config": "server.yml を既定値にリセットします。続行しますか? [y/N]: ",
+      "windows_runas": "Windows の runas コマンドライン代替を使用しますか? [y/N]: ",
+      "admin_required": "{action} には管理者権限が必要です。",
+      "elevate": "権限を昇格して再実行しますか? [Y/n]: ",
+      "reenable_service": "再度有効にするには: --service --install",
+      "uninstall": "すべてのデータ、設定、システムユーザーを削除します。続行しますか? [y/N]: ",
+      "owner_id_delete": "削除を確認するため owner ID を入力してください: ",
+      "rotate_secret": "確認のため ROTATE {name} と入力してください: ",
+      "delete_pgp_key": "確認のため DELETE と入力してください: ",
+      "pgp_export_reason": "秘密鍵をエクスポートする理由: ",
+      "pgp_import_mismatch": "それでもインポートしますか? [y/N]: "
+    },
+    "token": {
+      "action_invalid": "{binary_name}: token action は「list」または「revoke」にしてください",
+      "prefix_required": "{binary_name}: token revoke にはトークンの prefix が必要です",
+      "warning": "{binary_name}: 警告: {warning}",
+      "close_database": "{binary_name}: データベースを閉じられません: {error}",
+      "find_failed": "{binary_name}: トークンが見つかりません: {error}",
+      "audit_open_failed": "{binary_name}: 監査ログを開けません: {error}",
+      "audit_close_failed": "{binary_name}: 監査ログを閉じられません: {error}",
+      "revoke_failed": "{binary_name}: トークンを失効できません: {error}",
+      "audit_write_failed": "{binary_name}: トークンは失効しましたが、監査ログの書き込みに失敗しました: {error}",
+      "revoked": "トークンを失効しました: {prefix}",
+      "write_failed": "{binary_name}: トークン結果を書き込めません: {error}",
+      "list_failed": "{binary_name}: トークン一覧を取得できません: {error}",
+      "list_header": "prefix\tkind\towner\tname\t作成日時\t最終使用\t状態",
+      "write_list_failed": "{binary_name}: トークン一覧を書き込めません: {error}"
+    },
+    "secret": {
+      "usage": "使用方法: {binary_name} --maintenance secret rotate {installation_secret|encryption_key}",
+      "not_rotatable": "{binary_name}: シークレット「{name}」は手動でローテーションできません",
+      "cancelled": "シークレットのローテーションをキャンセルしました。",
+      "rotated": "シークレット {name} をローテーションしました。変更を適用するにはサーバーを再起動してください。"
+    },
+    "maintenance": {
+      "help": "使用方法: {binary_name} --maintenance COMMAND [ARG]\n\nサーバーのメンテナンス操作を実行します。\n\nコマンド:\n  backup [FILE]         バックアップアーカイブを作成（--include-ssl、--include-data）\n  backup list           利用可能なバックアップを一覧表示\n  backup delete FILE    バックアップアーカイブを削除\n  restore FILE          バックアップアーカイブから復元\n  update                バイナリを最新版に更新\n  mode {production|development|debug}  アプリケーションモードを設定\n  setup                 サーバー設定を既定値に戻す\n  pgp [ACTION]          セキュリティ報告用 PGP キーを管理\n  security list|show|update|export  脆弱性開示レポートを管理\n  tor [ACTION]          Tor 隠しサービスを管理\n  secret rotate NAME    インストールまたは暗号化シークレットをローテーション\n  token list|revoke <PREFIX>  所有者トークンを一覧表示または失効\n  data export|delete --owner PREFIX  所有者データをエクスポートまたは削除\n  compliance report     コンプライアンス概要を表示\n  --help                このヘルプを表示",
+      "compliance_usage": "{binary_name}: 使用方法: --maintenance compliance report",
+      "unknown": "{binary_name}: 不明な --maintenance コマンド「{command}」（{binary_name} --maintenance --help を実行）",
+      "mode_invalid": "{binary_name}: モードは production、development、debug のいずれかです",
+      "mode_warning": "警告: モードを変更するとセキュリティ制御が緩和される場合があります。",
+      "mode_set": "アプリケーションモードを {mode} に設定しました。適用するにはサーバーを再起動してください。",
+      "setup_done": "セットアップは完了しています。server.yml を編集してサーバーを再起動するか、root で setup を実行してください。",
+      "setup_cancelled": "セットアップをキャンセルしました。",
+      "setup_reset": "サーバー設定を既定値にリセットしました。"
+    },
+    "pgp": {
+      "help": "使用方法: {binary_name} --maintenance pgp ACTION [ARG]\n\nプロジェクトの OpenPGP キーペアを管理します。\n\n操作:\n  generate              署名/暗号化キーを生成して公開\n  rotate                現在のキーで署名した置換キーを生成\n  publish               設定済みの鍵サーバーに公開鍵を再公開\n  export public [PATH]  公開鍵を PATH に出力（省略時 stdout）\n  export private PATH   復号した秘密鍵を出力（モード 0600）\n  import FILE           ASCII-armored 秘密鍵をインポート\n  delete                両方の鍵を削除し、公開を停止",
+      "unknown": "不明な pgp 操作「{action}」です（{binary_name} --maintenance pgp --help を実行してください）",
+      "exists": "{path} に鍵ペアが既にあります（置き換えるには pgp rotate を使用してください）。",
+      "no_contact": "セキュリティ連絡先アドレスが設定されていません（server.contact.security.email を設定してください）。",
+      "generating": "Curve25519 暗号化サブキー付き Ed25519 署名鍵を生成しています...",
+      "generated": "ID:          {identity}\nフィンガープリント: {fingerprint}\n有効期限:   {expires}\n公開鍵:     {public_key}\n秘密鍵:     {private_key}（暗号化済み）",
+      "rotated": "鍵をローテーションしました: {previous} -> {current}\n以前の鍵は {days} 日間有効です。",
+      "no_keyservers": "鍵サーバーが設定されていないため、公開をスキップします。",
+      "already_published": "設定済みのすべての鍵サーバーにこのフィンガープリントがあるため、公開をスキップします。",
+      "publishing": "{count} 個の鍵サーバーに {fingerprint} を公開しています...",
+      "published": "{keyserver}: 公開済み",
+      "publish_failed": "{keyserver}: {attempts} 回試行後に失敗: {error}",
+      "export_kind": "{binary_name}: pgp export には public または private が必要です",
+      "public_written": "公開鍵を {path} に書き込みました",
+      "private_path": "{binary_name}: private のエクスポートには出力パスが必要です",
+      "rate_limited": "{binary_name}: 秘密鍵のエクスポートは操作者ごとに1時間1回までです（{wait} 後に再試行）",
+      "reason_required": "{binary_name}: 秘密鍵のエクスポート理由が必要です",
+      "private_written": "秘密鍵を {path} に書き込みました（モード 0600）。このファイルを持つ人はすべてのセキュリティ報告を復号できます。保護してください。",
+      "import_file": "{binary_name}: pgp import にはファイルが必要です",
+      "import_mismatch": "警告: インポートした鍵の ID は {actual} ですが、このサーバーが期待する ID は {expected} です",
+      "import_cancelled": "PGP のインポートをキャンセルしました。",
+      "imported": "{fingerprint} をインポートしました（有効期限 {expires}）",
+      "delete_warning": "警告: 鍵ペアを削除すると、処理中の暗号化されたセキュリティ報告を永久に復号できなくなります。",
+      "delete_cancelled": "PGP の削除をキャンセルしました。",
+      "deleted": "鍵ペアを削除しました。web.security.publish_pgp_key を false に設定しました。",
+      "authorization_required": "{binary_name}: この操作には root または server.token の設定が必要です",
+      "invalid_token": "操作者トークンが無効です。"
+    },
+    "security": {
+      "security_usage": "使用方法: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_invalid_status": "{binary_name}: 不正なセキュリティ報告ステータス「{status}」",
+      "security_list_header": "追跡 ID\t状態\t深刻度\tコンポーネント\t作成日時\t更新日時",
+      "security_details": "追跡 ID: {tracking_id}\n状態: {status}\n深刻度: {severity}\nコンポーネント: {component}\n作成日時: {created}\n更新日時: {updated}\n報告者コメント: {comment}\n公開日: {disclosure}",
+      "security_updated": "セキュリティ報告 {tracking_id} を更新しました。状態: {status}。",
+      "error": "{binary_name}: セキュリティ報告の処理に失敗しました: {error}"
+    },
+    "data": {
+      "usage": "{binary_name}: 使用法: --maintenance data export|delete --owner <prefix> [--output FILE|--yes]",
+      "export_written": "データのエクスポートを {path} に書き込みました",
+      "delete_cancelled": "削除をキャンセルしました。",
+      "delete_done": "{deleted} 件を削除し、保持された {anonymized} 件を匿名化しました。",
+      "compliance_settings": "有効な基準: {standards}\nコンプライアンスモード: {enabled}\n監査保持期間: {audit_years} 年\nプライバシー保持期間: {privacy_period}\nバックアップ保持: 最大={backup_max} 週={weekly} 月={monthly} 年={yearly} 最大サイズ={max_size}",
+      "compliance_counts": "所有者: {owners}\nリソース: {resources}\n有効なトークン: {tokens}\n未完了のセキュリティ報告: {reports}",
+      "last_backup": "前回のバックアップ: {time}",
+      "last_backup_never": "前回のバックアップ: なし",
+      "compliance_events": "コンプライアンスイベント（過去30日）: {count}"
+    },
+    "update": {
+      "help": "アップデート管理:\n\ncheck - 利用可能な更新を確認\n       現在のバージョンと最新リリースを比較\nyes - 更新をダウンロードしてインストール\n      最新リリースを取得し、バイナリを置き換えて再起動\nrollback - 直前の検証済みバージョンを復元\nbranch <name> - 更新ブランチを切り替え\n  stable - 安定版（既定）\n  beta   - ベータ/プレビュー版\n  devel  - 開発ビルド\n\n例:\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\n現在:",
+      "unknown": "{binary_name}: 不明な --update コマンド「{command}」（--update --help を実行）",
+      "current": "  バージョン: {version}\n  ブランチ:   {branch}",
+      "latest": "  最新:       {version}",
+      "check_current": "現在のバージョン: {version}\n更新チャンネル: {branch}",
+      "none": "利用可能な更新はありません（最新です）。",
+      "available": "更新があります: {version}",
+      "install_hint": "インストールするには '{binary_name} --update yes' を実行してください。",
+      "already_current": "{binary_name} {version} は最新です（チャンネル {branch}）。",
+      "downloading": "{version} ({binary}) をダウンロードしています...",
+      "installed": "チェックサムを確認し、{version} をインストールしました。",
+      "start_server": "新しいバージョンを実行するにはサーバーを起動してください。",
+      "restarting": "サービスを再起動しています...",
+      "restart_failed": "{binary_name}: 更新はインストールされましたが、サービスの再起動に失敗しました: {error}",
+      "windows_cleanup_warning": "{binary_name}: 警告: 更新はインストールされましたが、{path} のクリーンアップを予約できませんでした: {error}",
+      "restart_manual": "新しいバージョンを実行するにはサービスを手動で再起動してください。",
+      "restarted": "サービスを再起動しました。",
+      "branch_invalid": "{binary_name}: --update branch には stable、beta、devel が必要です",
+      "branch_current": "更新ブランチは既に {branch} です。",
+      "branch_set": "更新ブランチを {branch} に設定しました（{path}）。"
+    },
+    "scheduler": {
+      "help": "使い方: {binary_name} --scheduler COMMAND [ID]\n\n組み込みタスクスケジューラーを管理します。\n\nコマンド:\n  list             タスクと状態を一覧表示\n  show <id>        詳細と履歴を表示\n  run <id>         タスクをすぐに実行\n  enable <id>      タスクを有効化\n  disable <id>     タスクを無効化\n  history <id>     実行履歴を表示\n  --help           このヘルプを表示",
+      "unknown": "{binary_name}: 不明な --scheduler コマンド「{command}」",
+      "unknown_task": "{binary_name}: 不明なタスク「{task_id}」",
+      "enabled": "（有効）",
+      "disabled": "（無効）",
+      "task": "タスク",
+      "schedule": "スケジュール",
+      "last_run": "前回実行",
+      "next_run": "次回実行",
+      "status": "状態",
+      "task_detail": "タスク: {name} ({id})",
+      "status_detail": "状態: {status} {enabled}",
+      "schedule_detail": "スケジュール: {schedule}",
+      "last_run_detail": "前回実行: {time}",
+      "next_run_detail": "次回実行: {time}",
+      "run_count": "実行回数: 成功 {success}、失敗 {failed}",
+      "last_error": "前回のエラー: {error}",
+      "recent_history": "最近の履歴",
+      "id_required": "{binary_name}: --scheduler {command} にはタスク ID が必要です",
+      "run_failed": "{binary_name}: タスク失敗: {error}",
+      "run_done": "{binary_name}: タスク「{task_id}」が正常に完了しました",
+      "enabled_task": "{binary_name}: タスク「{task_id}」を有効にしました",
+      "disabled_task": "{binary_name}: タスク「{task_id}」を無効にしました",
+      "no_history": "{binary_name}: タスク「{task_id}」の履歴はありません",
+      "started": "開始",
+      "duration": "期間",
+      "error": "エラー"
+    },
+    "service": {
+      "help": "サービス管理コマンド:\n\nstart - サービスを起動\nstop - サービスを停止\nrestart - サービスを再起動\nreload - 再起動せずに設定を再読み込み\n--install - サービスをインストール、有効化して起動\n--disable - サービスを停止して無効化（データは保持）\n--uninstall - 停止、無効化してすべて削除（バイナリは保持）\n\n現在の状態:",
+      "unknown": "{binary_name}: 不明な --service コマンド「{command}」（--service --help を実行）",
+      "not_installed_value": "未インストール",
+      "installed_value": "インストール済み",
+      "stopped": "停止",
+      "disabled": "無効",
+      "enabled": "有効",
+      "service_line": "  サービス: {value}",
+      "state_line": "  状態: {value}",
+      "auto_start_line": "  自動起動: {value}",
+      "pid_line": "  PID: {pid}",
+      "manager_line": "サービスマネージャー: {manager}",
+      "runas_declined": "Windows runas の代替手段を拒否しました",
+      "escalation_declined": "権限昇格を拒否しました。",
+      "started": "サービスを起動しました。",
+      "stopped_action": "サービスを停止しました。",
+      "restarted": "サービスを再起動しました。",
+      "reloaded": "サービス設定を再読み込みしました。",
+      "installed": "{scope} サービス {manager} をインストールしました（{name}）。",
+      "enabled_started": "サービスを有効化して起動しました。",
+      "disabled_kept": "サービスを停止して無効化しました。データ、設定、サービスファイルは保持されます。",
+      "uninstall_cancelled": "サービスのアンインストールをキャンセルしました。",
+      "removed_path": "{path} を削除しました",
+      "removed_user": "システムユーザーとグループ {name} を削除しました",
+      "uninstalled": "サービスをアンインストールしました。バイナリを手動で削除してください: rm {path}",
+      "scope": {
+        "system": "システム",
+        "user": "ユーザー"
+      },
+      "not_installed": "  サービス: 未インストール\n  状態: {state}\n  自動起動: {auto_start}"
+    },
+    "notifications": {
+      "admin_recipient_missing": "{binary_name}: 警告: server.contact.admin.email が空です。運用者向けメール通知の宛先がありません",
+      "smtp_detected": "{binary_name}: メール: SMTP を {host}:{port} で検出（{source}）",
+      "smtp_unreachable": "{binary_name}: 警告: SMTP {host}:{port} に接続できません（{error}）。メール通知を無効にしました"
+    },
+    "shell": {
+      "help": "使用法: {binary_name} --shell {{completions,init,help}} [SHELL]\n\nシェル統合。\n\nコマンド:\n  completions [SHELL]    シェル補完スクリプトを表示\n  init [SHELL]           補完を有効にするためのコードを表示\n  help                   このヘルプを表示\n\nSHELL は bash、zsh、fish のいずれかです。省略時は $SHELL から検出します。",
+      "unknown_command": "{binary_name}: 不明な --shell コマンド「{command}」です（'{binary_name} --shell help' を実行してください）",
+      "not_detected": "$SHELL からシェルを検出できません。bash、zsh、fish を明示してください",
+      "unsupported": "未対応のシェル {shell} です。bash、zsh、fish のいずれかを指定してください"
+    },
+    "daemon": {
+      "started": "PID {pid} でデーモンを起動しました",
+      "windows_unsupported": "警告: Windows では --daemon はサポートされていません",
+      "windows_service": "Windows サービスには {command} を使用してください"
+    },
+    "overlay": {
+      "start_error": "{binary_name}: {network} を開始できませんでした: {error}"
+    },
+    "startup": {
+      "warning": "{binary_name}: 警告: {warning}",
+      "cleanup_error": "{binary_name}: {action}できませんでした: {error}",
+      "cleanup_pid": "PID ファイルを削除",
+      "cleanup_access_log": "アクセスログを閉じる",
+      "cleanup_scheduler_log": "スケジューラーログを閉じる",
+      "cleanup_audit_log": "監査ログを閉じる",
+      "cleanup_http_server": "HTTP サーバーを停止",
+      "invalid_address": "{binary_name}: 無効な待受アドレス {address}",
+      "resolve_address": "{binary_name}: 待受アドレス {address} を解決できません: {error}",
+      "invalid_config_port": "server.port の値 {port} は無効です",
+      "invalid_port": "{binary_name}: 無効な待受ポート {port}",
+      "random_port_warning": "{binary_name}: 警告: {warning}。ランダムポート {port} を使用します",
+      "database_connection_failed": "{binary_name}: データベース接続に失敗しました",
+      "database_store_failed": "{binary_name}: データベース保守ストアを開けません",
+      "encryption_key_invalid": "{binary_name}: トークン暗号化キーが無効です",
+      "maintenance_mode": "{binary_name}: データベース接続に失敗したため保守モードに移行します",
+      "core_secret_failed": "{binary_name}: コアシークレットの初期化に失敗しました: {error}",
+      "secret_maintenance_failed": "{binary_name}: シークレットの保守に失敗しました: {error}",
+      "pgp_decrypt_failed": "{binary_name}: 前のインストールキーで PGP 秘密鍵を復号できません",
+      "pgp_recovery_failed": "{binary_name}: PGP キーのローテーション復旧に失敗しました: {error}",
+      "ssl_notification_failed": "{binary_name}: SSL 更新通知に失敗しました: {error}",
+      "dns_timestamp_failed": "{binary_name}: DNS 検証時刻を更新できませんでした",
+      "tls_failed": "{binary_name}: TLS の初期化に失敗しました: {error}",
+      "dataset_health_failed": "{binary_name}: データセットの初期ヘルス更新に失敗しました: {error}",
+      "ipv4_fallback": "{binary_name}: 警告: IPv6 を利用できないため IPv4 アドレス 0.0.0.0 で待ち受けます",
+      "invalid_port_value": "待受ポート {port} は無効です",
+      "unprivileged_port": "非特権での起動には 1024 以上のポートが必要です（指定値: {port}）",
+      "token_metadata_warning": "{binary_name}: 警告: {count} 個の旧トークンのサフィックスはトークンが提示されるまで復元できません",
+      "migration_warning": "{binary_name}: 警告: 設定の移行を省略し、統合済み設定を使用します: {error}",
+      "environment_override": "{binary_name}: 警告: {variable}{reason}",
+      "i2p_environment_invalid": "{binary_name}: 警告: I2P_ENABLED の値が無効です。server.i2p.enabled を使用します",
+      "environment_saved_ignored": "保存済みの値と異なるため無視しました",
+      "environment_driver_scheme": "DATABASE_URL のスキームと一致しません。URL のスキームがデータベースドライバーを選択します",
+      "config_fallback": "{binary_name}: 警告: 設定 {setting} が無効または未対応のため、安全な代替値を適用しました",
+      "config_ignored": "{binary_name}: 警告: 設定 {setting} が無効なため、無視または省略しました",
+      "config_attention": "{binary_name}: 警告: 設定 {setting} を確認してください。機能が制限される場合があります",
+      "config_fallback_located": "{binary_name}: 警告: {file} の {line} 行目にある設定 {setting} は無効または未対応のため、安全な代替値を適用しました",
+      "config_ignored_located": "{binary_name}: 警告: {file} の {line} 行目にある設定 {setting} は無効なため、無視または省略しました",
+      "config_attention_located": "{binary_name}: 警告: {file} の {line} 行目にある設定 {setting} を確認してください。機能が制限される場合があります"
+    }
   },
   "client": {
     "cmd_delete": "短縮リンクを削除する",
@@ -670,7 +1045,112 @@
     "flag_verbose": "詳細情報を表示する",
     "output": "出力:",
     "shells": "対応シェル: {shells}",
-    "tui_hint": "端末でコマンドを指定せずに実行すると対話インターフェースが開きます。"
+    "tui_hint": "端末でコマンドを指定せずに実行すると対話インターフェースが開きます。",
+    "shell_help": "使用方法: {binary} --shell {completions,init,help} [SHELL]\n\nシェル連携。\n\nコマンド:\n  completions [SHELL]    シェル補完スクリプトを表示\n  init [SHELL]           補完を有効にするコマンドを表示\n  help                   このヘルプを表示\n\nSHELL: {shells}。省略時は $SHELL から検出します。",
+    "shell_error": "{binary}: {error}",
+    "shell_unknown": "{binary}: 不明な --shell コマンド「{command}」（{binary} --shell help を実行）",
+    "update": {
+      "help": "使用方法: {binary} --update {check|yes}\n\n  check    新しいクライアントが公開されているか確認\n  yes      新しいクライアントをダウンロード、検証、インストール",
+      "unknown": "不明な --update コマンド「{action}」（check または yes を指定してください）",
+      "unavailable": "このサーバーはクライアント更新を公開していません。",
+      "no_build": "{platform} 用のクライアントビルドは公開されていません。",
+      "current": "{binary} {version} は最新です。",
+      "available": "更新があります: {current} → {latest}（{binary} --update yes を実行）",
+      "permission": "{path} を更新する権限がありません。管理者に依頼するか、書き込み可能な場所へバイナリを移動してください。",
+      "downloading": "{binary} {version} をダウンロードしています...",
+      "updated": "{binary} を {version} に更新しました。",
+      "too_old": "このクライアントは古すぎます。サーバーの必要バージョンは {minimum} です。{binary} --update yes で更新してください。",
+      "auto_failed": "自動更新に失敗しました: {error}"
+    },
+    "shell_detect": "{binary}: $SHELL からシェルを検出できません。明示してください ({shells})",
+    "shell_unsupported": "{binary}: 未対応のシェル「{shell}」（選択肢: {shells}）",
+    "unknown_command": "{binary}: 不明なコマンド「{command}」（{binary} --help を実行してください）",
+    "no_command_terminal": "{binary}: コマンドが指定されておらず、端末も接続されていません",
+    "config_saved": "設定を {path} に保存しました",
+    "confirm_delete": "{slug} を完全に削除しますか？ [y/N]",
+    "server_required": "サーバー URL が必要です",
+    "no_server_configured": "サーバーが設定されていません",
+    "api_client_required": "GUI には設定済みの API クライアントが必要です",
+    "config_path_missing": "設定パスが設定されていません",
+    "url_required": "URL がありません: URL、--url URL を指定するか stdin から入力してください",
+    "invalid_url": "{url} は http(s) URL ではありません",
+    "slug_required": "短縮コードがありません: {binary} {command}",
+    "nothing_to_update": "更新する内容がありません: --url URL または --expire WHEN を指定してください",
+    "delete_requires_force": "端末がないため {slug} の削除を拒否しました: --force を指定してください",
+    "aborted": "中止しました。",
+    "deleted": "{slug} を削除しました",
+    "gui_closed": "GUI を終了しました: {error}",
+    "invalid_server_flag": "{binary}: --server の値「{server}」が無効です。現在の設定を維持します",
+    "invalid_token_flag": "{binary}: --token の値が無効です。現在の設定を維持します",
+    "invalid_output_flag": "{binary}: --output の値「{value}」が無効です（table、json、yaml、plain、csv から選択）",
+    "error": "{error}",
+    "no_server_configured_command": "サーバーが設定されていません。'{binary} setup' を実行するか、--server URL を指定してください。",
+    "tui": {
+      "created_status": "{slug} を作成しました。所有者トークンは一度だけ表示されるため、今すぐ保存してください。",
+      "search_placeholder": "短縮コードまたは転送先を検索",
+      "url_placeholder": "https://example.com/page-to-shorten",
+      "footer_short": "?:ヘルプ q:終了",
+      "footer_full": "j/k 移動  enter 開く  c 作成  s 統計  d 削除  / 検索  n/p ページ  r 更新  H 状態  ?:ヘルプ  q:終了",
+      "loading": "読み込み中…",
+      "empty_links": "リンクはありません。'c' を押して作成してください。",
+      "pagination": "ページ {page}/{pages}  リンク数 {total}",
+      "no_link_selected": "リンクが選択されていません。",
+      "short_code": "短縮コード",
+      "short_url": "短縮URL",
+      "destination": "転送先",
+      "created": "作成日時",
+      "clicks": "クリック数",
+      "expires": "有効期限",
+      "owner_token": "所有者トークン: {token}",
+      "owner_token_warning": "今すぐ保存してください。一度しか表示されず、再取得できません。",
+      "no_stats": "統計情報が読み込まれていません。",
+      "stats_title": "{slug} の統計",
+      "total_clicks": "合計クリック数: {count}",
+      "recent_days": "最近の日",
+      "referrers": "参照元",
+      "recent_clicks": "最近のクリック",
+      "no_health": "ヘルス情報が読み込まれていません。",
+      "project": "プロジェクト",
+      "status": "状態",
+      "version": "バージョン",
+      "go": "実行",
+      "mode": "モード",
+      "uptime": "稼働時間",
+      "keyboard": "キーボード",
+      "help_move": "選択を移動",
+      "help_jump": "先頭 / 末尾へ移動",
+      "help_open": "選択したリンクを開く",
+      "help_back": "一覧に戻る",
+      "help_create": "短縮リンクを作成",
+      "help_stats": "クリック統計",
+      "help_delete": "削除（確認あり）",
+      "help_search": "読み込み済みのページを検索",
+      "help_pages": "次 / 前のページ",
+      "help_refresh": "更新",
+      "help_health": "サーバー状態",
+      "help_toggle": "ヘルプの表示切替",
+      "help_quit": "終了"
+    },
+    "table": {
+      "never": "なし",
+      "short_code": "短縮コード",
+      "short_url": "短縮 URL",
+      "destination": "リンク先",
+      "clicks": "クリック数",
+      "created": "作成日",
+      "expires": "有効期限",
+      "owner_token": "所有者トークン",
+      "owner_token_once": "所有者トークンを今すぐ保存してください。表示は一度だけで、復元できません。",
+      "no_links": "リンクが見つかりません。",
+      "pagination": "%d / %d ページ（リンク合計 %d 件）",
+      "total_clicks": "総クリック数",
+      "status": "状態",
+      "project": "プロジェクト",
+      "version": "バージョン",
+      "go_version": "Go バージョン",
+      "mode": "モード",
+      "uptime": "稼働時間"
+    }
   },
   "version": {
     "name_version": "{project_name} {project_version}",
@@ -745,8 +1225,8 @@
     "new_token": "新しいトークン:",
     "this_browser": "このブラウザー",
     "resources_kept": "{resources}は削除されません。",
-    "forget": "保存したトークンを忘れる",
-    "forget_confirmation": "このブラウザーに保存されたトークンのみを消去します。リソースは削除されません。",
+    "forget": "このブラウザーのアクセスを解除",
+    "forget_confirmation": "この操作で解除されるのは、このブラウザーのオーナーアクセスのみです。主トークン、オーナー、リソースは引き続き有効です。",
     "new_title": "新建令牌",
     "revoke_primary_title": "撤销主令牌",
     "revoke_primary_summary": "这会删除所有者及其全部数据，包括 {linked} 个关联令牌和 {resources} 个资源。",
@@ -817,7 +1297,7 @@
     "html_form_note": "通常の HTML フォームからもクエリを送信できます。",
     "available_queries": "利用可能なクエリ",
     "rest_graphql_note": "REST ベースのフィールドは JSON スカラー値を返します。直接リンクのフィールドでは GraphQL フィールドを選択できます。",
-    "schema_summary": "生成された GraphQL introspection スキーマを表示",
+    "schema_summary": "生成された GraphQL SDL スキーマを表示",
     "graphql_response": "GraphQL の応答",
     "swagger_title": "REST API ドキュメント",
     "openapi_json": "OpenAPI JSON",
@@ -826,7 +1306,7 @@
     "operation_js_note": "操作一覧は JavaScript なしで利用できます。リクエスト操作を読み込むには JavaScript を有効にしてください。",
     "view_openapi": "生成された OpenAPI JSON を表示",
     "openapi_client_note": "お好みの OpenAPI クライアントまたは SDK ジェネレーターで JSON 仕様を使用してください。",
-    "graphql_schema_json": "GraphQL スキーマ JSON",
+    "graphql_schema_sdl": "GraphQL SDL スキーマ",
     "running_query": "クエリを実行中…",
     "query_complete": "クエリが完了しました。",
     "query_http": "クエリは HTTP {status} を返しました。",
@@ -862,6 +1342,7 @@
   },
   "swagger": {
     "summary": {
+      "homepage": "ホームページを読む",
       "health": "サービスの状態を確認",
       "cli_discovery": "互換性のある CLI バージョンを確認",
       "cli_download": "CLI バイナリをダウンロード",
@@ -940,6 +1421,84 @@
       "links": "REST API の既定順でリンクを一覧表示します。",
       "link_stats": "リンクのクリック統計を読み取ります。",
       "api_read": "読み取り専用の REST 操作。"
+    }
+  },
+  "email": {
+    "backup_complete": {
+      "subject": "バックアップ完了 - {app_name}",
+      "body": "バックアップが完了しました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\nバックアップは正常に完了しました。\n\nファイル: {filename}\nサイズ: {size}\n\nserver.notifications.email.events で backup_complete 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "backup_failed": {
+      "subject": "バックアップ失敗 - {app_name}",
+      "body": "バックアップに失敗しました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\nバックアップは完了しませんでした。最後に検証されたバックアップはそのままですが、新しいバックアップは作成されていません。\n\nファイル: {filename}\nエラー: {error}\n\n{app_name} サーバーのバックアップが失敗し、server.notifications.email.events で backup_failed 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "database_error": {
+      "subject": "{fqdn} のデータベース接続の問題",
+      "body": "{fqdn} でデータベース接続の失敗が繰り返し発生しています。\n\n開始: {since}\n直近のエラー: {error}\n時刻: {timestamp}"
+    },
+    "disk_low": {
+      "subject": "{fqdn} のディスク空き容量が不足",
+      "body": "{fqdn} のディスク空き容量が不足しています。\n\nパス: {path}\n使用率: {used_percent}%\n空きバイト数: {free_bytes}\n時刻: {timestamp}"
+    },
+    "maintenance_recovered": {
+      "subject": "メンテナンス状態から復旧 - {app_name}",
+      "body": "{app_name} はメンテナンスモードから復旧しました。\n\n復旧時刻: {recovery_time}\n状態: {status}\nサーバー: {app_url}"
+    },
+    "scheduler_error": {
+      "subject": "スケジュール済みタスクの失敗 - {app_name}",
+      "body": "スケジュール済みタスクが失敗しました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\nタスク「{task_name}」が失敗しました。\n\nエラー: {error}\n次回実行: {next_run}\n\nserver.notifications.email.events で scheduler_error 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "security_alert": {
+      "subject": "セキュリティ警告 - {app_name}",
+      "body": "セキュリティ警告\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\n{event}\n\n詳細:\n  送信元 IP: {ip}\n  {details}\n\n{app_name} サーバーでセキュリティイベントが記録され、server.notifications.email.events で security_alert 通知が有効なため、このメールを受信しています。\n\n────────────────────────────────────────────────────────────────────────\n{app_name}\n{app_url}\n────────────────────────────────────────────────────────────────────────\n\n--\n{app_name}\n{app_url}"
+    },
+    "security_report_status": {
+      "subject": "セキュリティ報告の状況 - {app_name}",
+      "body": "追跡 ID: {tracking_id}\n状態: {status}"
+    },
+    "shutdown": {
+      "subject": "サーバー停止 - {app_name}",
+      "body": "サーバーが停止しました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\nサーバーがシャットダウンし、リクエストを受け付けていません。\n\nバージョン: {version}\nモード: {mode}\n\nserver.notifications.email.events で shutdown 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "ssl_expiring": {
+      "subject": "SSL 証明書の有効期限が近づいています - {app_name}",
+      "body": "SSL 証明書の有効期限が近づいています\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\n{fqdn} の TLS 証明書はまもなく期限切れになります。\n\n期限まで: {expires_in} 日\n有効期限: {expiry_date}\n\n緊急通知期間に入っており、server.notifications.email.events で ssl_expiring 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "ssl_renewal_failed": {
+      "subject": "SSL 更新失敗 - {app_name}",
+      "body": "SSL 証明書の更新に失敗しました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\n{fqdn} の TLS 証明書を更新できませんでした。有効期限までに更新されないと、クライアントはこのサーバーを信頼しなくなります。\n\nエラー: {error}\n期限まで: {expires_in} 日\n有効期限: {expiry_date}\n次回試行: {next_retry}\n\nserver.notifications.email.events で ssl_renewal_failed 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "ssl_renewed": {
+      "subject": "SSL 証明書を更新しました - {app_name}",
+      "body": "SSL 証明書を更新しました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\n{fqdn} の TLS 証明書は正常に更新されました。対応は不要です。\n\n有効期限: {valid_until}\n以前の有効期限: {expiry_date}\n\nserver.notifications.email.events で ssl_renewed 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "startup": {
+      "subject": "サーバー起動 - {app_name}",
+      "body": "サーバーが起動しました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\nサーバーの起動が完了し、リクエストを受け付けています。\n\nバージョン: {version}\nモード: {mode}\n\nserver.notifications.email.events で startup 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "test": {
+      "subject": "テストメール - {app_name}",
+      "body": "テストメール\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\nこれはテストメッセージです。このメールが届いた場合、{app_name} サーバーからの SMTP 配信が機能し、メール通知を利用できます。\n\nこのサーバーでメールテストコマンドが実行されたため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_available": {
+      "subject": "更新が利用可能です - {app_name}",
+      "body": "更新が利用可能です\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\n{channel} チャンネルで新しいリリースが利用できます。\n\n現在のバージョン: {current_version}\n新しいバージョン: {new_version}\n\n手動コマンド: {manual_command}\n\nserver.notifications.email.events で update_available 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_failed": {
+      "subject": "更新失敗 - {app_name}",
+      "body": "準備された更新 {new_version} をインストールできませんでした: {error}\nサーバーでは現在のバイナリが引き続き実行されています。\n\nupdate_failed 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_installed": {
+      "subject": "更新をインストールしました - {app_name}",
+      "body": "更新をインストールしました\n\n送信元: {app_name} ({fqdn})\n時刻: {timestamp}\n\nサーバーは更新され、再起動しました。\n\n以前のバージョン: {previous_version}\n新しいバージョン: {new_version}\n\nserver.notifications.email.events で update_installed 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_staged": {
+      "subject": "更新の準備ができました - {app_name}",
+      "body": "バージョン {new_version} の更新をダウンロードし、検証しました。\n適用するにはサーバーを再起動してください。\n\nupdate_staged 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+    },
+    "security_report_ack": {
+      "subject": "セキュリティ報告を受け付けました - {tracking_id}",
+      "body": "追跡 ID: {tracking_id}\n状況 URL: {status_url}"
     }
   }
 }

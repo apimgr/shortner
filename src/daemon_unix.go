@@ -45,7 +45,7 @@ func Daemonize() error {
 		return fmt.Errorf("daemonize: start background process: %w", err)
 	}
 
-	fmt.Printf("Daemon started with PID %d\n", cmd.Process.Pid)
+	fmt.Println(cliTF("cli.daemon.started", map[string]string{"pid": fmt.Sprint(cmd.Process.Pid)}))
 	os.Exit(0)
 	return nil
 }

@@ -12,8 +12,6 @@ package geoip
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -28,12 +26,13 @@ import (
 	"github.com/oschwald/maxminddb-golang"
 
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/health"
 )
 
 // Filenames, per AI.md PART 19 "Database Sources (ip-location-db)".
 const (
-	asnFile     = "iptoasn-asn.mmdb"
-	countryFile = "iptoasn-country.mmdb"
+	asnFile     = "origin-asn.mmdb"
+	countryFile = "user-country.mmdb"
 	cityV4File  = "dbip-city-ipv4.mmdb"
 	cityV6File  = "dbip-city-ipv6.mmdb"
 )
@@ -41,8 +40,8 @@ const (
 // downloadURLs maps each on-disk filename to its GitHub release source, per
 // AI.md PART 19's "Database Sources" table.
 var downloadURLs = map[string]string{
-	asnFile:     "https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-asn.mmdb",
-	countryFile: "https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-country.mmdb",
+	asnFile:     "https://github.com/sapics/ip-location-db/releases/download/latest/origin-asn.mmdb",
+	countryFile: "https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb",
 	cityV4File:  "https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv4.mmdb",
 	cityV6File:  "https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv6.mmdb",
 }
@@ -69,7 +68,6 @@ type countryRecord struct {
 	Country struct {
 		ISOCode string `maxminddb:"iso_code"`
 	} `maxminddb:"country"`
-	CountryCode string `maxminddb:"country_code"`
 }
 
 type cityRecord struct {
@@ -157,8 +155,8 @@ func openIfExists(path string) *maxminddb.Reader {
 	return r
 }
 
-// Reload closes and reopens every database file, picking up files that
-// Download just wrote. Call after a successful Download.
+// Reload closes and reopens every database file, picking up any datasets
+// installed by Download, including successful files from a partial update.
 func (m *Manager) Reload() {
 	if !m.enabled {
 		return
@@ -190,8 +188,10 @@ func (m *Manager) DatasetStatus(name string) string {
 		loaded = !m.dbs.ASN || m.asn != nil
 	case "country":
 		loaded = !m.dbs.Country || m.country != nil
-	case "city":
-		loaded = (!m.dbs.City || m.cityV4 != nil) && (!m.dbs.City || m.cityV6 != nil)
+	case "city_ipv4":
+		loaded = !m.dbs.City || m.cityV4 != nil
+	case "city_ipv6":
+		loaded = !m.dbs.City || m.cityV6 != nil
 	default:
 		m.mu.RUnlock()
 		return "error"
@@ -199,25 +199,47 @@ func (m *Manager) DatasetStatus(name string) string {
 	dir := m.dir
 	m.mu.RUnlock()
 	if !loaded {
+		return "degraded"
+	}
+	filename, ok := datasetFile(name)
+	if !ok {
 		return "error"
 	}
-	data, err := os.ReadFile(filepath.Join(dir, ".last_updated"))
+	if _, err := os.Stat(updateFailureMarker(dir, filename)); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return "degraded"
+	}
+	data, err := os.ReadFile(filepath.Join(dir, name+".last_updated"))
 	updated, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
 	if errors.Is(err, os.ErrNotExist) {
-		for _, name := range datasetFiles(name) {
-			if _, markerErr := os.Stat(filepath.Join(dir, name+".unverified")); markerErr == nil {
-				return "degraded"
-			}
-		}
-		return "error"
+		return "degraded"
 	}
 	if err != nil || parseErr != nil || updated.After(time.Now().Add(time.Minute)) {
-		return "error"
+		return "degraded"
 	}
 	if time.Since(updated) > 21*24*time.Hour {
 		return "degraded"
 	}
 	return "ok"
+}
+
+// RegisterHealth adds one fail-open check for each enabled GeoIP database.
+func (m *Manager) RegisterHealth(registry *health.Registry) {
+	if m == nil || registry == nil || !m.enabled {
+		return
+	}
+	m.mu.RLock()
+	dbs := m.dbs
+	m.mu.RUnlock()
+	for _, dataset := range []struct {
+		name    string
+		enabled bool
+	}{{"asn", dbs.ASN}, {"country", dbs.Country}, {"city_ipv4", dbs.City}, {"city_ipv6", dbs.City}} {
+		if !dataset.enabled {
+			continue
+		}
+		name := dataset.name
+		registry.Register("geoip_"+name, false, func() string { return m.DatasetStatus(name) })
+	}
 }
 
 // Lookup returns everything known about ip. Private/loopback addresses
@@ -236,7 +258,7 @@ func (m *Manager) Lookup(ip net.IP) Result {
 	if m.country != nil {
 		var rec countryRecord
 		if err := m.country.Lookup(ip, &rec); err == nil {
-			out.CountryCode = firstNonEmpty(rec.Country.ISOCode, rec.CountryCode)
+			out.CountryCode = rec.Country.ISOCode
 		}
 	}
 
@@ -250,9 +272,6 @@ func (m *Manager) Lookup(ip net.IP) Result {
 			out.Latitude = rec.Latitude
 			out.Longitude = rec.Longitude
 			out.Timezone = rec.Timezone
-			if out.CountryCode == "" {
-				out.CountryCode = rec.CountryCode
-			}
 		}
 	}
 
@@ -265,6 +284,16 @@ func (m *Manager) Lookup(ip net.IP) Result {
 	}
 
 	return out
+}
+
+// CountryAvailable reports whether the country MMDB is currently loaded.
+func (m *Manager) CountryAvailable() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.country != nil
 }
 
 // cityReaderFor picks the IPv4 or IPv6 city database for ip. Must be called
@@ -353,15 +382,38 @@ func Download(ctx context.Context, dir string, dbs config.GeoIPDatabases) error 
 		files = append(files, cityV4File, cityV6File)
 	}
 
+	return updateDatasets(dir, files, func(name string) error {
+		return downloadOne(ctx, dir, name)
+	})
+}
+
+func updateDatasets(dir string, files []string, update func(name string) error) error {
 	var firstErr error
 	for _, name := range files {
-		if err := downloadOne(ctx, dir, name); err != nil && firstErr == nil {
-			firstErr = err
+		if err := update(name); err != nil {
+			if markerErr := os.WriteFile(updateFailureMarker(dir, name), []byte("failed\n"), 0o600); markerErr != nil {
+				err = errors.Join(err, fmt.Errorf("geoip: record failed update for %s: %w", name, markerErr))
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
-	}
-	if firstErr == nil {
-		if err := os.WriteFile(filepath.Join(dir, ".last_updated"), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
-			return fmt.Errorf("geoip: write update timestamp: %w", err)
+		if err := os.Remove(updateFailureMarker(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
+			firstErr = fmt.Errorf("geoip: clear failed-update marker for %s: %w", name, err)
+		}
+		id, ok := databaseID(name)
+		if !ok {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("geoip: no database ID for %s", name)
+			}
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, id+".last_updated"), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+			markerErr := os.WriteFile(updateFailureMarker(dir, name), []byte("failed\n"), 0o600)
+			if firstErr == nil {
+				firstErr = errors.Join(fmt.Errorf("geoip: write update timestamp for %s: %w", name, err), markerErr)
+			}
 		}
 	}
 	return firstErr
@@ -379,7 +431,7 @@ func downloadOne(ctx context.Context, dir, name string) (resultErr error) {
 	}
 
 	var data []byte
-	var checksumErr error
+	var downloadErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
 			select {
@@ -388,37 +440,37 @@ func downloadOne(ctx context.Context, dir, name string) (resultErr error) {
 			case <-time.After(250 * time.Millisecond):
 			}
 		}
-		candidate, err := downloadChecked(ctx, url, name)
+		candidate, err := downloadBytes(ctx, url)
 		if len(candidate) > 0 {
 			data = candidate
 		}
-		checksumErr = err
-		if checksumErr == nil {
+		downloadErr = err
+		if downloadErr == nil {
 			break
 		}
 	}
-	if checksumErr != nil {
-		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); err == nil {
-			return checksumErr
-		}
-		// A valid first-run database is more useful than no database. Keep it,
-		// but report degradation so the scheduler retries on its next run.
-		if len(data) == 0 || installMMDB(dir, name, data) != nil {
-			return checksumErr
-		}
-		if err := os.WriteFile(filepath.Join(dir, name+".unverified"), []byte("checksum unavailable or mismatched\n"), 0o600); err != nil {
-			return errors.Join(checksumErr, fmt.Errorf("geoip: mark unverified %s: %w", name, err))
-		}
-		return fmt.Errorf("geoip: installed unverified first-run %s: %w", name, checksumErr)
+	if downloadErr != nil {
+		return downloadErr
 	}
 	if err := installMMDB(dir, name, data); err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(dir, name+".unverified")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("geoip: clear unverified marker for %s: %w", name, err)
-	}
 	return nil
+}
+
+func expectedDatabaseType(name string) (string, bool) {
+	switch name {
+	case asnFile:
+		return "ASN (compat=GeoLite2-ASN)", true
+	case countryFile:
+		return "Country (compat=GeoLite2-Country)", true
+	case cityV4File:
+		return "city ipv4", true
+	case cityV6File:
+		return "city ipv6", true
+	default:
+		return "", false
+	}
 }
 
 func datasetFiles(name string) []string {
@@ -427,32 +479,46 @@ func datasetFiles(name string) []string {
 		return []string{asnFile}
 	case "country":
 		return []string{countryFile}
-	case "city":
-		return []string{cityV4File, cityV6File}
+	case "city_ipv4":
+		return []string{cityV4File}
+	case "city_ipv6":
+		return []string{cityV6File}
 	default:
 		return nil
 	}
 }
 
-func downloadChecked(ctx context.Context, source, name string) ([]byte, error) {
-	data, err := downloadBytes(ctx, source)
-	if err != nil {
-		return nil, err
+func datasetFile(name string) (string, bool) {
+	files := datasetFiles(name)
+	if len(files) != 1 {
+		return "", false
 	}
-	checksumURL := "https://github.com/sapics/ip-location-db/releases/download/checksum/" + name + ".sha256"
-	checksumBody, err := downloadBytes(ctx, checksumURL)
-	if err != nil {
-		return data, fmt.Errorf("geoip: download checksum for %s: %w", name, err)
+	return files[0], true
+}
+
+func updateFailureMarker(dir, name string) string {
+	return filepath.Join(dir, ".update_failed_"+name)
+}
+
+func databaseID(filename string) (string, bool) {
+	switch filename {
+	case asnFile:
+		return "asn", true
+	case countryFile:
+		return "country", true
+	case cityV4File:
+		return "city_ipv4", true
+	case cityV6File:
+		return "city_ipv6", true
+	default:
+		return "", false
 	}
-	want := strings.Fields(string(checksumBody))
-	if len(want) == 0 {
-		return data, fmt.Errorf("geoip: empty checksum for %s", name)
-	}
-	sum := sha256.Sum256(data)
-	if !strings.EqualFold(hex.EncodeToString(sum[:]), want[0]) {
-		return data, fmt.Errorf("geoip: checksum mismatch for %s", name)
-	}
-	return data, nil
+}
+
+func validMetadata(metadata maxminddb.Metadata, expected string) bool {
+	return metadata.DatabaseType == expected && metadata.BuildEpoch > 0 &&
+		metadata.BuildEpoch <= uint(time.Now().Add(24*time.Hour).Unix()) &&
+		metadata.NodeCount > 0 && metadata.RecordSize >= 24 && metadata.RecordSize <= 32
 }
 
 func downloadBytes(ctx context.Context, source string) (body []byte, resultErr error) {
@@ -479,13 +545,17 @@ func downloadBytes(ctx context.Context, source string) (body []byte, resultErr e
 	return data, nil
 }
 
-func installMMDB(dir, name string, data []byte) error {
+func installMMDB(dir, name string, data []byte) (resultErr error) {
 	tmp, err := os.CreateTemp(dir, name+".download-*")
 	if err != nil {
 		return fmt.Errorf("geoip: create temp file for %s: %w", name, err)
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() {
+		if err := os.Remove(tmpPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			resultErr = errors.Join(resultErr, fmt.Errorf("geoip: remove temporary %s: %w", name, err))
+		}
+	}()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("geoip: write %s: %w", name, err)
@@ -494,14 +564,27 @@ func installMMDB(dir, name string, data []byte) error {
 		return fmt.Errorf("geoip: close %s: %w", name, err)
 	}
 
-	// Sanity-check the download is a valid MMDB before replacing the
-	// existing (working) database with it.
+	expected, ok := expectedDatabaseType(name)
+	if !ok {
+		return fmt.Errorf("geoip: no expected database type for %s", name)
+	}
+	// Validate type and structural metadata, then exercise a known public IP
+	// lookup before replacing the existing database.
 	if r, err := maxminddb.Open(tmpPath); err != nil {
 		return fmt.Errorf("geoip: downloaded %s is not a valid MMDB: %w", name, err)
 	} else {
-		if r.Metadata.DatabaseType == "" || r.Metadata.NodeCount == 0 {
+		if !validMetadata(r.Metadata, expected) {
 			_ = r.Close()
-			return fmt.Errorf("geoip: downloaded %s has invalid MMDB metadata", name)
+			return fmt.Errorf("geoip: downloaded %s has invalid MMDB metadata (database_type=%q)", name, r.Metadata.DatabaseType)
+		}
+		knownIP := net.ParseIP("8.8.8.8")
+		if name == cityV6File {
+			knownIP = net.ParseIP("2001:4860:4860::8888")
+		}
+		var record map[string]interface{}
+		if err := r.Lookup(knownIP, &record); err != nil {
+			_ = r.Close()
+			return fmt.Errorf("geoip: downloaded %s failed known-address lookup: %w", name, err)
 		}
 		_ = r.Close()
 	}

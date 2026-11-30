@@ -193,13 +193,19 @@ func bsdPaths(home string) Paths {
 }
 
 func windowsPaths(home string) Paths {
-	programData := os.Getenv("ProgramData")
-	if IsAdministrator() && programData != "" {
+	return windowsPathsWithPrivilege(
+		os.Getenv("ProgramData"), os.Getenv("AppData"), os.Getenv("LocalAppData"), IsAdministrator(),
+	)
+}
+
+func windowsPathsWithPrivilege(programData, appData, localAppData string, administrator bool) Paths {
+	if administrator && programData != "" {
 		base := filepath.Join(programData, internalOrg, internalName)
+		configDir := filepath.Join(base, "config")
 		return Paths{
 			Binary:     filepath.Join(`C:\Program Files`, internalOrg, internalName, projectName+".exe"),
-			Config:     base,
-			ConfigFile: filepath.Join(base, "server.yml"),
+			Config:     configDir,
+			ConfigFile: filepath.Join(configDir, "server.yml"),
 			Data:       filepath.Join(base, "data"),
 			Cache:      filepath.Join(base, "cache"),
 			Logs:       filepath.Join(base, "logs"),
@@ -208,11 +214,9 @@ func windowsPaths(home string) Paths {
 			PIDFile:    filepath.Join(base, internalName+".pid"),
 			SSL:        filepath.Join(base, "ssl"),
 			Security:   filepath.Join(base, "data", "security"),
-			DB:         filepath.Join(base, "db"),
+			DB:         filepath.Join(base, "data", "db"),
 		}
 	}
-	appData := os.Getenv("AppData")
-	localAppData := os.Getenv("LocalAppData")
 	base := filepath.Join(appData, internalOrg, internalName)
 	localBase := filepath.Join(localAppData, internalOrg, internalName)
 	return Paths{
@@ -242,6 +246,10 @@ func IsAdministrator() bool {
 // never be re-derived after that drop: the service account's HOME points at
 // the data dir, so a late $HOME lookup would nest user-style paths inside it.
 var startedElevated = IsPrivileged()
+
+// StartedElevated reports whether this process began with system privileges,
+// before any service privilege drop.
+func StartedElevated() bool { return startedElevated }
 
 // EnsureDir creates path (and any missing parents) with the permission
 // appropriate to the current privilege level, then verifies it is

@@ -121,6 +121,13 @@ func TestDNSUpdateProviderAddsAndRemovesOneSignedTXTRecord(t *testing.T) {
 	}
 }
 
+func TestDNSUpdateCredentialsDefaultToSHA256TSIG(t *testing.T) {
+	credentials := dnsProviderCredentials("dnsupdate", map[string]string{"DNSUPDATE_NAMESERVER": "127.0.0.1"})
+	if credentials["DNSUPDATE_TSIG_ALGORITHM"] != "hmac-sha256." || credentials["RFC2136_TSIG_ALGORITHM"] != "hmac-sha256." {
+		t.Fatalf("TSIG algorithms = %#v, want SHA-256 defaults for both aliases", credentials)
+	}
+}
+
 func TestDNSUpdateProviderRejectsWrongTSIGKey(t *testing.T) {
 	address, _, badSignatures := startDNSUpdateTestServer(t, "dHJ1ZS1rZXk")
 	provider, err := NewDNSChallengeProvider("dnsupdate", map[string]string{

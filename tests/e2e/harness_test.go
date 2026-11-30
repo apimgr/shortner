@@ -96,7 +96,7 @@ func setup() error {
 	if err := os.MkdirAll(configDropins, 0o700); err != nil {
 		return err
 	}
-	rateLimitConfig := "server:\n  csrf:\n    secure: false\n  privacy:\n    data:\n      sold: true\n  compliance:\n    gdpr: true\n  rate_limit:\n    read:\n      requests: 10000\n      window: 60\n    write:\n      requests: 10000\n      window: 60\n    health:\n      requests: 10000\n      window: 60\n    global_burst: 100000\n"
+	rateLimitConfig := "server:\n  csrf:\n    secure: false\n  privacy:\n    data:\n      sold: true\n  compliance:\n    gdpr: true\n  rate_limit:\n    read:\n      requests: 10000\n      window: 60\n    write:\n      requests: 10000\n      window: 60\n    health:\n      requests: 10000\n      window: 60\n    strict:\n      requests: 10000\n      window: 60\n    auth_failures:\n      requests: 10000\n      window: 60\n    global_burst: 100000\n"
 	if err := os.WriteFile(filepath.Join(configDropins, "99-e2e-ratelimits.yml"), []byte(rateLimitConfig), 0o600); err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func browserContext(t *testing.T) (context.Context, *consoleErrors) {
 	if err := chromedp.Run(timeoutCtx, network.Enable()); err != nil {
 		errs.add("enable network monitoring: " + err.Error())
 	}
-	if err := chromedp.Run(timeoutCtx, network.SetCookie("cookie_consent", "e2e").WithDomain(envOr("E2E_SELF_HOST", "127.0.0.1")).WithPath("/")); err != nil {
+	if err := chromedp.Run(timeoutCtx, network.SetCookie("cookie_consent", "eyJlc3NlbnRpYWwiOnRydWUsInByZWZlcmVuY2VzIjp0cnVlLCJhbmFseXRpY3MiOmZhbHNlfQ").WithDomain(envOr("E2E_SELF_HOST", "127.0.0.1")).WithPath("/")); err != nil {
 		errs.add("set test consent cookie: " + err.Error())
 	}
 	return timeoutCtx, errs

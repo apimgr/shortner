@@ -29,7 +29,7 @@
 <p>{{t .Base.Lang "api_docs.rest_graphql_note"}}</p></section>
 <section class="section-card" aria-labelledby="graphql-schema-title"><h2 class="section-card-title" id="graphql-schema-title">{{t .Base.Lang "api_docs.schema_summary"}}</h2><details>
 <summary>{{t .Base.Lang "api_docs.schema_summary"}}</summary>
-<pre id="graphql-schema" tabindex="0" aria-label="{{t .Base.Lang "api_docs.graphql_schema_json"}}">{{.GraphQLSchema}}</pre>
+<pre id="graphql-schema" tabindex="0" aria-label="{{t .Base.Lang "api_docs.graphql_schema_sdl"}}">{{.GraphQLSchema}}</pre>
 </details></section>
 <script src="{{asset "/static/js/graphql-docs.js" .Base.AssetStamp}}" defer></script>
 {{end}}

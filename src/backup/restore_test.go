@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestAuthorizeMatrix(t *testing.T) {
@@ -155,6 +157,28 @@ func TestRestoreRoundTrip(t *testing.T) {
 	}
 	if slug != "abc" {
 		t.Errorf("slug = %q, want abc", slug)
+	}
+}
+
+func TestPreserveRestoredOperatorToken(t *testing.T) {
+	stage := t.TempDir()
+	secretFile := filepath.Join(stage, "secrets.yml")
+	if err := os.WriteFile(secretFile, []byte("server:\n  token: \"\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := preserveRestoredOperatorToken(stage, "test-token-value"); err != nil {
+		t.Fatal("preserve target token failed")
+	}
+	data, err := os.ReadFile(secretFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal("parse restored secrets file failed")
+	}
+	if got := yamlMapValue(yamlMapValue(document.Content[0], "server"), "token"); got == nil || got.Value != "test-token-value" {
+		t.Fatal("target token was not preserved")
 	}
 }
 

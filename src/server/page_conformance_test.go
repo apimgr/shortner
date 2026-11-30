@@ -30,20 +30,13 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 		sendError(w, r, apperr.New(apperr.CodeNotFound))
 	}))
 	hd := &healthDeps{sqlDB: ld.sqlDB, dataDir: t.TempDir(), startTime: time.Now(), stats: &Stats{}, version: "test", buildDate: "2026-01-01", scheduler: healthyPageTestScheduler{}}
+	fd.cfg.Server.Healthz.Root.Enabled = true
 	fd.registerFrontendRoutes(router, hd, ld)
+	router.Get("/healthz", fd.healthzHTMLHandler(hd))
 	router.Get("/server/preferences", fd.preferencesHandler)
 	registerPreferencePages(router, fd, fd.cfg)
 
-	paths := []string{
-		"/", "/list", "/server/about", "/server/privacy", "/server/help",
-		"/server/docs/swagger", "/server/docs/graphql", "/server/terms",
-		"/server/contact", "/server/ccpa", "/server/security",
-		"/server/security/policy", "/server/security/thanks", "/server/dpo",
-		"/server/healthz", "/server/preferences",
-	}
-	for _, entry := range append(registeredPreferencePages(fd.cfg, "en"), registeredHelpPages(fd.cfg, "en")...) {
-		paths = append(paths, entry.Path)
-	}
+	paths := pageConformanceInventory(fd)
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -99,6 +92,41 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRenderedPageLinksAndAssetsUseRequestBaseURL(t *testing.T) {
+	resolver := NewProxyResolver(nil)
+	resolver.SetStartupOrigin("https", "example.com", "443", "/myproject")
+	handler := baseURLMiddleware(resolver)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data := homePageData{Base: PageData{SiteName: "Shortner", Lang: "en", Dir: "ltr", Theme: "dark", CurrentPath: "/", Title: "Shortner", TitleSeparator: " | ", Robots: "index,follow", AssetStamp: "test"}}
+		_ = renderPage(&requestAwareResponseWriter{ResponseWriter: w, request: r}, http.StatusOK, "home", data)
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://example.com/myproject/", nil))
+	for _, expected := range []string{`href="/myproject/list"`, `src="/myproject/static/js/app.js?v=test"`} {
+		if !strings.Contains(rec.Body.String(), expected) {
+			t.Errorf("rendered page missing %q", expected)
+		}
+	}
+}
+
+func pageConformanceInventory(fd *frontendDeps) []string {
+	paths := []string{
+		"/", "/list", "/healthz", "/server/about", "/server/privacy", "/server/help",
+		"/server/docs/swagger", "/server/docs/graphql", "/server/terms",
+		"/server/contact", "/server/ccpa", "/server/security",
+		"/server/security/policy", "/server/security/thanks", "/server/dpo",
+		"/server/healthz", "/server/preferences",
+	}
+	for _, entry := range append(registeredPreferencePages(fd.cfg, "en"), registeredHelpPages(fd.cfg, "en")...) {
+		paths = append(paths, entry.Path)
+	}
+	return paths
+}
+
+func pageConformanceRoutePatterns(fd *frontendDeps) []string {
+	paths := pageConformanceInventory(fd)
+	return append(paths, "/server/security/report/{tracking_id}")
 }
 
 func TestRenderPageFailureWritesFallbackResponse(t *testing.T) {
@@ -235,6 +263,25 @@ func assertPageConformance(t *testing.T, router chi.Router, root *html.Node, pat
 	}
 	if count("main") != 1 || count("h1") != 1 {
 		t.Errorf("%s has %d main elements and %d h1 elements; want one each", path, count("main"), count("h1"))
+	}
+	main := findByID(all, "main-content")
+	installBanner := findByID(all, "pwa-install-banner")
+	if installBanner == nil || installBanner.Data != "section" {
+		t.Errorf("%s has no server-rendered PWA install section", path)
+	} else {
+		insideMain := false
+		insideHeaderOrFooter := false
+		for ancestor := installBanner.Parent; ancestor != nil; ancestor = ancestor.Parent {
+			if ancestor == main {
+				insideMain = true
+			}
+			if ancestor.Type == html.ElementNode && (ancestor.Data == "header" || ancestor.Data == "footer") {
+				insideHeaderOrFooter = true
+			}
+		}
+		if !insideMain || insideHeaderOrFooter {
+			t.Errorf("%s PWA install section must appear in the page body inside main, never in the header or footer", path)
+		}
 	}
 	pageHeaders, pageLeads := 0, 0
 	for _, node := range all {

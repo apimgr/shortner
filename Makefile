@@ -51,15 +51,14 @@ DEBUG_LDFLAGS := \
 # Debug builds: no optimization and no inlining
 DEBUG_GCFLAGS := all=-N -l
 
-# Directories
-BINDIR := binaries
-RELDIR := releases
-
-# Go directories (persistent across builds)
-# GO_CACHE: module download cache — safe to share across concurrent builds (Go file-locks writes)
-# GO_BUILD: compile cache — scoped per project to prevent corruption when multiple projects build concurrently
-GO_CACHE  ?= $(HOME)/go/pkg/mod
-GO_BUILD  ?= $(HOME)/.cache/go-build/$(PROJECT_NAME)
+# Persistent Go caches and local outputs share one stable project-scoped root.
+TMP_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.local/tmp)
+PROJECT_TMP_DIR ?= $(TMP_ROOT)/$(PROJECT_ORG)/$(INTERNAL_NAME)
+BINDIR = $(PROJECT_TMP_DIR)/go/bin
+RELDIR = $(PROJECT_TMP_DIR)/go/release
+GO_CACHE ?= $(PROJECT_TMP_DIR)/go/mod
+GO_BUILD ?= $(PROJECT_TMP_DIR)/go/build
+export PROJECT_TMP_DIR GO_CACHE GO_BUILD
 
 # Build targets - all 8 platforms
 PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64,freebsd/amd64,freebsd/arm64
@@ -84,9 +83,13 @@ GO_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthchec
 	--name $(PROJECT_NAME)-$$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8) \
 	--memory=$(DOCKER_MEM) --cpus=$(DOCKER_CPUS) --cpu-shares=$(DOCKER_CPU_SHARES) \
 	-v $(PWD):/app \
+	-v $(PROJECT_TMP_DIR):$(PROJECT_TMP_DIR) \
 	-v $(GO_CACHE):/usr/local/share/go/pkg/mod \
 	-v $(GO_BUILD):/usr/local/share/go/cache \
 	-w /app \
+	-e PROJECT_TMP_DIR=$(PROJECT_TMP_DIR) \
+	-e GOMODCACHE=/usr/local/share/go/pkg/mod \
+	-e GOCACHE=/usr/local/share/go/cache \
 	-e CGO_ENABLED=0 \
 	-e GOFLAGS=-buildvcs=false
 GO_DOCKER := $(GO_DOCKER_RUN) casjaysdev/go:latest
@@ -108,6 +111,7 @@ build: clean
 		set -e; \
 		go mod tidy; \
 		go mod download; \
+		go run ./src/api-spec-check; \
 		echo "Building $(PROJECT_NAME) (local platform)..."; \
 		GOOS=$$(go env GOOS) GOARCH=$$(go env GOARCH) go build -buildvcs=false -gcflags "$$BUILD_GCFLAGS" -ldflags "$$BUILD_LDFLAGS" -o $(BINDIR)/$(PROJECT_NAME) ./src; \
 		if [ -d src/client ]; then \
@@ -136,7 +140,7 @@ build: clean
 # Production build: stripped (-s -w), -trimpath, optimized, version info embedded
 release:
 	@mkdir -p $(RELDIR) $(GO_CACHE) $(GO_BUILD)
-	@rm -rf $(RELDIR)/*
+	@if [ -d "$(RELDIR)" ]; then find "$(RELDIR)" -mindepth 1 -maxdepth 1 -exec rm -r -- {} +; fi
 	@echo "Building production binaries, version $(VERSION)..."
 
 	# Tidy, download and every platform in ONE container
@@ -144,6 +148,7 @@ release:
 		set -e; \
 		go mod tidy; \
 		go mod download; \
+		go run ./src/api-spec-check; \
 		for platform in $$(echo "$(PLATFORMS)" | tr "," " "); do \
 			OS=$${platform%/*}; \
 			ARCH=$${platform#*/}; \
@@ -166,7 +171,7 @@ release:
 		-czf $(RELDIR)/$(PROJECT_NAME)-$(VERSION)-source.tar.gz .
 
 	# Checksums
-	@cd $(RELDIR) && FILES="$$(ls)" && sha256sum $$FILES > sha256.txt && sha512sum $$FILES > sha512.txt
+	@cd "$(abspath $(RELDIR))" && FILES="$$(ls)" && sha256sum $$FILES > sha256.txt && sha512sum $$FILES > sha512.txt
 
 	@echo "Release build complete: $(RELDIR)/"
 
@@ -203,14 +208,19 @@ docker:
 # =============================================================================
 # TEST - Run all tests with coverage enforcement (via Docker)
 # =============================================================================
+ifeq ($(INCUS_TESTS),1)
 test:
-	@mkdir -p $(GO_CACHE) $(GO_BUILD)
+	@bash tests/incus.sh all
+else
+test:
+	@mkdir -p $(PROJECT_TMP_DIR)/runs $(GO_CACHE) $(GO_BUILD)
 	@echo "Running tests with coverage..."
 	@$(GO_DOCKER) sh -c " \
-		mkdir -p \"\$${TMPDIR:-/tmp}/$(PROJECT_ORG)\" && \
-		COVDIR=\$$(mktemp -d \"\$${TMPDIR:-/tmp}/$(PROJECT_ORG)/$(INTERNAL_NAME)-XXXXXX\") && \
-		trap 'rm -rf "\$$COVDIR"' EXIT && \
+		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
+		COVDIR=\$$(mktemp -d \"$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-XXXXXX\") && \
+		trap 'if [ -d "\$$COVDIR" ]; then rm -r -- "\$$COVDIR"; fi' EXIT && \
 		go mod download && \
+		go run ./src/api-spec-check && \
 		go vet ./... && \
 		staticcheck ./... && \
 		govulncheck ./... && \
@@ -226,6 +236,7 @@ test:
 		echo \"Tests complete - Coverage: \$$COVERAGE% (>= 60% required) ✓\""
 	@echo "Running the binary checks (start, --help, --version, CLI)..."
 	@./tests/run_tests.sh
+endif
 
 # =============================================================================
 # Coverage gates:
@@ -241,7 +252,7 @@ test:
 # CLEAN - Remove build artifacts
 # =============================================================================
 clean:
-	@rm -rf $(BINDIR) $(RELDIR)
+	@for output in "$(BINDIR)" "$(RELDIR)"; do if [ -e "$$output" ]; then rm -r -- "$$output"; fi; done
 
 # =============================================================================
 # HELP - List the targets (the default goal)
@@ -249,7 +260,7 @@ clean:
 help:
 	@echo "Targets:"
 	@echo "  build    Debug binaries for all platforms to $(BINDIR)/"
-	@echo "  test     Lint, vulnerability scan, unit tests, then the binary checks (start, --help, --version, CLI)"
+	@echo "  test     Lint, vulnerability scan, unit tests, and binary checks (INCUS_TESTS=1 selects Incus only)"
 	@echo "  release  Production binaries for all platforms, source archive and checksums to $(RELDIR)/"
 	@echo "  docker   Container image for the host platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"

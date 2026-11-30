@@ -42,7 +42,7 @@ func apiResponseFormatMiddlewareWithRegistry(next http.Handler, registry *routec
 		}
 		result := recorder.Result()
 		if err := result.Body.Close(); err != nil {
-			http.Error(w, "response formatting failed", http.StatusInternalServerError)
+			http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 			return
 		}
 		for name, values := range result.Header {

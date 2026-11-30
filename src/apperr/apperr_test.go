@@ -21,6 +21,7 @@ func TestMapCodeToHTTPStatus(t *testing.T) {
 		CodeNotFound:             404,
 		CodeUnsupportedMediaType: 415,
 		CodeGone:                 410,
+		CodeContentTooLarge:      413,
 		CodeMethodNotAllowed:     405,
 		CodeConflict:             409,
 		CodeRateLimited:          429,

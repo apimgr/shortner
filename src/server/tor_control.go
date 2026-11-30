@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/apimgr/shortner/src/apperr"
@@ -40,8 +41,8 @@ type torControlRequest struct {
 	Path    string `json:"path"`
 }
 
-func registerTorControlRoutes(r interface{ Handle(string, http.Handler) }, manager torController, cfg config.Tor, dirs tor.Dirs) {
-	if manager == nil {
+func registerTorControlRoutes(r interface{ Handle(string, http.Handler) }, manager torController, branding *brandingStateStore, dirs tor.Dirs) {
+	if manager == nil || branding == nil {
 		return
 	}
 	r.Handle("/server/tor/*", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -71,12 +72,25 @@ func registerTorControlRoutes(r interface{ Handle(string, http.Handler) }, manag
 				writeControlError(w, apperr.CodeBadRequest)
 				return
 			}
-			warnings := config.ValidateTor(cfg)
+			current := branding.load(nil)
+			if current == nil || current.Config == nil {
+				writeControlError(w, apperr.CodeServerError)
+				return
+			}
+			cfg := current.Config
+			torConfig := cfg.Server.Tor
+			warnings := config.ValidateTor(torConfig)
 			errors := make([]map[string]string, 0, len(warnings)+1)
 			for _, warning := range warnings {
-				errors = append(errors, map[string]string{"field": "server.tor", "message": warning})
+				field := strings.SplitN(warning, ":", 2)[0]
+				entry := map[string]string{"field": field, "message": warning}
+				if location, ok := config.WarningLocation(cfg, warning); ok {
+					entry["file"] = filepath.Base(location.File)
+					entry["line"] = strconv.Itoa(location.Line)
+				}
+				errors = append(errors, entry)
 			}
-			if _, err := tor.ResolveBinary(cfg); err != nil {
+			if _, err := tor.ResolveBinary(torConfig); err != nil {
 				errors = append(errors, map[string]string{"field": "server.tor.binary", "message": err.Error()})
 			}
 			writeControlSuccess(w, http.StatusOK, map[string]any{"valid": len(errors) == 0, "errors": errors})

@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,31 +33,15 @@ type backupEnv struct {
 	dbPath string
 }
 
-type restoreServiceManager interface {
-	Status() service.Status
-	Stop() error
-	Start() error
-}
-
-func stopServiceForRestore(manager restoreServiceManager) (bool, error) {
+func requireStoppedService(manager interface{ Status() service.Status }) error {
 	if manager == nil {
-		return false, nil
-	}
-	status := manager.Status()
-	if !status.Installed || status.State != "running" {
-		return false, nil
-	}
-	if err := manager.Stop(); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func restartServiceAfterRestore(manager restoreServiceManager, wasRunning bool) error {
-	if manager == nil || !wasRunning {
 		return nil
 	}
-	return manager.Start()
+	status := manager.Status()
+	if status.Installed && status.State == "running" {
+		return errors.New("service is running; stop it before restoring the backup")
+	}
+	return nil
 }
 
 // promptPassword reads a password from the terminal without echoing it.
@@ -123,28 +108,28 @@ func (e *backupEnv) resolvePassword(prompt string) (string, error) {
 func runBackupCreate(binaryName string, p paths.Paths, name string, includeSSL, includeData bool) int {
 	env, err := newBackupEnv(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	encrypt := env.wantsEncryption()
 	var password string
 	if encrypt {
-		password, err = env.resolvePassword("Enter backup password: ")
+		password, err = env.resolvePassword(cliT("cli.backup.password_prompt"))
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		if password == "" {
-			fmt.Fprintln(os.Stderr, binaryName+": backup password must not be empty")
+			fmt.Fprintln(os.Stderr, cliTF("cli.backup.password_empty", map[string]string{"binary_name": binaryName}))
 			return 1
 		}
 	} else if env.cfg.Server.Compliance.Enabled {
-		fmt.Fprintln(os.Stderr, binaryName+": "+backup.ErrComplianceEncryptionRequired.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.compliance_required", map[string]string{"binary_name": binaryName}))
 		return 1
 	} else {
 		// AI.md PART 21 "Warning Shown if Encryption Not Enabled".
-		fmt.Fprintln(os.Stderr, binaryName+": WARNING: "+backup.UnencryptedWarning)
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.unencrypted_warning", map[string]string{"binary_name": binaryName}))
 	}
 
 	opts := backup.Options{
@@ -165,21 +150,21 @@ func runBackupCreate(binaryName string, p paths.Paths, name string, includeSSL, 
 		AppVersion:  version.String(),
 	}
 
-	fmt.Println("Creating backup...")
+	fmt.Println(cliT("cli.backup.creating"))
 	res, err := backup.Create(opts)
 	if err != nil {
 		backup.AuditFailure(env.audit, name, err)
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	backup.AuditCreated(env.audit, res)
-	fmt.Printf("Verifying backup integrity... OK\nBackup created: %s (%d bytes, encrypted=%t)\n",
-		res.Path, res.Size, res.Encrypted)
+	fmt.Println(cliT("cli.backup.verify_ok"))
+	fmt.Println(cliTF("cli.backup.created", map[string]string{"path": res.Path, "size": fmt.Sprint(res.Size), "encrypted": fmt.Sprint(res.Encrypted)}))
 
 	// AI.md PART 21 "Backup Cleanup Logic" — retention runs after every
 	// successful, verified backup, never before.
 	if deleted := applyRetention(env, p); len(deleted) > 0 {
-		fmt.Printf("Retention: removed %d old backup(s)\n", len(deleted))
+		fmt.Println(cliTF("cli.backup.retention", map[string]string{"count": fmt.Sprint(len(deleted))}))
 	}
 	return 0
 }
@@ -189,7 +174,7 @@ func runBackupList(binaryName string, p paths.Paths) int {
 	if err != nil {
 		return maintenanceError(binaryName, err)
 	}
-	fmt.Println("filename\tdate\tsize\tkind")
+	fmt.Println(cliT("cli.backup.list_header"))
 	for _, file := range files {
 		fmt.Printf("%s\t%s\t%d\t%s\n", file.Name, file.Date.UTC().Format("2006-01-02 15:04:05Z"), file.Size, file.Kind)
 	}
@@ -198,7 +183,7 @@ func runBackupList(binaryName string, p paths.Paths) int {
 
 func runBackupDelete(binaryName string, p paths.Paths, name string) int {
 	if name == "" || filepath.Base(name) != name {
-		fmt.Fprintf(os.Stderr, "%s: --maintenance backup delete requires a backup filename\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.delete_filename_required", map[string]string{"binary_name": binaryName}))
 		return 2
 	}
 	env, err := newBackupEnv(p)
@@ -220,19 +205,19 @@ func runBackupDelete(binaryName string, p paths.Paths, name string) int {
 		}
 	}
 	if target == nil {
-		fmt.Fprintf(os.Stderr, "%s: backup %q was not found\n", binaryName, name)
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.not_found", map[string]string{"binary_name": binaryName, "name": name}))
 		return 1
 	}
-	answer, err := promptLine("Type DELETE " + name + " to confirm: ")
+	answer, err := promptLine(cliTF("cli.backup.delete_confirmation", map[string]string{"name": name}))
 	if err != nil || strings.TrimSpace(answer) != "DELETE "+name {
-		fmt.Fprintln(os.Stderr, "Backup deletion cancelled.")
+		fmt.Fprintln(os.Stderr, cliT("cli.backup.delete_cancelled"))
 		return 1
 	}
 	if err := os.Remove(target.Path); err != nil {
 		return maintenanceError(binaryName, err)
 	}
 	backup.AuditDeleted(env.audit, *target, "operator-requested deletion")
-	fmt.Printf("Deleted backup %s\n", name)
+	fmt.Println(cliTF("cli.backup.deleted", map[string]string{"name": name}))
 	return 0
 }
 
@@ -261,13 +246,13 @@ func applyRetention(env *backupEnv, p paths.Paths) []backup.File {
 // AI.md PART 21 "Restore Authorization" table and password prompt.
 func runBackupRestore(binaryName string, p paths.Paths, file string) int {
 	if file == "" {
-		fmt.Fprintf(os.Stderr, "%s: --maintenance restore requires a backup file\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.restore_file_required", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 
 	env, err := newBackupEnv(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -285,71 +270,103 @@ func runBackupRestore(binaryName string, p paths.Paths, file string) int {
 	var password string
 	if backup.IsEncryptedName(path) {
 		if hint := strings.TrimSpace(env.cfg.Server.Backup.Encryption.Hint); hint != "" {
-			fmt.Fprintln(os.Stderr, "Password hint: "+hint)
+			fmt.Fprintln(os.Stderr, cliTF("cli.backup.password_hint", map[string]string{"hint": hint}))
 		}
-		password, err = promptPassword("Enter backup password: ")
+		password, err = promptPassword(cliT("cli.backup.password_prompt"))
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
 
 	options := backup.RestoreOptions{
-		Path:       path,
-		Password:   password,
-		ConfigFile: p.ConfigFile,
-		DBPath:     env.dbPath,
-		ConfigDir:  p.Config,
-		DataDir:    p.Data,
-		AppVersion: version.String(),
+		Path:          path,
+		Password:      password,
+		ConfigFile:    p.ConfigFile,
+		DBPath:        env.dbPath,
+		ConfigDir:     p.Config,
+		DataDir:       p.Data,
+		PreserveToken: env.cfg.Server.Token,
+		AppVersion:    version.String(),
 	}
 	maxArchive, _ := config.ParseSize(env.cfg.Server.Restore.MaxArchiveSize, 1<<30)
 	maxExpanded, _ := config.ParseSize(env.cfg.Server.Restore.MaxExpandedSize, 4<<30)
 	maxFile, _ := config.ParseSize(env.cfg.Server.Restore.MaxFileSize, 512<<20)
 	options.Limits = backup.ArchiveLimits{MaxArchiveSize: maxArchive, MaxExpandedSize: maxExpanded, MaxFiles: env.cfg.Server.Restore.MaxFiles, MaxFileSize: maxFile, MaxRatio: env.cfg.Server.Restore.MaxRatio}
-	fmt.Print("Verifying backup integrity... ")
+	fmt.Print(cliT("cli.backup.verifying"))
 	if _, _, err := backup.VerifyForRestoreWithLimits(options.Path, options.Password, options.AppVersion, options.Limits); err != nil {
-		fmt.Println("FAILED")
+		fmt.Println(cliT("cli.backup.failed"))
 		backup.AuditFailure(env.audit, filepath.Base(path), err)
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Println("OK")
+	fmt.Println(cliT("cli.backup.ok"))
 
 	manager, managerErr := service.New(serviceParams(p))
 	if managerErr != nil && !errors.Is(managerErr, service.ErrUnsupported) {
-		fmt.Fprintf(os.Stderr, "%s: detect service manager before restore: %v\n", binaryName, managerErr)
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.service_detect_failed", map[string]string{"binary_name": binaryName, "error": managerErr.Error()}))
 		return 1
 	}
 	if managerErr != nil {
 		manager = nil
 	}
-	wasRunning, err := stopServiceForRestore(manager)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: stop service before restore: %v\n", binaryName, err)
+	if err := requireStoppedService(manager); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	res, err := backup.Restore(options)
 	if err != nil {
-		if startErr := restartServiceAfterRestore(manager, wasRunning); startErr != nil {
-			fmt.Fprintf(os.Stderr, "%s: restore failed and service restart failed: %v\n", binaryName, startErr)
-		}
 		backup.AuditFailure(env.audit, filepath.Base(path), err)
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	if err := restartServiceAfterRestore(manager, wasRunning); err != nil {
-		backup.AuditRestored(env.audit, filepath.Base(path), res)
-		fmt.Fprintf(os.Stderr, "%s: restore completed but service restart failed: %v\n", binaryName, err)
-		return 1
-	}
-
 	for _, w := range res.Warnings {
-		fmt.Fprintln(os.Stderr, binaryName+": WARNING: "+w)
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.restore_warning", map[string]string{"binary_name": binaryName, "warning": w}))
 	}
 	backup.AuditRestored(env.audit, filepath.Base(path), res)
-	fmt.Printf("Restored %d file(s) from %s\n", len(res.Restored), filepath.Base(path))
+	fmt.Println(cliTF("cli.backup.restored", map[string]string{"count": fmt.Sprint(len(res.Restored)), "name": filepath.Base(path)}))
+	restoredConfig, err := config.Load(p.ConfigFile, env.dbPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.invalid_config", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
+	tokenGenerated, err := config.EnsureToken(restoredConfig)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.invalid_token", map[string]string{"binary_name": binaryName}))
+		return 1
+	}
+	if tokenGenerated {
+		if err := config.Save(p.ConfigFile, restoredConfig); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.backup.save_token_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
+	}
+	installed := manager != nil && manager.Status().Installed
+	newToken := ""
+	if tokenGenerated {
+		newToken = restoredConfig.Server.Token
+	}
+	if err := printRestoreCompletion(os.Stdout, binaryName, newToken, installed); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.completion_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
 	return 0
+}
+
+func printRestoreCompletion(out io.Writer, binaryName, newToken string, serviceInstalled bool) error {
+	if newToken != "" {
+		if _, err := fmt.Fprintln(out, cliTF("cli.backup.new_token", map[string]string{"token": newToken})); err != nil {
+			return err
+		}
+	}
+	if serviceInstalled {
+		if _, err := fmt.Fprintln(out, cliTF("cli.backup.start_service", map[string]string{"binary_name": binaryName})); err != nil {
+			return err
+		}
+	} else if _, err := fmt.Fprintln(out, cliT("cli.backup.no_service_manager")); err != nil {
+		return err
+	}
+	return nil
 }
 
 // authorizeRestore applies the AI.md PART 21 "Restore Authorization" table:
@@ -366,25 +383,25 @@ func authorizeRestore(binaryName string, env *backupEnv, p paths.Paths) int {
 	case backup.AuthAllowed:
 		return 0
 	case backup.AuthConfirm:
-		answer, err := promptLine("This overwrites the current configuration and database. Continue? [y/N]: ")
-		if err != nil || !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
-			fmt.Fprintln(os.Stderr, binaryName+": restore cancelled")
+		answer, err := promptLine(cliT("cli.backup.restore_confirmation"))
+		if err != nil || !isAffirmative(answer) {
+			fmt.Fprintln(os.Stderr, cliT("cli.backup.restore_cancelled"))
 			return 1
 		}
 		return 0
 	case backup.AuthToken:
-		token, err := promptPassword("Enter operator token: ")
+		token, err := promptPassword(cliT("cli.prompt.operator_token"))
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		if env.cfg.Server.Token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(env.cfg.Server.Token)) != 1 {
-			fmt.Fprintln(os.Stderr, binaryName+": invalid operator token")
+			fmt.Fprintln(os.Stderr, cliTF("cli.backup.invalid_token", map[string]string{"binary_name": binaryName}))
 			return 1
 		}
 		return 0
 	default:
-		fmt.Fprintln(os.Stderr, binaryName+": "+backup.ErrRestoreDenied.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.backup.restore_denied", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 }

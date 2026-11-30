@@ -50,9 +50,6 @@ func (fd *frontendDeps) registerFrontendRoutes(r chi.Router, hd *healthDeps, ld 
 	r.Get("/", fd.homeHandler)
 	r.Post("/", fd.homeHandler)
 
-	r.Get("/server", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/server/about", http.StatusMovedPermanently)
-	})
 	r.Get("/server/about", fd.aboutHandler)
 	r.Get("/server/privacy", fd.privacyHandler)
 	r.Get("/server/help", fd.helpHandler)
@@ -86,7 +83,7 @@ func (fd *frontendDeps) registerFrontendRoutes(r chi.Router, hd *healthDeps, ld 
 
 func (fd *frontendDeps) dismissAnnouncementHandler(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "invalid form", http.StatusBadRequest)
+		http.Error(w, t(r, "errors.bad_request"), http.StatusBadRequest)
 		return
 	}
 	id := r.FormValue("id")
@@ -98,7 +95,7 @@ func (fd *frontendDeps) dismissAnnouncementHandler(w http.ResponseWriter, r *htt
 		}
 	}
 	if !fd.cfg.Web.Announcements.Enabled || !valid {
-		http.Error(w, "announcement not found", http.StatusNotFound)
+		http.Error(w, t(r, "errors.not_found"), http.StatusNotFound)
 		return
 	}
 	ids := []string{}
@@ -202,9 +199,13 @@ func (fd *frontendDeps) homeHandler(w http.ResponseWriter, r *http.Request) {
 		fd.homePost(w, r)
 		return
 	}
-	data := homePageData{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "home.title"), fd.cfg.Server.Branding.Description)}
+	data := fd.homepageData(r)
 	data.Link = fd.takeHomeResult(w, r)
 	_ = renderPage(w, http.StatusOK, "home", data)
+}
+
+func (fd *frontendDeps) homepageData(r *http.Request) homePageData {
+	return homePageData{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "home.title"), fd.cfg.Server.Branding.Description)}
 }
 
 func (fd *frontendDeps) setHomeResult(w http.ResponseWriter, r *http.Request, result homeResultFlash) error {
@@ -521,7 +522,7 @@ func (fd *frontendDeps) contactHandler(w http.ResponseWriter, r *http.Request) {
 			Captcha:      captcha,
 		}
 		if captchaErr != nil {
-			http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+			http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 			return
 		}
 		_ = renderPage(w, http.StatusOK, "contact_security", data)
@@ -543,7 +544,7 @@ func (fd *frontendDeps) contactHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	captcha, captchaErr := fd.issueCaptcha(r)
 	if captchaErr != nil {
-		http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+		http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 		return
 	}
 	data := contactPageData{
@@ -573,7 +574,7 @@ func (fd *frontendDeps) contactPost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		captcha, issueErr := fd.issueCaptcha(r)
 		if issueErr != nil {
-			http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+			http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 			return
 		}
 		data := fd.newContactPageData(r, base, t(r, "errors.form_read_failed"), captcha)
@@ -584,17 +585,17 @@ func (fd *frontendDeps) contactPost(w http.ResponseWriter, r *http.Request) {
 		fd.contactSpamBlock(r, "origin")
 		captcha, issueErr := fd.issueCaptcha(r)
 		if issueErr != nil {
-			http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+			http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 			return
 		}
-		_ = renderPage(w, http.StatusBadRequest, "contact", fd.newContactPageData(r, base, "Please submit the form from this site", captcha))
+		_ = renderPage(w, http.StatusBadRequest, "contact", fd.newContactPageData(r, base, t(r, "errors.bad_request"), captcha))
 		return
 	}
 	if reason, valid := contactShapeValid(r.PostForm, false, false); !valid {
 		fd.contactSpamBlock(r, reason)
 		captcha, issueErr := fd.issueCaptcha(r)
 		if issueErr != nil {
-			http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+			http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 			return
 		}
 		_ = renderPage(w, http.StatusBadRequest, "contact", fd.newContactPageData(r, base, t(r, "errors.form_read_failed"), captcha))
@@ -645,7 +646,7 @@ func (fd *frontendDeps) contactPost(w http.ResponseWriter, r *http.Request) {
 		data.FormToken = fd.contactToken(now)
 		captcha, err := fd.issueCaptcha(r)
 		if err != nil {
-			http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+			http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 			return
 		}
 		data.Captcha = captcha
@@ -975,7 +976,7 @@ func (fd *frontendDeps) renderContactFailure(w http.ResponseWriter, r *http.Requ
 	data.FormToken = fd.contactToken(time.Now())
 	challenge, err := fd.issueCaptcha(r)
 	if err != nil {
-		http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+		http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 		return
 	}
 	data.Captcha = challenge

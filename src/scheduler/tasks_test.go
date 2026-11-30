@@ -68,14 +68,14 @@ func TestDatabaseProbeErrorRedactsCredentials(t *testing.T) {
 func TestBuiltinTasksOmitsModeBoundTasksWhenDisabled(t *testing.T) {
 	cfg := config.Default("").Server.Scheduler
 	tasks := BuiltinTasks(cfg, Deps{})
-	if len(tasks) != 14 {
-		t.Fatalf("len(BuiltinTasks()) = %d, want 14 with overlay features disabled", len(tasks))
+	if len(tasks) != 16 {
+		t.Fatalf("len(BuiltinTasks()) = %d, want 16 with overlay features disabled", len(tasks))
 	}
 	want := map[string]bool{
 		"ssl_renewal": true, "geoip_update": true, "blocklist_update": true, "keyserver_retry": true,
 		"cve_update": true, "update_check": true, "token_cleanup": true,
 		"log_rotation": true, "disk_check": true, "backup_daily": true, "backup_hourly": true,
-		"healthcheck_self": true, "security_cleanup": true,
+		"healthcheck_self": true, "health_refresh": true, "security_cleanup": true, "public_ip_refresh": true,
 		"database_check": true,
 	}
 	for _, task := range tasks {
@@ -93,6 +93,27 @@ func TestBuiltinTasksOmitsModeBoundTasksWhenDisabled(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("missing task ids: %v", want)
 	}
+}
+
+func TestHealthRefreshTaskInvokesCallback(t *testing.T) {
+	cfg := config.Default("").Server.Scheduler
+	called := false
+	tasks := BuiltinTasks(cfg, Deps{HealthRefresh: func(context.Context) error {
+		called = true
+		return nil
+	}})
+	for _, task := range tasks {
+		if task.ID == "health_refresh" {
+			if err := task.Run(context.Background()); err != nil {
+				t.Fatalf("health_refresh task error = %v", err)
+			}
+			if !called {
+				t.Fatal("health_refresh task did not invoke its callback")
+			}
+			return
+		}
+	}
+	t.Fatal("health_refresh task was not registered")
 }
 
 func TestSecurityCleanupTaskDeletesOnlyExpiredClosedReports(t *testing.T) {
@@ -267,14 +288,10 @@ func TestSSLRenewalTaskNoCertificateOnDisk(t *testing.T) {
 	}
 }
 
-func TestGeoipUpdateTaskNilManagerOrDisabled(t *testing.T) {
-	// A nil Manager (e.g. GeoIP disabled at startup) must not panic or error.
+func TestGeoipUpdateTaskNilManager(t *testing.T) {
+	// A nil Manager must not panic or error during isolated test setup.
 	if err := geoipUpdateTask(Deps{})(context.Background()); err != nil {
 		t.Errorf("geoipUpdateTask() with nil GeoIP error = %v, want nil", err)
-	}
-	deps := Deps{GeoIP: geoip.Open(t.TempDir(), false, config.GeoIPDatabases{}), GeoIPCfg: config.GeoIP{Enabled: false}}
-	if err := geoipUpdateTask(deps)(context.Background()); err != nil {
-		t.Errorf("geoipUpdateTask() with disabled GeoIPCfg error = %v, want nil", err)
 	}
 }
 
@@ -284,11 +301,51 @@ func TestGeoipUpdateTaskDownloadFailure(t *testing.T) {
 	// error-propagation path deterministically.
 	deps := Deps{
 		GeoIP:    geoip.Open(t.TempDir(), true, config.GeoIPDatabases{Country: true}),
-		GeoIPCfg: config.GeoIP{Enabled: true, Dir: t.TempDir(), Databases: config.GeoIPDatabases{Country: true}},
+		GeoIPDir: t.TempDir(),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := geoipUpdateTask(deps)(ctx); err == nil {
 		t.Error("geoipUpdateTask() error = nil, want an error (context already canceled)")
+	}
+}
+
+type geoIPReloadProbe struct {
+	calls int
+}
+
+func (p *geoIPReloadProbe) Reload() {
+	p.calls++
+}
+
+func TestGeoIPDownloadReloadsAfterPartialFailure(t *testing.T) {
+	manager := &geoIPReloadProbe{}
+	wantErr := errors.New("one dataset failed after another installed")
+	err := downloadAndReloadGeoIP(manager, func() error {
+		return wantErr
+	})
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("downloadAndReloadGeoIP() error = %v, want %v", err, wantErr)
+	}
+	if manager.calls != 1 {
+		t.Fatalf("GeoIP reload calls = %d, want 1 after partial download failure", manager.calls)
+	}
+}
+
+func TestDatasetHealthRefreshRunsAfterFailedUpdateAndPreservesBothErrors(t *testing.T) {
+	updateErr := errors.New("dataset update failed")
+	refreshErr := errors.New("health refresh failed")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	called := false
+	err := refreshDatasetHealthAfterUpdate(ctx, "geoip_update", updateErr, func(context.Context) error {
+		called = true
+		return refreshErr
+	})
+	if !called {
+		t.Fatal("dataset health refresh was not called after update failure")
+	}
+	if !errors.Is(err, updateErr) || !errors.Is(err, refreshErr) {
+		t.Fatalf("combined error = %v, want both update and refresh errors", err)
 	}
 }

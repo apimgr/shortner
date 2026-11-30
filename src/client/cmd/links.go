@@ -10,6 +10,7 @@ import (
 
 	clientconfig "github.com/apimgr/shortner/src/client/config"
 	"github.com/apimgr/shortner/src/common/display"
+	"github.com/apimgr/shortner/src/common/i18n"
 )
 
 // runShorten creates a short link. The destination comes from the first
@@ -37,11 +38,11 @@ func (r *runner) runShorten(ctx context.Context, args []string) int {
 		destination = read
 	}
 	if destination == "" {
-		r.printer.Error("no URL given: pass a URL, --url URL, or pipe one on stdin")
+		r.printer.Error("%s", i18n.Translate(r.lang, "client.url_required"))
 		return ExitUsage
 	}
 	if !looksLikeURL(destination) {
-		r.printer.Error("%q is not an http(s) URL", destination)
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.invalid_url", map[string]string{"url": destination}))
 		return ExitUsage
 	}
 
@@ -62,7 +63,7 @@ func (r *runner) runGet(ctx context.Context, args []string) int {
 	}
 	slug := r.selectSlug(args)
 	if slug == "" {
-		r.printer.Error("no short code given: %s get SLUG", r.binaryName)
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.slug_required", map[string]string{"binary": r.binaryName, "command": "get SLUG"}))
 		return ExitUsage
 	}
 
@@ -102,11 +103,11 @@ func (r *runner) runUpdateLink(ctx context.Context, args []string) int {
 	}
 	slug := r.selectSlug(args)
 	if slug == "" {
-		r.printer.Error("no short code given: %s update SLUG --url URL", r.binaryName)
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.slug_required", map[string]string{"binary": r.binaryName, "command": "update SLUG --url URL"}))
 		return ExitUsage
 	}
 	if r.flags.URL == "" && r.flags.Expire == "" {
-		r.printer.Error("nothing to update: pass --url URL or --expire WHEN")
+		r.printer.Error("%s", i18n.Translate(r.lang, "client.nothing_to_update"))
 		return ExitUsage
 	}
 
@@ -127,21 +128,22 @@ func (r *runner) runDelete(ctx context.Context, args []string) int {
 	}
 	slug := r.selectSlug(args)
 	if slug == "" {
-		r.printer.Error("no short code given: %s delete SLUG", r.binaryName)
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.slug_required", map[string]string{"binary": r.binaryName, "command": "delete SLUG"}))
 		return ExitUsage
 	}
 
 	if !r.flags.Force {
 		env := display.DetectDisplayEnv()
 		if !env.IsTerminal {
-			r.printer.Error("refusing to delete %s without a terminal: pass --force", slug)
+			r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.delete_requires_force", map[string]string{"slug": slug}))
 			return ExitUsage
 		}
-		if _, err := fmt.Fprintf(r.io.Out, "Delete %s permanently? [y/N] ", slug); err != nil {
+		prompt := i18n.TranslateFormat(r.lang, "client.confirm_delete", map[string]string{"slug": slug})
+		if _, err := fmt.Fprint(r.io.Out, prompt); err != nil {
 			return r.fail(err)
 		}
 		if !confirmed(r.io.In) {
-			r.printer.Message("Aborted.")
+			r.printer.Message("%s", i18n.Translate(r.lang, "client.aborted"))
 			return ExitOK
 		}
 	}
@@ -149,7 +151,7 @@ func (r *runner) runDelete(ctx context.Context, args []string) int {
 	if err := r.client.DeleteLink(ctx, slug); err != nil {
 		return r.fail(err)
 	}
-	r.printer.Message("Deleted %s", slug)
+	r.printer.Message("%s", i18n.TranslateFormat(r.lang, "client.deleted", map[string]string{"slug": slug}))
 	return ExitOK
 }
 
@@ -160,7 +162,7 @@ func (r *runner) runStats(ctx context.Context, args []string) int {
 	}
 	slug := r.selectSlug(args)
 	if slug == "" {
-		r.printer.Error("no short code given: %s stats SLUG", r.binaryName)
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.slug_required", map[string]string{"binary": r.binaryName, "command": "stats SLUG"}))
 		return ExitUsage
 	}
 

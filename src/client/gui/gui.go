@@ -11,6 +11,7 @@ import (
 	"log"
 	"strings"
 
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/gogpu/gg"
 	_ "github.com/gogpu/gg/gpu"
 	"github.com/gogpu/gg/integration/ggcanvas"
@@ -35,6 +36,7 @@ type SetupOptions struct {
 	CurrentToken  string
 	UserAgent     string
 	APIVersion    string
+	Language      string
 }
 
 // SetupResult contains the values confirmed by the GUI setup wizard.
@@ -47,9 +49,9 @@ type SetupResult struct {
 var ErrSetupCancelled = errors.New("setup cancelled")
 
 // RunDashboard starts the native client window with link creation and listing.
-func RunDashboard(client *api.Client, server string) error {
+func RunDashboard(client *api.Client, server, lang string) error {
 	if client == nil {
-		return fmt.Errorf("GUI requires a configured API client")
+		return fmt.Errorf("%s", i18n.Translate(lang, "client.api_client_required"))
 	}
 	return runWindow("Shortner", func(theme *material3.Theme, window *app.Window) *primitives.BoxWidget {
 		return dashboard(client, server, theme, window)
@@ -101,7 +103,7 @@ func RunSetup(ctx context.Context, opts SetupOptions) (SetupResult, error) {
 					status.Set("Enter a valid HTTP or HTTPS server URL.")
 					return
 				}
-				probe := api.New(api.Options{BaseURL: server, APIVersion: opts.APIVersion, UserAgent: opts.UserAgent, Token: token})
+				probe := api.New(api.Options{BaseURL: server, APIVersion: opts.APIVersion, UserAgent: opts.UserAgent, Token: token, Language: opts.Language})
 				health, err := probe.Health(ctx)
 				if err != nil {
 					status.Set("Connection failed: " + err.Error())

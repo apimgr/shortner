@@ -54,7 +54,9 @@ func TestStoreSecurityReportUsesProjectPGPKeyWhenConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 	form := securityReportForm{Summary: "private report body", Severity: "high", Component: "API", SecurityID: security.SecurityID(fd.installSecret, time.Now())}
-	id, statusToken, err := fd.storeSecurityReport(context.Background(), form)
+	request := httptest.NewRequest(http.MethodPost, "/server/contact", nil)
+	request.Header.Set("Accept-Language", "en")
+	id, statusToken, err := fd.storeSecurityReport(context.Background(), form, request)
 	if err != nil {
 		t.Fatalf("storeSecurityReport() error = %v", err)
 	}
@@ -93,7 +95,9 @@ func TestStoreSecurityReportUsesAESWhenNoProjectPGPKey(t *testing.T) {
 	keyBytes := make([]byte, 32)
 	fd.cfg.Server.Security.EncryptionKey = base64.StdEncoding.EncodeToString(keyBytes)
 	form := securityReportForm{Summary: "private report body", Severity: "high", Component: "API", SecurityID: security.SecurityID(fd.installSecret, time.Now())}
-	id, statusToken, err := fd.storeSecurityReport(context.Background(), form)
+	request := httptest.NewRequest(http.MethodPost, "/server/contact", nil)
+	request.Header.Set("Accept-Language", "en")
+	id, statusToken, err := fd.storeSecurityReport(context.Background(), form, request)
 	if err != nil {
 		t.Fatalf("storeSecurityReport() error = %v", err)
 	}
@@ -162,9 +166,42 @@ func TestHomeHandler_GETRendersForm(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "create-link-form") {
 		t.Errorf("expected the create-link form in body, got: %s", rec.Body.String())
 	}
-	for _, want := range []string{"Shortner Test", `name="robots" content="index,follow"`, `name="keywords" content="short links, privacy"`, `google-site-verification" content="abc_123"`, `property="og:site_name" content="Shortner Test"`} {
+	for _, want := range []string{"Shortner Test", `name="robots" content="index,follow"`, `name="keywords" content="short links, privacy"`, `google-site-verification" content="abc_123"`, `property="og:site_name" content="Shortner Test"`, `property="og:image" content="http://example.com/static/images/shortner-og.png?v=test-"`, `name="twitter:image" content="http://example.com/static/images/shortner-og.png?v=test-"`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("page metadata missing %q", want)
+		}
+	}
+}
+
+func TestHomepageAPIUsesRenderedPageMetadata(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	fd, _ := testFrontendDeps(t)
+	fd.cfg.Server.Branding.Title = "Shortner Test"
+	fd.cfg.Server.Branding.Description = "A configured description"
+	req := htmlRequest(http.MethodGet, "/", nil)
+	want := fd.homepageData(req).Base
+	rec := httptest.NewRecorder()
+	fd.homepageAPIHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var envelope struct {
+		OK   bool              `json:"ok"`
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode homepage response: %v", err)
+	}
+	if !envelope.OK {
+		t.Fatalf("homepage response is not successful: %s", rec.Body.String())
+	}
+	for key, expected := range map[string]string{
+		"title": want.Title, "description": want.Description,
+		"tagline": want.Tagline, "site_name": want.SiteName,
+		"canonical_url": want.CanonicalURL,
+	} {
+		if envelope.Data[key] != expected {
+			t.Errorf("homepage data %q = %q, want rendered page value %q", key, envelope.Data[key], expected)
 		}
 	}
 }
@@ -250,7 +287,7 @@ func TestAboutHandler(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "About") {
 		t.Errorf("expected About heading, got: %s", rec.Body.String())
 	}
-	for _, required := range []string{"test", "github.com/apimgr/shortner", "apimgr-shortner.readthedocs.io", "IP Geolocation by DB-IP"} {
+	for _, required := range []string{"test", "github.com/apimgr/shortner", "apimgr-shortner.readthedocs.io", "IP Geolocation by DB-IP", "sapics/ip-location-db", "PDDL", "CC BY 4.0", "Original content", "Owned by casjay"} {
 		if !strings.Contains(rec.Body.String(), required) {
 			t.Errorf("about page is missing %q", required)
 		}
@@ -330,7 +367,7 @@ func TestContactHandler_GET(t *testing.T) {
 			if n.Data == "input" || n.Data == "select" || n.Data == "textarea" {
 				inputs++
 			}
-			if n.Data == "section" {
+			if n.Data == "section" && strings.HasPrefix(attrValue(n, "aria-labelledby"), "contact-") {
 				sections++
 			}
 		}

@@ -48,7 +48,11 @@ func TestOverlayRefPublishNilServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("net.Listen: %v", err)
 	}
-	defer ln.Close()
+	defer func() {
+		if err := ln.Close(); err != nil {
+			t.Errorf("close test listener: %v", err)
+		}
+	}()
 
 	defer func() {
 		if r := recover(); r != nil {

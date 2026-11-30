@@ -36,7 +36,7 @@ func stubUpdater(t *testing.T, release *updater.Release, checkErr error) {
 	checkUpdate = func(ctx context.Context, current, branch string, epoch int64) (*updater.Release, error) {
 		return release, checkErr
 	}
-	installUpdate = func(ctx context.Context, r *updater.Release) error { return nil }
+	installUpdate = func(ctx context.Context, r *updater.Release, _, _ string) error { return nil }
 	restartServer = func() error { return nil }
 	t.Cleanup(func() { checkUpdate, installUpdate, restartServer = prevCheck, prevInstall, prevRestart })
 }
@@ -90,7 +90,7 @@ func TestRunUpdateInstall(t *testing.T) {
 	p := updatePaths(t)
 	stubUpdater(t, &updater.Release{TagName: "v9.9.9"}, nil)
 	installed := ""
-	installUpdate = func(ctx context.Context, r *updater.Release) error {
+	installUpdate = func(ctx context.Context, r *updater.Release, _, _ string) error {
 		installed = r.TagName
 		return nil
 	}
@@ -121,7 +121,7 @@ func TestRunUpdateInstall(t *testing.T) {
 func TestRunUpdateInstallAlreadyCurrent(t *testing.T) {
 	p := updatePaths(t)
 	stubUpdater(t, nil, nil)
-	installUpdate = func(ctx context.Context, r *updater.Release) error {
+	installUpdate = func(ctx context.Context, r *updater.Release, _, _ string) error {
 		t.Fatal("the binary was replaced with no update available")
 		return nil
 	}
@@ -138,7 +138,7 @@ func TestRunUpdateInstallAlreadyCurrent(t *testing.T) {
 func TestRunUpdateInstallFailure(t *testing.T) {
 	p := updatePaths(t)
 	stubUpdater(t, &updater.Release{TagName: "v9.9.9"}, nil)
-	installUpdate = func(ctx context.Context, r *updater.Release) error {
+	installUpdate = func(ctx context.Context, r *updater.Release, _, _ string) error {
 		return errors.New("checksum mismatch")
 	}
 
@@ -164,7 +164,7 @@ func TestRunUpdateHelp(t *testing.T) {
 				"yes ",
 				"branch <name>",
 				"shortner --update branch beta",
-				"Branch:   stable",
+				"Branch:  stable",
 			} {
 				if !strings.Contains(out, want) {
 					t.Errorf("output = %q, want it to contain %q", out, want)
@@ -185,7 +185,7 @@ func TestRunUpdateHelpShowsCachedLatest(t *testing.T) {
 	if code != 0 {
 		t.Errorf("code = %d, want 0", code)
 	}
-	if !strings.Contains(out, "Latest:   v9.9.9") {
+	if !strings.Contains(out, "Latest:  v9.9.9") {
 		t.Errorf("output = %q, want cached latest version", out)
 	}
 }
@@ -282,10 +282,10 @@ func TestPrintUpdateHelpUsesConfiguredBranch(t *testing.T) {
 	}
 
 	out, _, _ := captureOutput(t, func() int { printUpdateHelp("shortner", p); return 0 })
-	if !strings.Contains(out, "Branch:   devel") {
+	if !strings.Contains(out, "Branch:  devel") {
 		t.Errorf("output = %q, want the configured branch", out)
 	}
-	if !strings.Contains(out, "Version:  "+version.String()) {
+	if !strings.Contains(out, "Version: "+version.String()) {
 		t.Errorf("output = %q, want the running version", out)
 	}
 }

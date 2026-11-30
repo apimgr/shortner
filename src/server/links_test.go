@@ -68,6 +68,16 @@ func TestLinkedReadScopeCannotCreateLink(t *testing.T) {
 	}
 }
 
+func TestGeoIPContentRestrictionUsesCanonicalLinkID(t *testing.T) {
+	restrictions := map[string][]string{"UNKNOWN": {"link:42"}}
+	if !contentIDRestricted(restrictions, "UNKNOWN", "link:42") {
+		t.Fatal("UNKNOWN content restriction did not deny the canonical link ID")
+	}
+	if contentIDRestricted(restrictions, "UNKNOWN", "link:43") {
+		t.Fatal("restriction matched a different canonical link ID")
+	}
+}
+
 func TestCreateLinkHandler_AutoCode(t *testing.T) {
 	ld, _ := testLinkDeps(t)
 	body := []byte(`{"url":"https://example.com/page"}`)
@@ -554,6 +564,33 @@ func TestResolveHandler_BotSkipsClickTracking(t *testing.T) {
 	}
 	if link.ClickCount != 0 {
 		t.Errorf("click_count = %d, want 0 for bot UA", link.ClickCount)
+	}
+}
+
+func TestResolveHandler_HEADSkipsClickTracking(t *testing.T) {
+	ld, sqlDB := testLinkDeps(t)
+	slug, _ := createTestLink(t, ld)
+
+	handler := headMethodMiddleware(http.HandlerFunc(ld.resolveHandler))
+	req := newChiRequest(http.MethodHead, "/"+slug, nil, slug)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want 302", rec.Code)
+	}
+	if got := rec.Header().Get("Location"); got != "https://example.com/original" {
+		t.Errorf("Location = %q", got)
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("body = %q, want empty", rec.Body.String())
+	}
+	link, err := db.GetLinkByShortCode(context.Background(), sqlDB, slug)
+	if err != nil {
+		t.Fatalf("GetLinkByShortCode: %v", err)
+	}
+	if link.ClickCount != 0 {
+		t.Errorf("click_count = %d, want 0 for HEAD", link.ClickCount)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/apimgr/shortner/src/client/api"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/theme"
 )
 
@@ -22,8 +23,14 @@ type Printer struct {
 	format   string
 	color    bool
 	quiet    bool
+	lang     string
 	writeErr error
 }
+
+// SetLanguage selects the locale used for human-readable output.
+func (p *Printer) SetLanguage(lang string) { p.lang = i18n.Resolve(lang) }
+
+func (p *Printer) translate(key string) string { return i18n.Translate(p.lang, key) }
 
 // NewPrinter builds a Printer for the given format.
 func NewPrinter(out, errOut io.Writer, format string, colorEnabled, quiet bool) *Printer {
@@ -62,9 +69,8 @@ func (p *Printer) Message(format string, args ...any) {
 	p.writeErr = errors.Join(p.writeErr, err)
 }
 
-func (p *Printer) recordWrite(err error) error {
+func (p *Printer) recordWrite(err error) {
 	p.writeErr = errors.Join(p.writeErr, err)
-	return err
 }
 
 func (p *Printer) outputError() error {
@@ -78,14 +84,14 @@ func (p *Printer) Warn(format string, args ...any) {
 		return
 	}
 	pal := p.palette()
-	_, err := fmt.Fprintln(p.errOut, p.colorize(pal.Warning, "warning: ")+fmt.Sprintf(format, args...))
+	_, err := fmt.Fprintln(p.errOut, p.colorize(pal.Warning, p.translate("common.warning")+": ")+fmt.Sprintf(format, args...))
 	p.recordWrite(err)
 }
 
 // Error prints an error to stderr.
 func (p *Printer) Error(format string, args ...any) {
 	pal := p.palette()
-	_, err := fmt.Fprintln(p.errOut, p.colorize(pal.Error, "error: ")+fmt.Sprintf(format, args...))
+	_, err := fmt.Fprintln(p.errOut, p.colorize(pal.Error, p.translate("common.error")+": ")+fmt.Sprintf(format, args...))
 	p.recordWrite(err)
 }
 
@@ -110,8 +116,8 @@ func (p *Printer) structured(value any) (bool, error) {
 }
 
 // linkRow flattens a link into table/csv columns.
-func linkRow(link api.Link) []string {
-	expires := "never"
+func linkRow(link api.Link, lang string) []string {
+	expires := i18n.Translate(lang, "client.table.never")
 	if link.ExpiresAt != nil && *link.ExpiresAt != "" {
 		expires = *link.ExpiresAt
 	}
@@ -134,18 +140,19 @@ func (p *Printer) PrintLink(link *api.Link) error {
 	}
 	switch p.format {
 	case "csv":
-		return p.writeCSV(linkHeaders, [][]string{linkRow(*link)})
+		return p.writeCSV(linkHeaders, [][]string{linkRow(*link, p.lang)})
 	case "plain":
-		_, err := fmt.Fprintln(p.out, strings.Join(linkRow(*link), "\t"))
-		return p.recordWrite(err)
+		_, err := fmt.Fprintln(p.out, strings.Join(linkRow(*link, p.lang), "\t"))
+		p.recordWrite(err)
+		return err
 	default:
 		return p.writeKeyValue([][2]string{
-			{"Short code", link.ShortCode},
-			{"Short URL", link.ShortURL},
-			{"Destination", link.DestinationURL},
-			{"Clicks", strconv.FormatInt(link.ClickCount, 10)},
-			{"Created", link.CreatedAt},
-			{"Expires", linkRow(*link)[4]},
+			{i18n.Translate(p.lang, "client.table.short_code"), link.ShortCode},
+			{i18n.Translate(p.lang, "client.table.short_url"), link.ShortURL},
+			{i18n.Translate(p.lang, "client.table.destination"), link.DestinationURL},
+			{i18n.Translate(p.lang, "client.table.clicks"), strconv.FormatInt(link.ClickCount, 10)},
+			{i18n.Translate(p.lang, "client.table.created"), link.CreatedAt},
+			{i18n.Translate(p.lang, "client.table.expires"), linkRow(*link, p.lang)[4]},
 		})
 	}
 }
@@ -158,34 +165,36 @@ func (p *Printer) PrintCreatedLink(created *api.CreatedLink) error {
 	}
 	switch p.format {
 	case "csv":
-		row := append(linkRow(created.Link), created.OwnerToken)
+		row := append(linkRow(created.Link, p.lang), created.OwnerToken)
 		return p.writeCSV(append(append([]string{}, linkHeaders...), "OWNER_TOKEN"), [][]string{row})
 	case "plain":
 		if _, err := fmt.Fprintln(p.out, created.ShortURL); err != nil {
-			return p.recordWrite(err)
+			p.recordWrite(err)
+			return err
 		}
 		if created.OwnerToken != "" {
 			if _, err := fmt.Fprintln(p.out, created.OwnerToken); err != nil {
-				return p.recordWrite(err)
+				p.recordWrite(err)
+				return err
 			}
 		}
 		return nil
 	default:
 		rows := [][2]string{
-			{"Short URL", created.ShortURL},
-			{"Short code", created.ShortCode},
-			{"Destination", created.DestinationURL},
-			{"Expires", linkRow(created.Link)[4]},
+			{i18n.Translate(p.lang, "client.table.short_url"), created.ShortURL},
+			{i18n.Translate(p.lang, "client.table.short_code"), created.ShortCode},
+			{i18n.Translate(p.lang, "client.table.destination"), created.DestinationURL},
+			{i18n.Translate(p.lang, "client.table.expires"), linkRow(created.Link, p.lang)[4]},
 		}
 		if created.OwnerToken != "" {
-			rows = append(rows, [2]string{"Owner token", created.OwnerToken})
+			rows = append(rows, [2]string{i18n.Translate(p.lang, "client.table.owner_token"), created.OwnerToken})
 		}
 		if err := p.writeKeyValue(rows); err != nil {
 			return err
 		}
 		if created.OwnerToken != "" && !p.quiet {
 			p.Message("")
-			p.Message("Save the owner token now — it is shown once and cannot be recovered.")
+			p.Message("%s", i18n.Translate(p.lang, "client.table.owner_token_once"))
 		}
 		return nil
 	}
@@ -199,7 +208,7 @@ func (p *Printer) PrintLinks(list *api.LinkList) error {
 
 	rows := make([][]string, 0, len(list.Data))
 	for _, link := range list.Data {
-		rows = append(rows, linkRow(link))
+		rows = append(rows, linkRow(link, p.lang))
 	}
 
 	switch p.format {
@@ -208,13 +217,14 @@ func (p *Printer) PrintLinks(list *api.LinkList) error {
 	case "plain":
 		for _, row := range rows {
 			if _, err := fmt.Fprintln(p.out, strings.Join(row, "\t")); err != nil {
-				return p.recordWrite(err)
+				p.recordWrite(err)
+				return err
 			}
 		}
 		return nil
 	default:
 		if len(rows) == 0 {
-			p.Message("No links found.")
+			p.Message("%s", i18n.Translate(p.lang, "client.table.no_links"))
 			return nil
 		}
 		if err := p.writeTable(linkHeaders, rows); err != nil {
@@ -222,7 +232,7 @@ func (p *Printer) PrintLinks(list *api.LinkList) error {
 		}
 		if !p.quiet {
 			p.Message("")
-			p.Message("Page %d of %d (%d links total)", list.Pagination.Page, list.Pagination.Pages, list.Pagination.Total)
+			p.Message(i18n.Translate(p.lang, "client.table.pagination"), list.Pagination.Page, list.Pagination.Pages, list.Pagination.Total)
 		}
 		return p.outputError()
 	}
@@ -253,8 +263,8 @@ func (p *Printer) PrintStats(stats *api.Stats) error {
 		return nil
 	default:
 		if err := p.writeKeyValue([][2]string{
-			{"Short code", stats.ShortCode},
-			{"Total clicks", strconv.FormatInt(stats.TotalClicks, 10)},
+			{i18n.Translate(p.lang, "client.table.short_code"), stats.ShortCode},
+			{i18n.Translate(p.lang, "client.table.total_clicks"), strconv.FormatInt(stats.TotalClicks, 10)},
 		}); err != nil {
 			return err
 		}
@@ -288,13 +298,31 @@ func (p *Printer) PrintHealth(health *api.Health) error {
 	if done, err := p.structured(health); done {
 		return err
 	}
+	status := health.Status
+	switch strings.ToLower(status) {
+	case "healthy":
+		status = i18n.Translate(p.lang, "health.healthy")
+	case "degraded":
+		status = i18n.Translate(p.lang, "health.degraded")
+	case "unhealthy":
+		status = i18n.Translate(p.lang, "health.unhealthy")
+	}
+	mode := health.Mode
+	switch strings.ToLower(mode) {
+	case "production":
+		mode = i18n.Translate(p.lang, "health.production")
+	case "development":
+		mode = i18n.Translate(p.lang, "health.development")
+	case "debug":
+		mode = i18n.Translate(p.lang, "health.debug")
+	}
 	rows := [][2]string{
-		{"Status", health.Status},
-		{"Project", health.Project.Name},
-		{"Version", health.Version},
-		{"Go version", health.GoVersion},
-		{"Mode", health.Mode},
-		{"Uptime", health.Uptime},
+		{i18n.Translate(p.lang, "client.table.status"), status},
+		{i18n.Translate(p.lang, "client.table.project"), health.Project.Name},
+		{i18n.Translate(p.lang, "client.table.version"), health.Version},
+		{i18n.Translate(p.lang, "client.table.go_version"), health.GoVersion},
+		{i18n.Translate(p.lang, "client.table.mode"), mode},
+		{i18n.Translate(p.lang, "client.table.uptime"), health.Uptime},
 	}
 	switch p.format {
 	case "csv":
@@ -306,7 +334,8 @@ func (p *Printer) PrintHealth(health *api.Health) error {
 	case "plain":
 		for _, row := range rows {
 			if _, err := fmt.Fprintf(p.out, "%s\t%s\n", row[0], row[1]); err != nil {
-				return p.recordWrite(err)
+				p.recordWrite(err)
+				return err
 			}
 		}
 		return nil
@@ -342,7 +371,8 @@ func (p *Printer) writeKeyValue(rows [][2]string) error {
 	for _, row := range rows {
 		label := fmt.Sprintf("%-*s", width, row[0])
 		if _, err := fmt.Fprintf(p.out, "%s  %s\n", p.colorize(pal.Muted, label), row[1]); err != nil {
-			return p.recordWrite(err)
+			p.recordWrite(err)
+			return err
 		}
 	}
 	return nil
@@ -370,7 +400,8 @@ func (p *Printer) writeTable(headers []string, rows [][]string) error {
 
 	pal := p.palette()
 	if _, err := fmt.Fprintln(p.out, p.colorize(pal.Border, border("┌", "┬", "┐", widths))); err != nil {
-		return p.recordWrite(err)
+		p.recordWrite(err)
+		return err
 	}
 
 	cells := make([]string, len(headers))
@@ -378,10 +409,12 @@ func (p *Printer) writeTable(headers []string, rows [][]string) error {
 		cells[i] = pad(header, widths[i])
 	}
 	if _, err := fmt.Fprintln(p.out, p.colorize(pal.Border, "│")+strings.Join(colorCells(p, pal.Primary, cells), p.colorize(pal.Border, "│"))+p.colorize(pal.Border, "│")); err != nil {
-		return p.recordWrite(err)
+		p.recordWrite(err)
+		return err
 	}
 	if _, err := fmt.Fprintln(p.out, p.colorize(pal.Border, border("├", "┼", "┤", widths))); err != nil {
-		return p.recordWrite(err)
+		p.recordWrite(err)
+		return err
 	}
 
 	for _, row := range rows {
@@ -393,12 +426,14 @@ func (p *Printer) writeTable(headers []string, rows [][]string) error {
 			cells[i] = pad(truncate(value, widths[i]), widths[i])
 		}
 		if _, err := fmt.Fprintln(p.out, p.colorize(pal.Border, "│")+strings.Join(cells, p.colorize(pal.Border, "│"))+p.colorize(pal.Border, "│")); err != nil {
-			return p.recordWrite(err)
+			p.recordWrite(err)
+			return err
 		}
 	}
 
 	if _, err := fmt.Fprintln(p.out, p.colorize(pal.Border, border("└", "┴", "┘", widths))); err != nil {
-		return p.recordWrite(err)
+		p.recordWrite(err)
+		return err
 	}
 	return nil
 }

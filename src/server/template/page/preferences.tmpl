@@ -1,7 +1,7 @@
 {{define "content"}}
 <div>
 <header class="page-header"><h1 class="page-title">{{t .Base.Lang "common.preferences"}}</h1><p class="page-lead">{{t .Base.Lang "preferences.page_description"}}</p></header>
-<form method="POST" action="/server/preferences">
+<form method="POST" action="{{path "/server/preferences"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="consent_form" value="1">
 <input type="hidden" name="redirect" value="{{.Base.CurrentPath}}">
@@ -30,7 +30,7 @@
 </form>
 <section class="section-card" aria-labelledby="more-preferences-heading">
 <h2 class="section-card-title" id="more-preferences-heading">{{t .Base.Lang "preferences.more_title"}}</h2>
-<ul class="hub-list">{{range .MorePages}}<li class="hub-item"><a class="hub-link" href="{{.Path}}"><span class="hub-title">{{.Title}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}</ul>
+<ul class="hub-list">{{range .MorePages}}<li class="hub-item"><a class="hub-link" href="{{path .Path}}"><span class="hub-title">{{.Title}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}</ul>
 </section>
 </div>
 {{end}}

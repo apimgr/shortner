@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,12 +27,16 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/blocklist"
 	"github.com/apimgr/shortner/src/cache"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/netutil"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
+	"github.com/apimgr/shortner/src/fqdn"
 	"github.com/apimgr/shortner/src/geoip"
+	"github.com/apimgr/shortner/src/health"
 	"github.com/apimgr/shortner/src/metrics"
 	"github.com/apimgr/shortner/src/notify"
+	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/routecontract"
 	"github.com/apimgr/shortner/src/security"
 	"github.com/apimgr/shortner/src/swagger"
@@ -44,19 +49,36 @@ type Server struct {
 	servers               []*http.Server
 	portErr               error
 	apiRoutes             []registeredAPIRoute
+	registeredRoutes      []registeredAPIRoute
 	listeners             map[string]net.Listener
+	endpoints             []*httpEndpoint
+	serveErrors           chan error
+	stopped               chan struct{}
+	stopOnce              sync.Once
+	lifecycleMu           sync.Mutex
+	timeoutMu             sync.Mutex
+	serverTimeouts        serverTimeouts
+	started               bool
+	closing               bool
 	stats                 *Stats
 	blocks                *BlockStore
 	reportLimiter         *reportLimiter
 	allowlist             *AllowlistLookup
 	resolver              *ProxyResolver
+	startupScheme         string
+	activeRequests        *activeRequestLimiter
+	requestBodyLimit      *atomic.Int64
 	contactDeps           *frontendDeps
+	healthDeps            *healthDeps
 	contactWatcherCancel  context.CancelFunc
 	contactWatcherDone    chan struct{}
 	brandingWatcherCancel context.CancelFunc
 	brandingWatcherDone   chan struct{}
 	brandingState         *brandingStateStore
 	runtimeDeps           *deps
+	torConfigUpdater      interface{ UpdateConfig(config.Tor) error }
+	outputLang            string
+	binaryName            string
 	// overlayServers tracks the AI.md PART 31 overlay backend listeners
 	// (Tor, I2P) started by ServeOverlay so Shutdown can stop them with the
 	// clearnet listener rather than leaving onion traffic being served by a
@@ -65,9 +87,17 @@ type Server struct {
 	overlayServers []*http.Server
 }
 
+type serverTimeouts struct {
+	read  time.Duration
+	write time.Duration
+	idle  time.Duration
+}
+
 // Options configures New.
 type Options struct {
 	Config      *config.Config
+	BinaryName  string
+	OutputLang  string
 	DB          db.Handle
 	Store       *db.Store
 	Cache       cache.Cache
@@ -83,7 +113,8 @@ type Options struct {
 	// TLSConfig, when non-nil, configures HTTPS for the selected listener or
 	// the second listener in an HTTP,HTTPS pair. Built via
 	// src/certmgr.NewTLSConfig using the FQDN resolved from src/fqdn.
-	TLSConfig *tls.Config
+	TLSConfig     *tls.Config
+	StartupScheme string
 	// BoundListeners contains root-bound sockets for privileged ports. Keys
 	// match the configured server Addr and are used after privileges drop.
 	BoundListeners    map[string]net.Listener
@@ -91,12 +122,12 @@ type Options struct {
 	// HTTPChallengeHandler wraps the normal HTTP handler with ACME HTTP-01
 	// challenge handling. It is applied only to the cleartext listener.
 	HTTPChallengeHandler func(http.Handler) http.Handler
-	// GeoIP is the shared lookup manager for country blocking (PART 12
-	// geoIPMiddleware) and click-analytics country/region enrichment (PART
-	// 19). May be nil (e.g. server.geoip.enabled: false), in which case both
-	// consumers fail open per AI.md PART 19's risk-signal rule.
-	GeoIP      *geoip.Manager
-	Blocklists *blocklist.Manager
+	// GeoIP is the shared lookup manager for country policy, content
+	// restrictions, and click analytics (AI.md PART 19). Missing datasets
+	// fail open; production always starts the manager.
+	GeoIP          *geoip.Manager
+	Blocklists     *blocklist.Manager
+	HealthRegistry *health.Registry
 	// Metrics is nil when server.metrics.enabled is false (AI.md PART 20).
 	// When set, its handlers are attached to the shared route contract and
 	// the middleware chain records HTTP/rate-limit/auth metrics.
@@ -135,6 +166,12 @@ type Options struct {
 // called).
 func New(opts Options) *Server {
 	cfg := opts.Config
+	if opts.BinaryName == "" {
+		opts.BinaryName = paths.ProjectName
+	}
+	if opts.OutputLang == "" {
+		opts.OutputLang = cfg.Server.I18N.Language()
+	}
 	secretKeys := opts.SecretKeys
 	if secretKeys == nil {
 		cookieKey, _ := security.GenerateSecret(32)
@@ -147,12 +184,23 @@ func New(opts Options) *Server {
 	}
 
 	resolver := NewProxyResolver(cfg.Server.TrustedProxies.Additional)
+	startupHost := fqdn.GetFQDNOptional()
+	startupPort := strings.TrimSpace(strings.Split(cfg.Server.Port, ",")[0])
+	startupScheme := opts.StartupScheme
+	if len(strings.Split(strings.TrimSpace(cfg.Server.Port), ",")) == 2 {
+		startupScheme = "http"
+	}
+	if startupScheme == "" {
+		startupScheme = "http"
+	}
+	resolver.SetStartupOrigin(startupScheme, startupHost, startupPort, cfg.Server.BaseURL)
 	allowlist := NewAllowlistLookup(cfg.Server.Security.Allowlist)
 	blocks := NewBlockStore(cfg.Server.Security.BlockedIPs, opts.AuditLog)
 	d := &deps{
 		sqlDB:           opts.DB,
 		store:           opts.Store,
 		resolver:        resolver,
+		activeRequests:  newActiveRequestLimiter(cfg.Server.Limits.MaxActiveRequests),
 		rateLimiter:     newRateLimiter(cfg.Server.RateLimit, opts.Cache, opts.Metrics, opts.InstallSecret, opts.DB),
 		stats:           stats,
 		access:          opts.AccessLog,
@@ -176,33 +224,29 @@ func New(opts Options) *Server {
 	}
 
 	r := chi.NewRouter()
-	r.MethodNotAllowed(http.HandlerFunc(mcpMethodNotAllowed))
+	r.MethodNotAllowed(methodNotAllowedHandler(r, mcpMethodNotAllowed))
 	brandState := newBrandingStateStore(cfg)
-
 	hd := &healthDeps{
-		sqlDB:        opts.DB,
-		cacheStatus:  opts.CacheHealth,
-		store:        opts.Store,
-		scheduler:    opts.Scheduler,
-		dataDir:      opts.DataDir,
-		startTime:    opts.StartTime,
-		stats:        stats,
-		version:      opts.Version,
-		commit:       opts.CommitID,
-		buildDate:    opts.BuildDate,
-		geoip:        cfg.Server.GeoIP.Enabled,
-		geoipDir:     cfg.Server.GeoIP.Dir,
-		geoipDBs:     cfg.Server.GeoIP.Databases,
-		geoipManager: opts.GeoIP,
-		blocklists:   opts.Blocklists,
-		tor:          opts.Tor,
-		i2p:          opts.I2P,
-		branding:     brandState,
-		torExpose:    cfg.Server.Tor.Expose,
-		i2pExpose:    cfg.Server.I2P.Expose,
+		sqlDB:           opts.DB,
+		cacheStatus:     opts.CacheHealth,
+		store:           opts.Store,
+		scheduler:       opts.Scheduler,
+		dataDir:         opts.DataDir,
+		startTime:       opts.StartTime,
+		stats:           stats,
+		version:         opts.Version,
+		commit:          opts.CommitID,
+		buildDate:       opts.BuildDate,
+		datasetRegistry: opts.HealthRegistry,
+		tor:             opts.Tor,
+		i2p:             opts.I2P,
+		branding:        brandState,
+		torExpose:       cfg.Server.Tor.Expose,
+		i2pExpose:       cfg.Server.I2P.Expose,
 	}
+	hd.refreshHealthChecks(context.Background(), true)
 
-	ld := &linkDeps{sqlDB: opts.DB, resolver: resolver, cfg: cfg, log: opts.AccessLog, geo: opts.GeoIP}
+	ld := &linkDeps{sqlDB: opts.DB, resolver: resolver, cfg: cfg, log: opts.AccessLog, geo: opts.GeoIP, geoCfg: cfg.Server.GeoIP}
 	if tokenKey, err := config.DecodeEncryptionKey(cfg); err == nil {
 		ld.tokenKey = tokenKey
 		d.tokenKey = tokenKey
@@ -236,7 +280,7 @@ func New(opts Options) *Server {
 	}
 	registerDebugRoutes(r, d, opts.Scheduler, cfg.Server.Cache.Type, opts.Cache)
 	if manager, ok := opts.Tor.(torController); ok {
-		registerTorControlRoutes(r, manager, cfg.Server.Tor, tor.Dirs{Config: opts.ConfigDir, Data: opts.DataDir})
+		registerTorControlRoutes(r, manager, brandState, tor.Dirs{Config: opts.ConfigDir, Data: opts.DataDir})
 	}
 
 	routeRegistry := swagger.RouteRegistry()
@@ -247,6 +291,7 @@ func New(opts Options) *Server {
 		}
 	}
 	fd.routes = routeRegistry
+	apiRootHandler := apiResponseFormatMiddlewareWithRegistry(http.HandlerFunc(contractHandlers["getVersionedAPIRoot"]), routeRegistry)
 	if cfg.Server.Healthz.Root.Enabled {
 		mountContractRoutes(r, routeRegistry, func(path string) bool { return path == "/healthz" })
 	}
@@ -261,17 +306,16 @@ func New(opts Options) *Server {
 		})
 		mountContractRoutes(cli, routeRegistry, func(path string) bool { return strings.HasPrefix(path, "/cli/binaries/") })
 	})
+	mountUnversionedAPIRoutes(r, routeRegistry)
 	r.Route("/api", func(api chi.Router) {
 		api.Use(func(next http.Handler) http.Handler {
 			return apiResponseFormatMiddlewareWithRegistry(next, routeRegistry)
-		})
-		mountContractRoutes(api, routeRegistry, func(path string) bool {
-			return strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/api/{api_version}/")
 		})
 		api.Route("/{api_version}", func(v chi.Router) {
 			mountVersionedAPIRoutes(v, routeRegistry)
 		})
 	})
+	r.Get("/api/{api_version}", apiRootHandler.ServeHTTP)
 	wk := &wellKnownDeps{
 		cfg:                   cfg,
 		resolver:              resolver,
@@ -285,7 +329,7 @@ func New(opts Options) *Server {
 	wk.registerWellKnownRoutes(r)
 
 	(&sitemapDeps{cfg: cfg, resolver: resolver, startTime: opts.StartTime, sqlDB: opts.DB, configDir: opts.ConfigDir, cacheDir: opts.CacheDir, branding: brandState}).registerSitemapRoutes(r)
-	registerPWARoutes(r, opts.Version, opts.CommitID, brandState)
+	registerPWARoutes(r, opts.Version, opts.CommitID, brandState, resolver)
 
 	fd.registerFrontendRoutes(r, hd, ld)
 	r.Get("/server/preferences", fd.preferencesHandler)
@@ -334,19 +378,23 @@ func New(opts Options) *Server {
 	writeTimeout, _ := config.ParseDuration(cfg.Server.Limits.WriteTimeout, 30*time.Second)
 	idleTimeout, _ := config.ParseDuration(cfg.Server.Limits.IdleTimeout, 120*time.Second)
 	maxBodySize, _ := config.ParseSize(cfg.Server.Limits.MaxBodySize, 10<<20)
+	requestBodyLimit := &atomic.Int64{}
+	requestBodyLimit.Store(maxBodySize)
 
 	limitedHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		req.Body = http.MaxBytesReader(w, req.Body, maxBodySize)
+		req.Body = http.MaxBytesReader(w, req.Body, requestBodyLimit.Load())
 		handler.ServeHTTP(w, req)
 	})
 	frontendHandler := frontendTextMiddleware(limitedHandler)
 
 	ports, portErr := parsePortSetting(cfg.Server.Port)
-	httpHandler := http.Handler(buildStampMiddleware(assetStamp(opts.Version, opts.CommitID), frontendHandler))
+	httpHandler := http.Handler(RecoverMiddleware(buildStampMiddleware(assetStamp(opts.Version, opts.CommitID), frontendHandler)))
 	if opts.HTTPChallengeHandler != nil {
 		httpHandler = opts.HTTPChallengeHandler(httpHandler)
 	}
+	httpHandler = headMethodMiddleware(httpHandler)
 	httpHandler = RecoverMiddleware(httpHandler)
+	httpHandler = baseURLMiddleware(resolver)(httpHandler)
 	newHTTPServer := func(port string, handler http.Handler, tlsConfig *tls.Config) *http.Server {
 		return &http.Server{
 			Addr:         net.JoinHostPort(strings.Trim(cfg.Server.Listen, "[]"), port),
@@ -358,19 +406,30 @@ func New(opts Options) *Server {
 		}
 	}
 	s := &Server{
-		stats:         stats,
-		reportLimiter: rd.limiter,
-		blocks:        blocks,
-		allowlist:     allowlist,
-		resolver:      resolver,
-		portErr:       portErr,
-		listeners:     opts.BoundListeners,
-		apiRoutes:     collectAPIRoutes(r),
-		contactDeps:   fd,
-		brandingState: brandState,
-		runtimeDeps:   d,
+		stats:            stats,
+		reportLimiter:    rd.limiter,
+		blocks:           blocks,
+		allowlist:        allowlist,
+		resolver:         resolver,
+		activeRequests:   d.activeRequests,
+		requestBodyLimit: requestBodyLimit,
+		startupScheme:    startupScheme,
+		portErr:          portErr,
+		listeners:        opts.BoundListeners,
+		serveErrors:      make(chan error, 4),
+		stopped:          make(chan struct{}),
+		serverTimeouts:   serverTimeouts{read: readTimeout, write: writeTimeout, idle: idleTimeout},
+		apiRoutes:        collectAPIRoutes(r),
+		registeredRoutes: collectRegisteredRoutes(r),
+		contactDeps:      fd,
+		healthDeps:       hd,
+		brandingState:    brandState,
+		runtimeDeps:      d,
+		torConfigUpdater: torConfigUpdaterFrom(opts.Tor),
+		outputLang:       opts.OutputLang,
+		binaryName:       opts.BinaryName,
 	}
-	appHandler := RecoverMiddleware(buildStampMiddleware(assetStamp(opts.Version, opts.CommitID), frontendHandler))
+	appHandler := headMethodMiddleware(RecoverMiddleware(buildStampMiddleware(assetStamp(opts.Version, opts.CommitID), frontendHandler)))
 	switch {
 	case portErr != nil:
 		s.httpServer = newHTTPServer("0", appHandler, nil)
@@ -408,6 +467,96 @@ func New(opts Options) *Server {
 	return s
 }
 
+func torConfigUpdaterFrom(value any) interface{ UpdateConfig(config.Tor) error } {
+	updater, _ := value.(interface{ UpdateConfig(config.Tor) error })
+	return updater
+}
+
+// BuildStartupURL builds an absolute URL from the server's current configured
+// origin, or reports unresolved when startup has no safe public host.
+func (s *Server) BuildStartupURL(path string) (string, bool) {
+	return s.resolver.BuildStartupURL(path)
+}
+
+func (s *Server) BuildStartupURLVariant(proto, port, path string) (string, bool) {
+	return s.resolver.BuildStartupURLVariant(proto, port, path)
+}
+
+func (s *Server) refreshStartupOrigin(cfg *config.Config) {
+	port := strings.TrimSpace(strings.Split(cfg.Server.Port, ",")[0])
+	if s.resolver != nil {
+		s.resolver.SetStartupOrigin(s.startupScheme, fqdn.GetFQDNOptional(), port, cfg.Server.BaseURL)
+	}
+	if s.activeRequests != nil {
+		s.activeRequests.SetLimit(cfg.Server.Limits.MaxActiveRequests)
+	}
+	if s.requestBodyLimit != nil {
+		if size, err := config.ParseSize(cfg.Server.Limits.MaxBodySize, 10<<20); err == nil {
+			s.requestBodyLimit.Store(size)
+		}
+	}
+	readTimeout, _ := config.ParseDuration(cfg.Server.Limits.ReadTimeout, 30*time.Second)
+	writeTimeout, _ := config.ParseDuration(cfg.Server.Limits.WriteTimeout, 30*time.Second)
+	idleTimeout, _ := config.ParseDuration(cfg.Server.Limits.IdleTimeout, 120*time.Second)
+	s.applyServerTimeouts(serverTimeouts{read: readTimeout, write: writeTimeout, idle: idleTimeout})
+}
+
+func (s *Server) applyServerTimeouts(next serverTimeouts) {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	s.timeoutMu.Lock()
+	previous := s.serverTimeouts
+	s.serverTimeouts = next
+	s.timeoutMu.Unlock()
+	if !s.started || s.closing || previous == next {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, endpoint := range s.endpoints {
+		old := endpoint.activeServer()
+		updated := &http.Server{
+			Addr:                         old.Addr,
+			Handler:                      old.Handler,
+			DisableGeneralOptionsHandler: old.DisableGeneralOptionsHandler,
+			TLSConfig:                    old.TLSConfig,
+			ReadTimeout:                  next.read,
+			ReadHeaderTimeout:            old.ReadHeaderTimeout,
+			WriteTimeout:                 next.write,
+			IdleTimeout:                  next.idle,
+			MaxHeaderBytes:               old.MaxHeaderBytes,
+			TLSNextProto:                 old.TLSNextProto,
+			ConnState:                    old.ConnState,
+			ErrorLog:                     old.ErrorLog,
+			BaseContext:                  old.BaseContext,
+			ConnContext:                  old.ConnContext,
+		}
+		if err := endpoint.swap(updated, ctx); err != nil {
+			s.logServerTimeoutReloadError(err)
+		}
+	}
+}
+
+func (s *Server) logServerTimeoutReloadError(err error) {
+	if s.contactDeps == nil || s.contactDeps.audit == nil {
+		return
+	}
+	_ = s.contactDeps.audit.Write(applog.Entry{
+		Time: time.Now().UTC(), Event: "config.reload_failed", Category: "system",
+		Severity: applog.SeverityWarn,
+		Details:  map[string]any{"area": "server.limits.timeouts", "error_category": "graceful_drain", "error": err.Error()},
+		Result:   applog.ResultFailure,
+	})
+}
+
+func (s *Server) RefreshStartupOrigin() {
+	if s.runtimeDeps != nil {
+		if cfg := s.runtimeDeps.currentConfig(); cfg != nil {
+			s.refreshStartupOrigin(cfg)
+		}
+	}
+}
+
 // apiRouteHandlers attaches runtime handlers to the API route contracts. The
 // route metadata is declared once by swagger.RouteRegistry; this map contains
 // only the runtime dependencies needed to serve those contracts.
@@ -422,14 +571,15 @@ func apiRouteHandlers(fd *frontendDeps, hd *healthDeps, ld *linkDeps, rd *report
 	cli.i2p = opts.I2P
 	mcpEndpoint := mcpHandler(fd, middlewareHandler)
 	handlers := map[string]http.HandlerFunc{
+		"getHomepage":             fd.homepageAPIHandler,
 		"getRootHealth":           hd.healthHandler(),
 		"getAPIHealth":            hd.healthHandler(),
+		"getVersionedAPIRoot":     cli.autodiscoverHandler,
 		"getCLIAutodiscover":      cli.autodiscoverHandler,
-		"headCLIAutodiscover":     cli.autodiscoverHandler,
 		"downloadCLIBinary":       cli.binaryHandler,
-		"headCLIBinary":           cli.binaryHandler,
 		"getOpenAPIAlias":         openAPIHandler(fd).ServeHTTP,
 		"executeGraphQLAlias":     graphql.ServeHTTP,
+		"executeGraphQLAliasGet":  graphql.ServeHTTP,
 		"handleMCPAlias":          mcpEndpoint.ServeHTTP,
 		"handleRootMCP":           mcpEndpoint.ServeHTTP,
 		"getHealth":               hd.healthHandler(),
@@ -513,6 +663,17 @@ func mountContractRoutes(router chi.Router, registry *routecontract.Registry, in
 	}
 }
 
+func mountUnversionedAPIRoutes(router chi.Router, registry *routecontract.Registry) {
+	for _, route := range registry.Snapshot() {
+		if !strings.HasPrefix(route.Path, "/api/") || route.Path == "/api/{api_version}" ||
+			strings.HasPrefix(route.Path, "/api/{api_version}/") || route.Handler == nil {
+			continue
+		}
+		handler := apiResponseFormatMiddlewareWithRegistry(route.Handler, registry)
+		router.Method(route.Method, route.Path, handler)
+	}
+}
+
 // mountVersionedAPIRoutes mounts only routes present in the shared route
 // contract. The enclosing /api router supplies API response negotiation and
 // this router supplies the {api_version} segment.
@@ -560,9 +721,28 @@ type registeredAPIRoute struct {
 func collectAPIRoutes(r chi.Router) []registeredAPIRoute {
 	seen := make(map[registeredAPIRoute]struct{})
 	_ = chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if !strings.HasPrefix(route, "/api/") && !strings.HasPrefix(route, "/cli/") && route != "/healthz" && route != "/metrics" && !strings.HasPrefix(route, "/metrics/") && route != "/server/metrics" && !strings.HasPrefix(route, "/server/metrics/") && route != "/{slug}" && route != "/{slug}/stats" {
+		if !strings.HasPrefix(route, "/api/") && !strings.HasPrefix(route, "/cli/") && route != "/mcp" && route != "/healthz" && route != "/metrics" && !strings.HasPrefix(route, "/metrics/") && route != "/server/metrics" && !strings.HasPrefix(route, "/server/metrics/") && route != "/{slug}" && route != "/{slug}/stats" {
 			return nil
 		}
+		seen[registeredAPIRoute{Method: strings.ToLower(method), Path: route}] = struct{}{}
+		return nil
+	})
+	result := make([]registeredAPIRoute, 0, len(seen))
+	for route := range seen {
+		result = append(result, route)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Path == result[j].Path {
+			return result[i].Method < result[j].Method
+		}
+		return result[i].Path < result[j].Path
+	})
+	return result
+}
+
+func collectRegisteredRoutes(r chi.Router) []registeredAPIRoute {
+	seen := make(map[registeredAPIRoute]struct{})
+	_ = chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		seen[registeredAPIRoute{Method: strings.ToLower(method), Path: route}] = struct{}{}
 		return nil
 	})
@@ -601,37 +781,84 @@ func parsePortSetting(value string) ([]string, error) {
 // a TLS-enabled single listener serves HTTPS. Certificates are supplied
 // dynamically through TLSConfig.GetCertificate.
 func (s *Server) Start() error {
+	s.lifecycleMu.Lock()
 	if s.portErr != nil {
+		s.lifecycleMu.Unlock()
 		return s.portErr
 	}
-	if len(s.servers) == 1 {
-		return serve(s.servers[0], s.listeners[s.servers[0].Addr])
+	if s.started || s.closing {
+		s.lifecycleMu.Unlock()
+		return fmt.Errorf("server: cannot start a server that is already started or shutting down")
 	}
-	errCh := make(chan error, len(s.servers))
+	if s.listeners == nil {
+		s.listeners = make(map[string]net.Listener)
+	}
 	for _, srv := range s.servers {
-		go func(server *http.Server) { errCh <- serve(server, s.listeners[server.Addr]) }(srv)
-	}
-	firstErr := <-errCh
-	if firstErr != nil {
-		_ = s.shutdownServers()
-		return firstErr
-	}
-	for range s.servers[1:] {
-		if err := <-errCh; err != nil {
-			_ = s.shutdownServers()
-			return err
+		listener := s.listeners[srv.Addr]
+		if listener == nil {
+			var fallback bool
+			var err error
+			listener, fallback, err = netutil.ListenTCP(srv.Addr)
+			if err != nil {
+				s.lifecycleMu.Unlock()
+				_ = s.shutdownServers()
+				return fmt.Errorf("server: listen %s: %w", srv.Addr, err)
+			}
+			if fallback {
+				s.warnIPv4ListenerFallback()
+			}
+			srv.Addr = listener.Addr().String()
+			s.listeners[srv.Addr] = listener
 		}
+		s.timeoutMu.Lock()
+		srv.ReadTimeout = s.serverTimeouts.read
+		srv.WriteTimeout = s.serverTimeouts.write
+		srv.IdleTimeout = s.serverTimeouts.idle
+		s.timeoutMu.Unlock()
+		s.endpoints = append(s.endpoints, newHTTPSEndpoint(srv, listener, s.serveErrors))
 	}
+	s.started = true
+	for _, endpoint := range s.endpoints {
+		endpoint.start()
+	}
+	s.lifecycleMu.Unlock()
+	select {
+	case err := <-s.serveErrors:
+		_ = s.shutdownServers()
+		return err
+	case <-s.stopped:
+		return nil
+	}
+}
+
+// RefreshHealthChecks refreshes the scheduled public health snapshot. Core
+// probes run every call; dataset checks are bounded to once per minute unless
+// a data update explicitly requests an immediate refresh.
+func (s *Server) RefreshHealthChecks(ctx context.Context) error {
+	if s == nil || s.healthDeps == nil {
+		return nil
+	}
+	s.healthDeps.refreshHealthChecks(ctx, false)
 	return nil
 }
 
-func serve(server *http.Server, listener net.Listener) error {
+// RefreshHealthDatasets immediately refreshes registered dataset statuses
+// after their backing files or loaded managers change.
+func (s *Server) RefreshHealthDatasets(_ context.Context) error {
+	if s == nil || s.healthDeps == nil {
+		return nil
+	}
+	s.healthDeps.refreshDatasetChecks()
+	return nil
+}
+
+func serve(server *http.Server, listener net.Listener, fallbackWarning func()) error {
 	var err error
 	if listener == nil {
 		var fallback bool
 		listener, fallback, err = netutil.ListenTCP(server.Addr)
 		if err == nil && fallback {
-			warnIPv4ListenerFallback()
+			fallbackWarning()
 		}
 		if err == nil {
 			server.Addr = listener.Addr().String()
@@ -650,10 +877,14 @@ func serve(server *http.Server, listener net.Listener) error {
 
 var ipv4ListenerFallbackWarning sync.Once
 
-func warnIPv4ListenerFallback() {
+func (s *Server) warnIPv4ListenerFallback() {
 	ipv4ListenerFallbackWarning.Do(func() {
-		fmt.Fprintln(os.Stderr, "shortner: warning: IPv6 is unavailable; listening on IPv4 address 0.0.0.0")
+		fmt.Fprintln(os.Stderr, ipv4ListenerFallbackWarningText(s.binaryName, s.outputLang))
 	})
+}
+
+func ipv4ListenerFallbackWarningText(binaryName, lang string) string {
+	return i18n.TranslateFormat(lang, "cli.startup.ipv4_fallback", map[string]string{"binary_name": binaryName})
 }
 
 // Shutdown gracefully stops the server, waiting up to 30s for in-flight
@@ -670,12 +901,15 @@ func (s *Server) Shutdown() error {
 		s.brandingWatcherCancel()
 		<-s.brandingWatcherDone
 	}
-	var errs []error
-	for _, server := range s.servers {
-		if err := server.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errs = append(errs, err)
+	s.lifecycleMu.Lock()
+	s.closing = true
+	s.stopOnce.Do(func() {
+		if s.stopped != nil {
+			close(s.stopped)
 		}
-	}
+	})
+	errs := s.shutdownEndpointsLocked(ctx)
+	s.lifecycleMu.Unlock()
 	if err := s.stats.Stop(ctx); err != nil {
 		errs = append(errs, fmt.Errorf("flush request statistics: %w", err))
 	}
@@ -695,13 +929,39 @@ func (s *Server) Shutdown() error {
 func (s *Server) shutdownServers() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	s.lifecycleMu.Lock()
+	s.closing = true
+	s.stopOnce.Do(func() {
+		if s.stopped != nil {
+			close(s.stopped)
+		}
+	})
+	errs := s.shutdownEndpointsLocked(ctx)
+	s.lifecycleMu.Unlock()
+	return errors.Join(errs...)
+}
+
+func (s *Server) shutdownEndpointsLocked(ctx context.Context) []error {
 	var errs []error
-	for _, server := range s.servers {
-		if err := server.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errs = append(errs, err)
+	if len(s.endpoints) > 0 {
+		for _, endpoint := range s.endpoints {
+			if err := endpoint.shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errs = append(errs, err)
+			}
+		}
+	} else {
+		for _, listener := range s.listeners {
+			if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				errs = append(errs, err)
+			}
+		}
+		for _, server := range s.servers {
+			if err := server.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errs = append(errs, err)
+			}
 		}
 	}
-	return errors.Join(errs...)
+	return errs
 }
 
 // ReleaseExpiredBlocks drops every temporary IP block whose window has

@@ -5,11 +5,14 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/fqdn"
 )
 
 func (s *Server) startBrandingConfigWatcher(configPath, dbPath string) {
@@ -42,10 +45,103 @@ func (s *Server) startBrandingConfigWatcher(configPath, dbPath string) {
 			for _, warning := range config.ValidateBranding(loaded) {
 				s.logBrandingConfigWarning(warning)
 			}
-			s.brandingState.store(loaded)
+			s.applyReloadedConfig(loaded)
 			lastSignature, lastFailed = signature, ""
 		}
 	}()
+}
+
+func (s *Server) applyReloadedConfig(loaded *config.Config) {
+	if loaded == nil {
+		return
+	}
+	previous := s.brandingState.load(nil)
+	var previousConfig *config.Config
+	if previous != nil {
+		previousConfig = previous.Config
+	}
+	s.brandingState.store(loaded)
+	s.refreshStartupOrigin(loaded)
+	if s.runtimeDeps != nil {
+		if s.runtimeDeps.rateLimiter != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.RateLimit, loaded.Server.RateLimit)) {
+			s.runtimeDeps.rateLimiter.SetConfig(loaded.Server.RateLimit)
+		}
+		if s.runtimeDeps.access != nil && (previousConfig == nil || previousConfig.Server.Logs.Level != loaded.Server.Logs.Level) {
+			s.runtimeDeps.access.SetLevel(configLogLevel(loaded.Server.Logs.Level))
+		}
+		if s.runtimeDeps.notifier != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.Notifications.Email, loaded.Server.Notifications.Email) || !reflect.DeepEqual(previousConfig.Server.Contact, loaded.Server.Contact)) {
+			s.runtimeDeps.notifier.ReloadSettings(loaded.Server.Notifications.Email, loaded.Server.Contact, fqdn.GetFQDNOptional())
+		}
+	}
+	if previousConfig != nil {
+		if !reflect.DeepEqual(previousConfig.Server.Tor, loaded.Server.Tor) && s.torConfigUpdater != nil {
+			if err := s.torConfigUpdater.UpdateConfig(loaded.Server.Tor); err != nil {
+				s.logRuntimeConfigReloadError("server.tor", "overlay_restart")
+			}
+		}
+		restartRequired := make([]string, 0, 6)
+		if previousConfig.Server.Port != loaded.Server.Port {
+			restartRequired = append(restartRequired, "server.port")
+		}
+		if previousConfig.Server.Listen != loaded.Server.Listen {
+			restartRequired = append(restartRequired, "server.address")
+		}
+		if !reflect.DeepEqual(previousConfig.Server.Database, loaded.Server.Database) {
+			restartRequired = append(restartRequired, "server.database.*")
+		}
+		previousTLS, nextTLS := previousConfig.Server.TLS, loaded.Server.TLS
+		previousTLS.LetsEncrypt = config.LetsEncryptTLS{}
+		nextTLS.LetsEncrypt = config.LetsEncryptTLS{}
+		if !reflect.DeepEqual(previousTLS, nextTLS) {
+			restartRequired = append(restartRequired, "server.ssl.*")
+		}
+		if previousConfig.Server.Daemonize != loaded.Server.Daemonize {
+			restartRequired = append(restartRequired, "server.daemonize")
+		}
+		if previousConfig.Server.PIDFile != loaded.Server.PIDFile {
+			restartRequired = append(restartRequired, "server.pidfile")
+		}
+		if len(restartRequired) > 0 {
+			s.logRestartRequiredConfig(restartRequired)
+		}
+	}
+}
+
+func (s *Server) logRuntimeConfigReloadError(area, category string) {
+	if s.contactDeps == nil || s.contactDeps.audit == nil {
+		return
+	}
+	_ = s.contactDeps.audit.Write(applog.Entry{
+		Time: time.Now().UTC(), Event: "config.reload_failed", Category: "system",
+		Severity: applog.SeverityWarn,
+		Details:  map[string]any{"area": area, "error_category": category},
+		Result:   applog.ResultFailure,
+	})
+}
+
+func configLogLevel(value string) applog.Level {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "debug":
+		return applog.LevelDebug
+	case "warn", "warning":
+		return applog.LevelWarn
+	case "error":
+		return applog.LevelError
+	default:
+		return applog.LevelInfo
+	}
+}
+
+func (s *Server) logRestartRequiredConfig(settings []string) {
+	if s.contactDeps == nil || s.contactDeps.audit == nil {
+		return
+	}
+	_ = s.contactDeps.audit.Write(applog.Entry{
+		Time: time.Now().UTC(), Event: "config.restart_required", Category: "system",
+		Severity: applog.SeverityWarn,
+		Details:  map[string]any{"settings": settings},
+		Result:   applog.ResultFailure,
+	})
 }
 
 func (s *Server) logBrandingConfigWarning(message string) {

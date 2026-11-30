@@ -1,12 +1,81 @@
 package config
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestMigrateLegacyDNSCredentialsEncryptsAndFlattensValues(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	plain := `{"CF_DNS_API_TOKEN":"private-token"}`
+	key := []byte(strings.Repeat("k", 32))
+	sealed, err := encryptDNSCredential(key, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("server:\n  ssl:\n    letsencrypt:\n      dns_provider: cloudflare\n      credentials_encrypted: "+sealed+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Default("")
+	cfg.Server.Security.EncryptionKey = base64.StdEncoding.EncodeToString(key)
+	cfg.Server.TLS.LetsEncrypt.DNSProvider = "cloudflare"
+	if err := MigrateLegacyDNSCredentials(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.TLS.LetsEncrypt.DNSCredentials["CF_DNS_API_TOKEN"] == "" || cfg.Server.TLS.LetsEncrypt.DNSCredentials["CF_DNS_API_TOKEN"] == "private-token" {
+		t.Fatal("legacy credential was not stored encrypted under its flat lego field")
+	}
+	stored, err := os.ReadFile(filepath.Join(dir, "secrets.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stored), "private-token") || !strings.Contains(string(stored), "CF_DNS_API_TOKEN") {
+		t.Fatalf("secrets.yml has incorrect credential contents: %s", stored)
+	}
+	updated, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(updated), "credentials_encrypted") || strings.Contains(string(updated), "private-token") {
+		t.Fatal("legacy DNS credential remains in server.yml")
+	}
+	if !strings.Contains(string(updated), "dns_provider: cloudflare") {
+		t.Fatal("provider was not retained separately")
+	}
+}
+
+func TestMigrateLegacyDNSCredentialsFailurePreservesSourceAndBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	original := []byte("server:\n  ssl:\n    dns01:\n      credentials_encrypted: enc:v1:invalid\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Default("")
+	cfg.Server.Security.EncryptionKey = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
+	cfg.Server.TLS.LetsEncrypt.DNSProvider = "cloudflare"
+	if err := MigrateLegacyDNSCredentials(path, cfg); err == nil {
+		t.Fatal("expected failed legacy credential migration")
+	}
+	for _, name := range []string{"server.yml", "server.yml.bak"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if string(data) != string(original) {
+			t.Fatalf("%s changed after failed migration", name)
+		}
+	}
+	if !DNSMigrationDegraded() {
+		t.Fatal("failed migration did not mark configuration health degraded")
+	}
+	dnsMigrationDegraded.Store(false)
+}
 
 func TestDefault(t *testing.T) {
 	cfg := Default("/tmp/db")
@@ -40,6 +109,35 @@ func TestDefault(t *testing.T) {
 		MaxLinks: 10, RejectMarkup: true, Strikes: 3, BanHours: 24, DuplicateWindowHours: 24,
 	}) {
 		t.Errorf("Contact.Antispam = %+v, want spec defaults", cfg.Server.Contact.Antispam)
+	}
+}
+
+func TestValidateGeoIPRemovesInvalidPolicyEntries(t *testing.T) {
+	cfg := Default("")
+	cfg.Server.GeoIP.UnknownBehavior = "block"
+	cfg.Server.GeoIP.DenyCountries = []string{"US", "usa"}
+	cfg.Server.GeoIP.ContentRestrictions = map[string][]string{"us": {"link:12", "link:slug"}, "BAD!": {"link:1"}}
+	warnings := ValidateGeoIP(cfg)
+	if cfg.Server.GeoIP.UnknownBehavior != "allow" || !reflect.DeepEqual(cfg.Server.GeoIP.DenyCountries, []string{"US"}) {
+		t.Fatalf("validated GeoIP policy = %+v", cfg.Server.GeoIP)
+	}
+	if !reflect.DeepEqual(cfg.Server.GeoIP.ContentRestrictions, map[string][]string{"US": {"link:12"}}) {
+		t.Fatalf("content restrictions = %#v", cfg.Server.GeoIP.ContentRestrictions)
+	}
+	if len(warnings) != 4 {
+		t.Fatalf("warnings = %d, want 4: %v", len(warnings), warnings)
+	}
+}
+
+func TestValidateGeoIPCombinesCaseFoldedSelectors(t *testing.T) {
+	cfg := Default("")
+	cfg.Server.GeoIP.ContentRestrictions = map[string][]string{
+		"us": {"link:12"},
+		"US": {"link:13"},
+	}
+	ValidateGeoIP(cfg)
+	if !reflect.DeepEqual(cfg.Server.GeoIP.ContentRestrictions, map[string][]string{"US": {"link:13", "link:12"}}) {
+		t.Fatalf("content restrictions = %#v", cfg.Server.GeoIP.ContentRestrictions)
 	}
 }
 
@@ -246,6 +344,38 @@ func TestMigrateAreaFilesPreservesValuesAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestMigrateAreaFilesKeepsDropInPathPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	if err := os.Mkdir(filepath.Join(dir, "yaml.d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := "server:\n  branding:\n    title: Base title\n    description: Base description\n"
+	override := "server:\n  branding:\n    title: Drop-in title\n"
+	if err := os.WriteFile(path, []byte(base), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dropIn := filepath.Join(dir, "yaml.d", "50-custom.yml")
+	if err := os.WriteFile(dropIn, []byte(override), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateAreaFiles(path); err != nil {
+		t.Fatal(err)
+	}
+	currentOverride, err := os.ReadFile(dropIn)
+	if err != nil || string(currentOverride) != override {
+		t.Fatal("migration changed the overriding drop-in")
+	}
+	area, err := os.ReadFile(filepath.Join(dir, "yaml.d", "branding.yml"))
+	if err != nil || strings.Contains(string(area), "Drop-in title") || !strings.Contains(string(area), "Base description") {
+		t.Fatal("area migration did not move only non-overridden base values")
+	}
+	cfg, err := Load(path, "/unused")
+	if err != nil || cfg.Server.Branding.Title != "Drop-in title" || cfg.Server.Branding.Description != "Base description" {
+		t.Fatal("configuration precedence changed after area migration")
+	}
+}
+
 func TestMigrateTopLevelCLISettingsToMaintenanceArea(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yml")
@@ -271,7 +401,7 @@ func TestMigrateTopLevelCLISettingsToMaintenanceArea(t *testing.T) {
 func TestMigrateAreaFilesRenamesLegacyKeys(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yml")
-	legacy := "server:\n  title: Legacy title\n  pages:\n    about:\n      content: Legacy about\n  logging:\n    level: debug\n  schedule:\n    tasks:\n      cleanup:\n        enabled: true\n        schedule: '@daily'\n        old_key: remove\nweb:\n  ui:\n    favicon: old.ico\n"
+	legacy := "server:\n  title: Legacy title\n  pages:\n    about:\n      content: Legacy about\n  logging:\n    level: debug\n  schedule:\n    geoip_update: '@daily'\nweb:\n  ui:\n    favicon: old.ico\n"
 	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -287,8 +417,28 @@ func TestMigrateAreaFilesRenamesLegacyKeys(t *testing.T) {
 		t.Fatalf("logs migration = %q, err %v", logs, err)
 	}
 	maintenance, err := os.ReadFile(filepath.Join(dir, "yaml.d", "maintenance.yml"))
-	if err != nil || strings.Contains(string(maintenance), "old_key") || !strings.Contains(string(maintenance), "@daily") {
+	if err != nil || !strings.Contains(string(maintenance), "geoip_update:") || !strings.Contains(string(maintenance), "@daily") {
 		t.Fatalf("maintenance migration = %q, err %v", maintenance, err)
+	}
+}
+
+func TestLegacyScheduleUnknownAndMalformedValuesRemainBackedUp(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	legacy := "server:\n  schedule:\n    invented_task: '@daily'\n    geoip_update: 'not a schedule'\n"
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateAreaFiles(path); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.ReadFile(path + ".bak")
+	if err != nil || string(backup) != legacy {
+		t.Fatal("unknown legacy schedules were not preserved in the migration backup")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(current), "invented_task") || !strings.Contains(string(current), "not a schedule") {
+		t.Fatal("unknown or malformed legacy schedules were removed from server.yml")
 	}
 }
 
@@ -425,6 +575,10 @@ func TestLoadMigratesDropInCredentials(t *testing.T) {
 	if err != nil || strings.Contains(string(dropInData), "dropin-token") {
 		t.Fatalf("drop-in still contains secret: %q, err %v", dropInData, err)
 	}
+	backupData, err := os.ReadFile(filepath.Join(dir, "yaml.d", "10-token.yml.bak"))
+	if err != nil || !strings.Contains(string(backupData), "dropin-token") {
+		t.Fatal("credential migration did not preserve the changed drop-in source")
+	}
 }
 
 func TestMigrateConnectionStringCredentialsIntoSecrets(t *testing.T) {
@@ -483,6 +637,27 @@ func TestPeekServerStartupSettingsMergesDaemonizeDropIns(t *testing.T) {
 	address, port, daemonize, err := PeekServerStartupSettings(path)
 	if err != nil || address != "" || port != "8090" || !daemonize {
 		t.Fatalf("PeekServerStartupSettings() = (%q, %q, %t, %v)", address, port, daemonize, err)
+	}
+}
+
+func TestPeekServerDefaultLanguageMergesDropInsWithoutMigratingConfig(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "server.yml")
+	if err := os.WriteFile(path, []byte("server:\n  i18n:\n    default_language: en\n  token: plain-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dropDir := filepath.Join(root, "yaml.d")
+	if err := os.Mkdir(dropDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dropDir, "10-language.yml"), []byte("server:\n  i18n:\n    default_language: es\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := PeekServerDefaultLanguage(path); got != "es" {
+		t.Fatalf("PeekServerDefaultLanguage() = %q, want es", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "secrets.yml")); !os.IsNotExist(err) {
+		t.Fatalf("language peek created or touched secrets.yml: %v", err)
 	}
 }
 
@@ -913,12 +1088,12 @@ func TestEnsureToken(t *testing.T) {
 		}
 	})
 
-	t.Run("replaces legacy token format", func(t *testing.T) {
+	t.Run("rejects nonempty malformed token without replacing it", func(t *testing.T) {
 		cfg := Default("/db")
 		cfg.Server.Token = "legacy-token"
 		generated, err := EnsureToken(cfg)
-		if err != nil || !generated || !validGeneratedToken(cfg.Server.Token, "adm") {
-			t.Fatalf("EnsureToken() = (%v, %v), token format valid = %v", generated, err, validGeneratedToken(cfg.Server.Token, "adm"))
+		if err == nil || generated || cfg.Server.Token != "legacy-token" {
+			t.Fatalf("EnsureToken() = (%v, %v), token unchanged=%t; want a redacted format error without replacement", generated, err, cfg.Server.Token == "legacy-token")
 		}
 	})
 

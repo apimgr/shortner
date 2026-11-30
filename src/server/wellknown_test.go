@@ -298,7 +298,6 @@ func TestLlmsHandlerEnabled(t *testing.T) {
 	wd.cfg.Web.LLMs.Enabled = true
 	wd.cfg.Web.LLMs.IncludeEndpoints = true
 	wd.cfg.Server.Compliance.GDPR = true
-	wd.cfg.Server.GeoIP.Enabled = true
 
 	req := httptest.NewRequest(http.MethodGet, "/llms.txt", nil)
 	req.Host = "example.com"

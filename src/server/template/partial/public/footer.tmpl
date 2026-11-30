@@ -5,30 +5,30 @@
 {{end}}
 {{if .Base.TorOnionAddress}}
 <p class="footer-onion">
-<a href="/server/help#tor-access" aria-label="{{t .Base.Lang "footer.tor_support"}}">&#129483;</a>
+<a href="{{path "/server/help#tor-access"}}" aria-label="{{t .Base.Lang "footer.tor_support"}}">&#129483;</a>
 <code class="onion-address long-string monospace-data">{{.Base.TorOnionAddress}}</code>
 <button type="button" class="copy-btn" data-copy="{{.Base.TorOnionAddress}}" aria-label="{{t .Base.Lang "footer.copy_onion_address"}}"><span aria-hidden="true">&#128203;</span></button>
 </p>
 {{end}}
 {{if .Base.I2PAddress}}
 <p class="footer-i2p">
-<a href="/server/help#i2p-access" aria-label="{{t .Base.Lang "footer.i2p_support"}}">&#127760;</a>
+<a href="{{path "/server/help#i2p-access"}}" aria-label="{{t .Base.Lang "footer.i2p_support"}}">&#127760;</a>
 <code class="i2p-address long-string monospace-data">{{.Base.I2PAddress}}</code>
 <button type="button" class="copy-btn" data-copy="{{.Base.I2PAddress}}" aria-label="{{t .Base.Lang "footer.copy_i2p_address"}}"><span aria-hidden="true">&#128203;</span></button>
 </p>
 {{end}}
 <p class="footer-links">
-<a href="/server/about">{{t .Base.Lang "nav.about"}}</a>
+<a href="{{path "/server/about"}}">{{t .Base.Lang "nav.about"}}</a>
 <span aria-hidden="true">&middot;</span>
-<a href="/server/privacy">{{t .Base.Lang "nav.privacy"}}</a>
+<a href="{{path "/server/privacy"}}">{{t .Base.Lang "nav.privacy"}}</a>
 <span aria-hidden="true">&middot;</span>
-<a href="/server/terms">{{t .Base.Lang "nav.terms"}}</a>
+<a href="{{path "/server/terms"}}">{{t .Base.Lang "nav.terms"}}</a>
 <span aria-hidden="true">&middot;</span>
-<a href="/server/help">{{t .Base.Lang "nav.help"}}</a>
+<a href="{{path "/server/help"}}">{{t .Base.Lang "nav.help"}}</a>
 <span aria-hidden="true">&middot;</span>
-<a href="/server/privacy#cookies" data-action="open-consent-preferences">{{t .Base.Lang "footer.cookie_preferences"}}</a>
+<a href="{{path "/server/privacy#cookies"}}" data-action="open-consent-preferences">{{t .Base.Lang "footer.cookie_preferences"}}</a>
 <span aria-hidden="true">&middot;</span>
-<a href="/server/preferences#language" lang="{{.Base.Lang}}">{{.Base.LangName}}</a>
+<a href="{{path "/server/preferences#language"}}" lang="{{.Base.Lang}}">{{.Base.LangName}}</a>
 </p>
 <p class="footer-branding">
 {{tf .Base.Lang "footer.copyright" "year" .Base.CurrentYear "org" .Base.ProjectOrg}}
@@ -38,7 +38,7 @@
 <span>{{.Base.SiteName}} v{{.Base.ProjectVersion}}</span>
 </p>
 <p class="footer-build">
-<a href="/server/healthz">{{tf .Base.Lang "common.last_updated" "datetime" .Base.BuildDateTime}}</a>
+<a href="{{path "/server/healthz"}}">{{tf .Base.Lang "common.last_updated" "datetime" .Base.BuildDateTime}}</a>
 </p>
 </div>
 </footer>

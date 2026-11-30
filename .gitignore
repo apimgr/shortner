@@ -128,13 +128,11 @@ Session.vim
 .tabnine/
 
 # Aider
-.aider/
 .aider.conf.yml
 .aider.model.settings.yml
 .aiderignore
 
 # General AI assistant local state
-.ai/
 .ai.local/
 
 ### Environment and secrets ###
@@ -213,10 +211,8 @@ htmlcov/
 !inc/main.bash
 
 ### shortner-specific patterns ###
-# Build output (all platforms)
-/binaries/
-# Release artifacts
-/releases/
+# Jenkins release artifact staging, removed by the pipeline post block.
+/.ci-tmp/
 # Runtime volume data (config/data/db)
 /volumes/config/*
 /volumes/data/*

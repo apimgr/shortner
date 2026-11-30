@@ -137,7 +137,7 @@ func (fd *frontendDeps) preferenceAPISaveHandler(w http.ResponseWriter, r *http.
 	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
 		var input map[string]any
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input); err != nil {
-			sendError(w, r, apperr.New(apperr.CodeBadRequest))
+			sendError(w, r, requestBodyDecodeError(err))
 			return
 		}
 		for key, value := range input {

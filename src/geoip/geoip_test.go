@@ -2,27 +2,120 @@ package geoip
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/health"
+	"github.com/oschwald/maxminddb-golang"
 )
 
 func allDBs() config.GeoIPDatabases {
 	return config.GeoIPDatabases{ASN: true, Country: true, City: true}
 }
 
-func TestDatasetStatusRequiresLoadedDatabaseAndTimestamp(t *testing.T) {
-	manager := Open(t.TempDir(), true, allDBs())
-	if got := manager.DatasetStatus("country"); got != "error" {
-		t.Fatalf("missing dataset status = %q, want error", got)
+func TestDatasetStatusDegradesWithoutDataAndOnFailedUpdates(t *testing.T) {
+	dir := t.TempDir()
+	manager := Open(dir, true, allDBs())
+	if got := manager.DatasetStatus("country"); got != "degraded" {
+		t.Fatalf("missing dataset status = %q, want degraded", got)
 	}
 	if got := manager.DatasetStatus("unknown"); got != "error" {
 		t.Fatalf("unknown dataset status = %q, want error", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "country.last_updated"), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(updateFailureMarker(dir, countryFile), []byte("failed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.mu.Lock()
+	manager.country = &maxminddb.Reader{}
+	manager.mu.Unlock()
+	if got := manager.DatasetStatus("country"); got != "degraded" {
+		t.Fatalf("failed update status = %q, want degraded despite fresh timestamp", got)
+	}
+}
+
+func TestRegisterHealthAddsOnlyConfiguredDatabases(t *testing.T) {
+	manager := Open(t.TempDir(), true, config.GeoIPDatabases{City: true})
+	registry := health.NewRegistry()
+	manager.RegisterHealth(registry)
+	checks := registry.Checks()
+	if len(checks) != 2 || checks[0].Key != "geoip_city_ipv4" || checks[1].Key != "geoip_city_ipv6" {
+		t.Fatalf("registered checks = %+v, want independent configured city databases", checks)
+	}
+	if checks[0].Status() != "degraded" || checks[1].Status() != "degraded" {
+		t.Fatalf("missing GeoIP dataset statuses = %q and %q, want degraded", checks[0].Status(), checks[1].Status())
+	}
+}
+
+func TestPartialDatasetUpdateDegradesOnlyFailedDataset(t *testing.T) {
+	dir := t.TempDir()
+	manager := &Manager{
+		enabled: true,
+		dir:     dir,
+		dbs:     config.GeoIPDatabases{ASN: true, Country: true},
+		asn:     &maxminddb.Reader{},
+		country: &maxminddb.Reader{},
+	}
+
+	err := updateDatasets(dir, []string{asnFile, countryFile}, func(name string) error {
+		if name == asnFile {
+			return nil
+		}
+		return errors.New("offline test update failure")
+	})
+	if err == nil {
+		t.Fatal("updateDatasets() error = nil, want failed country update")
+	}
+	updatedData, err := os.ReadFile(filepath.Join(dir, "asn.last_updated"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := time.Parse(time.RFC3339, strings.TrimSpace(string(updatedData)))
+	if err != nil {
+		t.Fatalf("updated timestamp parse error = %v", err)
+	}
+	if time.Since(updated) > 21*24*time.Hour {
+		t.Fatalf("ASN timestamp was not refreshed after successful update: %s", updated)
+	}
+	if got := manager.DatasetStatus("asn"); got != "ok" {
+		t.Errorf("successful ASN dataset status = %q, want ok", got)
+	}
+	if got := manager.DatasetStatus("country"); got != "degraded" {
+		t.Errorf("failed country dataset status = %q, want degraded", got)
+	}
+}
+
+func TestCityDatasetStatusesAreIndependent(t *testing.T) {
+	dir := t.TempDir()
+	manager := &Manager{
+		enabled: true,
+		dir:     dir,
+		dbs:     config.GeoIPDatabases{City: true},
+		cityV4:  &maxminddb.Reader{},
+		cityV6:  &maxminddb.Reader{},
+	}
+	if err := os.WriteFile(filepath.Join(dir, "city_ipv4.last_updated"), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "city_ipv6.last_updated"), []byte(time.Now().UTC().Add(-22*24*time.Hour).Format(time.RFC3339)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := manager.DatasetStatus("city_ipv4"); got != "ok" {
+		t.Errorf("IPv4 city status = %q, want ok", got)
+	}
+	if got := manager.DatasetStatus("city_ipv6"); got != "degraded" {
+		t.Errorf("IPv6 city status = %q, want degraded", got)
 	}
 }
 
@@ -130,19 +223,92 @@ func TestIsBlocked(t *testing.T) {
 	}
 }
 
-// TestDownload spins up a local HTTP server, points downloadURLs at it, and
-// verifies Download rejects invalid files and propagates failed sources. This
-// mutates the package-level downloadURLs map, so it cannot run in parallel
-// with other tests that rely on the real CDN URLs (none do).
+func TestExpectedDatabaseTypes(t *testing.T) {
+	tests := map[string]string{
+		asnFile: "ASN (compat=GeoLite2-ASN)", countryFile: "Country (compat=GeoLite2-Country)",
+		cityV4File: "city ipv4", cityV6File: "city ipv6",
+	}
+	for name, want := range tests {
+		got, ok := expectedDatabaseType(name)
+		if !ok || got != want {
+			t.Errorf("expectedDatabaseType(%q) = %q, %v; want %q, true", name, got, ok, want)
+		}
+	}
+	if _, ok := expectedDatabaseType("unknown.mmdb"); ok {
+		t.Error("expectedDatabaseType accepted an unknown database")
+	}
+}
+
+func TestValidMetadata(t *testing.T) {
+	valid := maxminddb.Metadata{
+		DatabaseType: "ASN (compat=GeoLite2-ASN)", BuildEpoch: uint(time.Now().Unix()),
+		NodeCount: 1, RecordSize: 24,
+	}
+	if !validMetadata(valid, "ASN (compat=GeoLite2-ASN)") {
+		t.Fatal("valid MMDB metadata was rejected")
+	}
+	tests := []struct {
+		name string
+		edit func(*maxminddb.Metadata)
+	}{
+		{"wrong database type", func(m *maxminddb.Metadata) { m.DatabaseType = "city ipv4" }},
+		{"missing build epoch", func(m *maxminddb.Metadata) { m.BuildEpoch = 0 }},
+		{"future build epoch", func(m *maxminddb.Metadata) { m.BuildEpoch = uint(time.Now().Add(48 * time.Hour).Unix()) }},
+		{"missing node count", func(m *maxminddb.Metadata) { m.NodeCount = 0 }},
+		{"invalid record size", func(m *maxminddb.Metadata) { m.RecordSize = 16 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			metadata := valid
+			tt.edit(&metadata)
+			if validMetadata(metadata, "ASN (compat=GeoLite2-ASN)") {
+				t.Error("invalid MMDB metadata was accepted")
+			}
+		})
+	}
+}
+
+func TestInstallInvalidMMDBPreservesExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, asnFile)
+	lastGood := []byte("last known good database")
+	if err := os.WriteFile(path, lastGood, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := installMMDB(dir, asnFile, []byte("invalid update")); err == nil {
+		t.Fatal("installMMDB() error = nil, want invalid MMDB error")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(lastGood) {
+		t.Errorf("existing database = %q, want preserved contents %q", got, lastGood)
+	}
+}
+
+// TestDownload exercises failure paths without depending on third-party MMDB
+// assets. It also verifies downloads do not request upstream checksum files.
 func TestDownload(t *testing.T) {
-	// A minimal valid MMDB has a specific binary trailer format; rather than
-	// hand-construct one, verify Download's HTTP/checksum failure path and
-	// ensure invalid MMDB data is never installed.
+	var mu sync.Mutex
+	var requested []string
 	mux := http.NewServeMux()
-	mux.HandleFunc("/ok-but-not-mmdb", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/origin-asn.mmdb", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requested = append(requested, r.URL.Path)
+		mu.Unlock()
 		_, _ = w.Write([]byte("not a real mmdb file"))
 	})
 	mux.HandleFunc("/missing", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requested = append(requested, r.URL.Path)
+		mu.Unlock()
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requested = append(requested, r.URL.Path)
+		mu.Unlock()
 		http.NotFound(w, r)
 	})
 	srv := httptest.NewServer(mux)
@@ -151,8 +317,8 @@ func TestDownload(t *testing.T) {
 	origURLs := downloadURLs
 	defer func() { downloadURLs = origURLs }()
 
-	t.Run("invalid mmdb content is rejected and not installed", func(t *testing.T) {
-		downloadURLs = map[string]string{asnFile: srv.URL + "/ok-but-not-mmdb"}
+	t.Run("invalid MMDB is rejected without checksum request", func(t *testing.T) {
+		downloadURLs = map[string]string{asnFile: srv.URL + "/origin-asn.mmdb"}
 		dir := t.TempDir()
 		err := Download(context.Background(), dir, config.GeoIPDatabases{ASN: true})
 		if err == nil {
@@ -160,6 +326,15 @@ func TestDownload(t *testing.T) {
 		}
 		if _, statErr := os.Stat(filepath.Join(dir, asnFile)); statErr == nil {
 			t.Error("invalid download was installed into dir; want it left absent")
+		}
+		if _, statErr := os.Stat(updateFailureMarker(dir, asnFile)); statErr != nil {
+			t.Errorf("failed-update marker stat error = %v, want marker", statErr)
+		}
+		mu.Lock()
+		got := append([]string(nil), requested...)
+		mu.Unlock()
+		if len(got) != 1 || got[0] != "/origin-asn.mmdb" {
+			t.Errorf("HTTP requests = %v, want one MMDB request without a checksum request", got)
 		}
 	})
 

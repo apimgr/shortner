@@ -94,7 +94,7 @@
     "success": "成功！",
     "your_short_url": "您的短网址",
     "copy_short_url": "复制短网址到剪贴板",
-    "owner_token_label": "所有者令牌 — 请立即保存，此令牌不会再次显示"
+    "owner_token_label": "所有者令牌 — 现在显示；之后可在“所有者令牌”中再次查看"
   },
   "list": {
     "title": "全部链接",
@@ -176,7 +176,8 @@
     "maintenance_message": "数据库连接不可用；服务器正在重试。",
     "retry_attempts": "重试次数",
     "next_retry": "下次重试",
-    "status_value": "状态：{value}"
+    "status_value": "状态：{value}",
+    "geoip_active": "已启用"
   },
   "status_values": {
     "online": "在线",
@@ -194,7 +195,7 @@
     "source_code": "源代码",
     "geoip_attribution_before": "GeoIP 数据由",
     "geoip_attribution_link": "ip-location-db 项目",
-    "geoip_attribution_after": "提供，依据 CC BY 4.0 许可协议使用。",
+    "geoip_attribution_after": "城市数据采用 CC BY 4.0；ASN 和国家数据采用 PDDL。",
     "title_named": "关于 {site}",
     "intro": "一个自托管的网址缩短服务，提供 API 和网页界面。任何人都可以匿名缩短网址（有速率限制）；每个创建的链接都会获得一个资源所有者令牌，用于后续管理。每个链接都有完整的点击分析页面，其中的 IP 已匿名化，因此链接所有者可以查看访问流量而不会暴露访客身份。",
     "who_title": "适用人群",
@@ -214,7 +215,10 @@
     "geoip_title": "GeoIP 署名",
     "geoip_before": "大致点击位置数据由",
     "geoip_link": "DB-IP 提供的 IP 地理定位服务",
-    "geoip_after": "国家/地区和 ASN 数据由号码资源组织（NRO）依据 CC BY 4.0 许可。"
+    "geoip_after": "来自 ip-location-db public data 的国家和 ASN 数据依据 PDDL 贡献至公有领域。",
+    "geoip_details": "城市数据由 DB-IP 通过 sapics/ip-location-db 提供，采用 CC BY 4.0。ASN 和国家数据由 ip-location-db public data 通过 sapics/ip-location-db 提供，采用 PDDL。",
+    "original_content_title": "原创内容",
+    "original_content": "由 casjay 所有。网站图标、PWA 图标和 iOS 启动画面由 AI 按照所有者的指示协助创作，并依据 MIT 许可证发布。"
   },
   "contact": {
     "title": "提交报告",
@@ -297,7 +301,7 @@
     "troubleshooting": "故障排查",
     "getting_started_intro": "只需一个请求即可缩短网址 — 无需 API 密钥：",
     "response": "响应：",
-    "owner_token_note": "请保存 owner_token — 它用于授权后续编辑或删除该链接，且仅显示一次。",
+    "owner_token_note": "owner_token 用于之后编辑或删除该链接。请妥善保管；可在“所有者令牌”中再次查看。",
     "custom_slugs": "自定义短码",
     "custom_slugs_intro": "请求指定的短码，而不使用自动生成的短码：",
     "slug_rules": "短码必须为 3-20 个字符，由字母、数字、连字符组成，且不能与系统保留名称冲突（例如 api、server、static、about）。",
@@ -367,7 +371,14 @@
     "data_sale_body": "部分数据可能会按下述方式出售或与第三方共享。",
     "contact_title": "联系",
     "contact_fallback": "如需提出隐私请求，请查看",
-    "contact_security_link": "联系我们的方式"
+    "contact_security_link": "联系我们的方式",
+    "consent": {
+      "message": "根据欧盟 GDPR 法规，现显示此消息。",
+      "policy_label": "隐私政策",
+      "accept": "同意",
+      "decline": "拒绝",
+      "preferences": "管理偏好设置"
+    }
   },
   "ccpa": {
     "title": "加州隐私权（CCPA）",
@@ -577,7 +588,8 @@
     "slug_format": "自定义短码必须为 3-20 个字符：字母、数字、连字符。",
     "link_create_failed": "创建链接时出现问题，请重试。",
     "all_fields_required": "所有字段均为必填项。",
-    "captcha_failed": "答案似乎不对 — 请重新回答这道算术题。"
+    "captcha_failed": "答案似乎不对 — 请重新回答这道算术题。",
+    "content_too_large": "请求正文超过允许的最大大小"
   },
   "plurals": {
     "clicks": {
@@ -593,13 +605,16 @@
       "other": "{count} 条结果"
     },
     "days": {
-      "other": "{count} 天"
+      "other": "{count} 天",
+      "zero": "{count} 天"
     },
     "hours": {
-      "other": "{count} 小时"
+      "other": "{count} 小时",
+      "zero": "{count} 小时"
     },
     "minutes": {
-      "other": "{count} 分钟"
+      "other": "{count} 分钟",
+      "zero": "{count} 分钟"
     }
   },
   "cli": {
@@ -646,7 +661,367 @@
     "cmd_tor": "Tor 隐藏服务管理（详情请运行 'tor --help'）",
     "cmd_i2p": "I2P eepsite 管理（详情请运行 'i2p --help'）",
     "flag_include_ssl": "在 --maintenance backup 中包含 SSL 证书",
-    "flag_include_data": "在 --maintenance backup 中包含数据目录"
+    "flag_include_data": "在 --maintenance backup 中包含数据目录",
+    "i2p": {
+      "help": "I2P 站点管理：\n\nstatus                                - 显示站点状态和地址\nvalidate                              - 验证 I2P 配置\nregenerate                            - 生成全新的 .b32.i2p 地址\n                                        旧地址将永久丢失\n\nI2P 默认关闭：在 server.yml 中将 server.i2p.enabled 设为 true。站点\n运行于服务器进程内，因此重新生成地址前必须停止服务器。\n\n示例：\n  {binary_name} i2p status\n  {binary_name} i2p validate\n",
+      "unknown_command": "{binary_name}：未知的 I2P 命令“{command}”（运行“{binary_name} i2p --help”）",
+      "status_disabled": "I2P 站点：已关闭",
+      "status_no_provider": "I2P 站点：无可用提供程序",
+      "status_stopped": "I2P 站点：已停止",
+      "status_error": "I2P 站点：错误",
+      "status_running": "I2P 站点：运行中（{provider}）",
+      "address": "  地址：{address}",
+      "virtual_port": "  虚拟端口：{port}",
+      "destination_key": "  目标密钥：{path}",
+      "disabled_validation": "! server.i2p.enabled 为 false — I2P 站点已关闭，不再执行其他检查",
+      "provider_i2pd": "✓ 提供程序：i2pd（{binary}）",
+      "provider_sam": "✓ 提供程序：SAM 桥接，地址 {address}",
+      "provider_unavailable": "✗ 提供程序：找不到 i2pd 二进制文件，且 SAM 地址 {address} 无法访问",
+      "settings_valid": "✓ server.i2p 设置均在有效范围内",
+      "warning": "! {warning}",
+      "directory_error": "✗ 目录：{error}",
+      "directories": "✓ 目录：{config}，{data}",
+      "no_address": "尚无 .b32.i2p 地址；下次启动时将生成。",
+      "current_address": "当前地址：{address}",
+      "regenerate_confirmation": "这将永久销毁当前 .b32.i2p 地址。是否继续？[y/N] ",
+      "cancelled": "已取消。",
+      "destination_deleted": "目标密钥已删除。下次启动时将生成新地址。"
+    },
+    "error_detail": "{binary_name}：{error}",
+    "tor": {
+      "connected": "Tor 隐藏服务：已连接",
+      "help": "Tor 隐藏服务管理：\n\nstatus — 显示状态和地址\nvalidate — 验证 Tor 配置\nrestart — 重启隐藏服务\nregenerate — 生成新的 .onion 地址；旧地址将永久丢失\nvanity start <prefix> — 搜索匹配地址（base32：a-z 和 2-7）\nvanity stop — 取消搜索\nvanity apply <address> — 安装已找到的地址\nimport-keys <path> — 导入现有 Tor 密钥目录\n\n修改类命令要求服务器正在运行。\n示例：\n  {binary_name} --maintenance tor status\n  {binary_name} --maintenance tor vanity start shrt\n  {binary_name} --maintenance tor import-keys /backup/onion-keys",
+      "unknown_command": "{binary_name}：未知的 Tor 命令“{command}”（运行 {binary_name} tor --help）",
+      "import_path_required": "{binary_name}：tor import-keys 需要 hs_ed25519_secret_key 的路径",
+      "cannot_while_running": "{binary_name}：服务器运行时无法执行 {action}",
+      "stop_first": "请先停止服务器：{binary_name} --service stop",
+      "status_connected": "Tor 隐藏服务：已连接",
+      "status_no_binary": "Tor 隐藏服务：没有 Tor 二进制文件",
+      "status_starting": "Tor 隐藏服务：正在启动",
+      "status_not_started": "Tor 隐藏服务：尚未启动",
+      "status_stopped": "Tor 隐藏服务：已停止",
+      "address": "  地址：{address}",
+      "vanity_search": "  Vanity 搜索：{state}",
+      "virtual_port": "  虚拟端口：{port}",
+      "binary": "  二进制文件：{binary}",
+      "torrc": "  Torrc 文件：{path}",
+      "hidden_service_dir": "  隐藏服务目录：{path}",
+      "staged_addresses": "  已暂存的 Vanity 地址：{addresses}",
+      "settings_valid": "✓ server.tor 设置均在有效范围内",
+      "validation_error": "✗ 字段 {field}：{message}",
+      "binary_error": "✗ Tor 二进制文件：{error}",
+      "warning": "! {warning}",
+      "directory_error": "✗ 目录：{error}",
+      "directories": "✓ 目录：{config}，{data}",
+      "restarted": "Tor 已重启：{address}",
+      "current_address": "当前地址：{address}",
+      "regenerate_confirmation": "此操作会永久销毁当前 .onion 地址。继续吗？[y/N] ",
+      "cancelled": "已取消。",
+      "new_address": "新地址：{address}",
+      "prefix_required": "{binary_name}：tor vanity start 需要前缀",
+      "workers_expected": "{binary_name}：应为 --workers <count>",
+      "workers_integer": "{binary_name}：workers 必须是整数",
+      "address_required": "{binary_name}：tor vanity apply 需要地址",
+      "vanity_stopped": "Vanity 搜索已停止。",
+      "unknown_vanity_command": "{binary_name}：未知的 vanity 命令“{command}”（应为 start、stop 或 apply）",
+      "vanity_started": "已在服务器进程中开始搜索“{prefix}”。",
+      "apply_confirmation": "应用此地址会永久替换当前 .onion 地址。继续吗？[y/N] ",
+      "applied": "已应用：{address}。",
+      "import_confirmation": "导入 Tor 身份密钥不可撤销。继续吗？[y/N] ",
+      "keys_imported": "密钥已导入：{address}",
+      "no_server": "错误：未检测到正在运行的服务器；请先启动服务器",
+      "binary_success": "✓ Tor 二进制文件：{binary}"
+    },
+    "email": {
+      "help": "电子邮件和通知管理：\n\ntest [address] — 使用示例数据发送测试邮件（省略时使用 reply_to，主题添加 [TEST] 前缀）\nlist — 列出模板及其来源\npreview <template> — 使用示例数据渲染模板\nvalidate [template] — 验证自定义模板\nreset <template> — 删除自定义覆盖并恢复内置默认模板\n\n示例：\n  {binary_name} email test ops@example.com\n  {binary_name} email preview backup_failed\n  {binary_name} email reset security_alert",
+      "unknown_command": "{binary_name}：未知的 email 命令“{command}”（运行 {binary_name} email --help）",
+      "no_recipient": "{binary_name}：未指定收件人（请提供地址或设置 server.notifications.email.reply_to）",
+      "no_smtp": "{binary_name}：没有可用的 SMTP 服务器；邮件未发送，也未加入队列",
+      "sent": "已通过 {server} 发送至 {recipient}",
+      "subject": "主题：{subject}",
+      "default": "默认",
+      "custom": "自定义：{path}",
+      "preview_required": "{binary_name}：email preview 需要模板名称（运行 {binary_name} email list）",
+      "subject_body": "主题：{subject}\n\n{body}",
+      "validation_error": "  {template}：错误：{error}",
+      "validation_warning": "  {template}：警告：{warning}",
+      "validation_ok": "  {template}：正常",
+      "reset_required": "{binary_name}：email reset 需要模板名称（运行 {binary_name} email list）",
+      "unknown_template": "{binary_name}：未知模板“{template}”（运行 {binary_name} email list）",
+      "reset_done": "{template} 现在使用内置默认模板"
+    },
+    "backup": {
+      "password_prompt": "请输入备份密码：",
+      "password_empty": "{binary_name}：备份密码不能为空",
+      "unencrypted_warning": "{binary_name}：警告：尚未配置备份加密，备份将不会加密。",
+      "creating": "正在创建备份...",
+      "verify_ok": "正在验证备份完整性... 正常",
+      "created": "备份已创建：{path}（{size} 字节，加密={encrypted}）",
+      "retention": "保留策略：已删除 {count} 个旧备份",
+      "list_header": "文件名\t日期\t大小\t类型",
+      "delete_filename_required": "{binary_name}：--maintenance backup delete 需要备份文件名",
+      "not_found": "{binary_name}：未找到备份“{name}”",
+      "delete_confirmation": "请输入 DELETE {name} 以确认：",
+      "delete_cancelled": "已取消删除备份。",
+      "deleted": "已删除备份 {name}",
+      "restore_file_required": "{binary_name}：--maintenance restore 需要备份文件",
+      "verifying": "正在验证备份完整性... ",
+      "failed": "失败",
+      "ok": "正常",
+      "restored": "已从 {name} 恢复 {count} 个文件",
+      "restore_confirmation": "此操作将覆盖当前配置和数据库。继续吗？[y/N]：",
+      "password_hint": "密码提示：{hint}",
+      "compliance_required": "{binary_name}：合规模式要求加密备份 — 请在 server.yml 中设置 server.backup.encryption_password",
+      "restore_denied": "{binary_name}：拒绝恢复备份 — 请以 root 或持有操作员令牌的服务用户运行",
+      "service_detect_failed": "{binary_name}：恢复前无法检测服务管理器：{error}",
+      "restore_warning": "{binary_name}：恢复警告：{warning}",
+      "invalid_config": "{binary_name}：恢复的配置无效：{error}",
+      "invalid_token": "{binary_name}：恢复的操作员令牌无效",
+      "save_token_failed": "{binary_name}：无法保存生成的操作员令牌：{error}",
+      "completion_failed": "{binary_name}：无法报告恢复完成：{error}",
+      "new_token": "新的操作员令牌（仅显示一次）：{token}",
+      "start_service": "使用以下命令启动恢复的服务：{binary_name} --service start",
+      "no_service_manager": "未检测到可自动启动的已安装服务；请手动启动已恢复的服务器。",
+      "restore_cancelled": "已取消恢复。"
+    },
+    "prompt": {
+      "operator_token": "请输入操作员令牌：",
+      "reset_config": "这会将 server.yml 重置为默认值。继续吗？[y/N]：",
+      "windows_runas": "使用 Windows runas 命令行备用方式吗？[y/N]：",
+      "admin_required": "{action} 需要管理员权限。",
+      "elevate": "使用提升后的权限重新运行吗？[Y/n]：",
+      "reenable_service": "重新启用：--service --install",
+      "uninstall": "这将删除所有数据、配置和系统用户。继续吗？[y/N]：",
+      "owner_id_delete": "请输入所有者 ID 以确认删除：",
+      "rotate_secret": "请输入 ROTATE {name} 以确认：",
+      "delete_pgp_key": "请输入 DELETE 以确认：",
+      "pgp_export_reason": "导出私钥的原因：",
+      "pgp_import_mismatch": "仍要导入吗？[y/N]："
+    },
+    "token": {
+      "action_invalid": "{binary_name}：token 操作必须是 list 或 revoke",
+      "prefix_required": "{binary_name}：token revoke 需要令牌前缀",
+      "warning": "{binary_name}：警告：{warning}",
+      "close_database": "{binary_name}：无法关闭数据库：{error}",
+      "find_failed": "{binary_name}：无法找到令牌：{error}",
+      "audit_open_failed": "{binary_name}：无法打开审计日志：{error}",
+      "audit_close_failed": "{binary_name}：无法关闭审计日志：{error}",
+      "revoke_failed": "{binary_name}：无法撤销令牌：{error}",
+      "audit_write_failed": "{binary_name}：令牌已撤销，但审计日志写入失败：{error}",
+      "revoked": "已撤销令牌 {prefix}",
+      "write_failed": "{binary_name}：无法写入令牌结果：{error}",
+      "list_failed": "{binary_name}：无法列出令牌：{error}",
+      "list_header": "前缀\t类型\t所有者\t名称\t创建时间\t上次使用\t状态",
+      "write_list_failed": "{binary_name}：无法写入令牌列表：{error}"
+    },
+    "secret": {
+      "usage": "用法：{binary_name} --maintenance secret rotate {installation_secret|encryption_key}",
+      "not_rotatable": "{binary_name}：密钥“{name}”不能手动轮换",
+      "cancelled": "已取消密钥轮换。",
+      "rotated": "密钥 {name} 已成功轮换。请重启服务器以应用更改。"
+    },
+    "maintenance": {
+      "help": "用法：{binary_name} --maintenance COMMAND [ARG]\n\n执行服务器维护操作。\n\n命令：\n  backup [FILE]         创建备份归档（--include-ssl、--include-data）\n  backup list           列出可用备份\n  backup delete FILE    删除备份归档\n  restore FILE          从备份归档恢复\n  update                将二进制文件更新至最新版本\n  mode {production|development|debug}  设置应用模式\n  setup                 将服务器配置重置为默认值\n  pgp [ACTION]          管理安全报告 PGP 密钥\n  security list|show|update|export  管理协调披露报告\n  tor [ACTION]          管理 Tor 隐藏服务\n  secret rotate NAME    轮换安装或加密密钥\n  token list|revoke <PREFIX>  列出或撤销所有者令牌\n  data export|delete --owner PREFIX  导出或删除所有者数据\n  compliance report     输出合规摘要\n  --help                显示此帮助",
+      "compliance_usage": "{binary_name}：用法：--maintenance compliance report",
+      "unknown": "{binary_name}：未知的 --maintenance 命令“{command}”（运行 {binary_name} --maintenance --help）",
+      "mode_invalid": "{binary_name}：模式必须为 production、development 或 debug",
+      "mode_warning": "警告：更改模式可能会放宽安全控制。",
+      "mode_set": "应用模式已设置为 {mode}。请重启服务器以应用更改。",
+      "setup_done": "设置已完成。请直接编辑 server.yml 并重启服务器，或以 root 运行 setup。",
+      "setup_cancelled": "已取消设置。",
+      "setup_reset": "服务器配置已重置为默认值。"
+    },
+    "pgp": {
+      "help": "用法：{binary_name} --maintenance pgp ACTION [ARG]\n\n管理项目 OpenPGP 密钥对。\n\n操作：\n  generate              生成签名/加密密钥并发布\n  rotate                生成由当前密钥签名的替换密钥\n  publish               向已配置的密钥服务器重新发布公钥\n  export public [PATH]  将公钥写入 PATH（省略时写入 stdout）\n  export private PATH   将解密后的私钥写入 PATH（权限模式 0600）\n  import FILE           导入 ASCII-armored 私钥\n  delete                删除两个密钥并停止发布",
+      "unknown": "未知的 pgp 操作“{action}”（运行“{binary_name} --maintenance pgp --help”）",
+      "exists": "{path} 中已存在密钥对（使用“pgp rotate”替换）。",
+      "no_contact": "未配置安全联系人地址（请设置 server.contact.security.email）。",
+      "generating": "正在生成带 Curve25519 加密子密钥的 Ed25519 签名密钥...",
+      "generated": "身份：{identity}\n指纹：{fingerprint}\n过期时间：{expires}\n公钥：{public_key}\n私钥：{private_key}（已加密）",
+      "rotated": "密钥已轮换：{previous} -> {current}\n旧密钥仍有效 {days} 天。",
+      "no_keyservers": "未配置密钥服务器，跳过发布。",
+      "already_published": "所有已配置的密钥服务器都已有此指纹，跳过发布。",
+      "publishing": "正在向 {count} 个密钥服务器发布 {fingerprint}...",
+      "published": "{keyserver}：已发布",
+      "publish_failed": "{keyserver}：尝试 {attempts} 次后失败：{error}",
+      "export_kind": "{binary_name}：pgp 导出需要 public 或 private",
+      "public_written": "公钥已写入 {path}",
+      "private_path": "{binary_name}：导出 private 需要输出路径",
+      "rate_limited": "{binary_name}：每位操作员每小时仅可导出一次私钥（请在 {wait} 后重试）",
+      "reason_required": "{binary_name}：导出私钥需要说明原因",
+      "private_written": "私钥已写入 {path}（模式 0600）。请保护此文件：持有者可以解密所有安全报告。",
+      "import_file": "{binary_name}：pgp 导入需要文件",
+      "import_mismatch": "警告：导入密钥身份为 {actual}，但服务器预期为 {expected}",
+      "import_cancelled": "已取消 PGP 导入。",
+      "imported": "已导入 {fingerprint}（过期时间 {expires}）",
+      "delete_warning": "警告：删除密钥对会导致所有正在处理的加密安全报告永久无法解密。",
+      "delete_cancelled": "已取消 PGP 删除。",
+      "deleted": "已删除密钥对；web.security.publish_pgp_key 已设为 false。",
+      "authorization_required": "{binary_name}：此操作需要 root 或已配置 server.token",
+      "invalid_token": "操作员令牌无效。"
+    },
+    "security": {
+      "security_usage": "用法：{binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_invalid_status": "{binary_name}：安全报告状态无效“{status}”",
+      "security_list_header": "跟踪 ID\t状态\t严重性\t组件\t创建时间\t更新时间",
+      "security_details": "跟踪 ID：{tracking_id}\n状态：{status}\n严重性：{severity}\n组件：{component}\n创建时间：{created}\n更新时间：{updated}\n研究者备注：{comment}\n披露日期：{disclosure}",
+      "security_updated": "安全报告 {tracking_id} 已更新。状态：{status}。",
+      "error": "{binary_name}：安全报告操作失败：{error}"
+    },
+    "data": {
+      "usage": "{binary_name}: 用法：--maintenance data export|delete --owner <前缀> [--output FILE|--yes]",
+      "export_written": "数据导出已写入 {path}",
+      "delete_cancelled": "已取消删除。",
+      "delete_done": "已删除 {deleted} 项；已匿名化 {anonymized} 项保留数据。",
+      "compliance_settings": "启用的标准：{standards}\n合规模式：{enabled}\n审计保留：{audit_years} 年\n隐私保留：{privacy_period}\n备份保留：最大={backup_max} 每周={weekly} 每月={monthly} 每年={yearly} 最大总量={max_size}",
+      "compliance_counts": "所有者：{owners}\n资源：{resources}\n有效令牌：{tokens}\n未结安全报告：{reports}",
+      "last_backup": "上次备份：{time}",
+      "last_backup_never": "上次备份：从未",
+      "compliance_events": "合规事件（最近 30 天）：{count}"
+    },
+    "update": {
+      "help": "更新管理：\n\ncheck - 检查可用更新\n       将当前版本与最新版本比较\nyes - 下载并安装更新\n      下载最新版本、替换二进制文件并重启\nrollback - 恢复上一个已验证版本\nbranch <name> - 切换更新分支\n  stable - 稳定版（默认）\n  beta   - 测试/预览版\n  devel  - 开发构建\n\n示例：\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\n当前：",
+      "unknown": "{binary_name}：未知的 --update 命令“{command}”（运行 --update --help）",
+      "current": "  版本：{version}\n  分支：{branch}",
+      "latest": "  最新：{version}",
+      "check_current": "当前版本：{version}\n更新通道：{branch}",
+      "none": "没有可用更新（当前已是最新）。",
+      "available": "有可用更新：{version}",
+      "install_hint": "运行“{binary_name} --update yes”进行安装。",
+      "already_current": "{binary_name} {version} 已是最新（通道 {branch}）。",
+      "downloading": "正在下载 {version}（{binary}）...",
+      "installed": "校验和已验证并安装 {version}。",
+      "start_server": "启动服务器以运行新版本。",
+      "restarting": "正在重启运行中的服务...",
+      "restart_failed": "{binary_name}：更新已安装，但服务重启失败：{error}",
+      "windows_cleanup_warning": "{binary_name}：警告：更新已安装，但无法安排清理 {path}：{error}",
+      "restart_manual": "请手动重启服务以运行新版本。",
+      "restarted": "服务已重启。",
+      "branch_invalid": "{binary_name}：--update branch 需要 stable、beta 或 devel",
+      "branch_current": "更新分支已经是 {branch}。",
+      "branch_set": "更新分支已设为 {branch}（{path}）。"
+    },
+    "scheduler": {
+      "help": "用法：{binary_name} --scheduler COMMAND [ID]\n\n管理内置后台任务调度器。\n\n命令：\n  list             列出任务及状态\n  show <id>        显示任务详情和最近历史\n  run <id>         立即运行任务\n  enable <id>      启用任务\n  disable <id>     禁用任务\n  history <id>     显示执行历史\n  --help           显示此帮助",
+      "unknown": "{binary_name}：未知的 --scheduler 命令“{command}”",
+      "unknown_task": "{binary_name}：未知任务“{task_id}”",
+      "enabled": "（已启用）",
+      "disabled": "（已禁用）",
+      "task": "任务",
+      "schedule": "计划",
+      "last_run": "上次运行",
+      "next_run": "下次运行",
+      "status": "状态",
+      "task_detail": "任务：{name}（{id}）",
+      "status_detail": "状态：{status} {enabled}",
+      "schedule_detail": "计划：{schedule}",
+      "last_run_detail": "上次运行：{time}",
+      "next_run_detail": "下次运行：{time}",
+      "run_count": "运行次数：成功 {success}，失败 {failed}",
+      "last_error": "上次错误：{error}",
+      "recent_history": "最近历史",
+      "id_required": "{binary_name}：--scheduler {command} 需要任务 ID",
+      "run_failed": "{binary_name}：任务失败：{error}",
+      "run_done": "{binary_name}：任务“{task_id}”已成功完成",
+      "enabled_task": "{binary_name}：任务“{task_id}”已启用",
+      "disabled_task": "{binary_name}：任务“{task_id}”已禁用",
+      "no_history": "{binary_name}：任务“{task_id}”没有历史记录",
+      "started": "开始时间",
+      "duration": "时长",
+      "error": "错误"
+    },
+    "service": {
+      "help": "服务管理命令：\n\nstart - 启动服务\nstop - 停止服务\nrestart - 重启服务\nreload - 不重启并重新加载配置\n--install - 安装、启用并启动服务\n--disable - 停止并禁用服务（保留数据）\n--uninstall - 停止、禁用并删除所有内容（保留二进制文件）\n\n当前状态：",
+      "unknown": "{binary_name}：未知的 --service 命令“{command}”（运行 --service --help）",
+      "not_installed_value": "未安装",
+      "installed_value": "已安装",
+      "stopped": "已停止",
+      "disabled": "已禁用",
+      "enabled": "已启用",
+      "service_line": "  服务：{value}",
+      "state_line": "  状态：{value}",
+      "auto_start_line": "  自动启动：{value}",
+      "pid_line": "  PID：{pid}",
+      "manager_line": "服务管理器：{manager}",
+      "runas_declined": "已拒绝 Windows runas 后备方式",
+      "escalation_declined": "已拒绝提升权限。",
+      "started": "服务已启动。",
+      "stopped_action": "服务已停止。",
+      "restarted": "服务已重启。",
+      "reloaded": "服务配置已重新加载。",
+      "installed": "已安装 {scope} 服务 {manager}（{name}）。",
+      "enabled_started": "服务已启用并启动。",
+      "disabled_kept": "服务已停止并禁用。数据、配置和服务文件均已保留。",
+      "uninstall_cancelled": "已取消卸载服务。",
+      "removed_path": "已移除 {path}",
+      "removed_user": "已移除系统用户和组 {name}",
+      "uninstalled": "服务已卸载。请手动删除二进制文件：rm {path}",
+      "scope": {
+        "system": "系统",
+        "user": "用户"
+      },
+      "not_installed": "  服务：未安装\n  状态：{state}\n  自动启动：{auto_start}"
+    },
+    "notifications": {
+      "admin_recipient_missing": "{binary_name}：警告：server.contact.admin.email 为空；操作员邮件通知没有备用收件人",
+      "smtp_detected": "{binary_name}：邮件：在 {host}:{port} 检测到 SMTP（{source}）",
+      "smtp_unreachable": "{binary_name}：警告：无法连接 SMTP {host}:{port}（{error}）；邮件通知已禁用"
+    },
+    "shell": {
+      "help": "用法：{binary_name} --shell {{completions,init,help}} [SHELL]\n\nShell 集成。\n\n命令：\n  completions [SHELL]    输出 Shell 补全脚本\n  init [SHELL]           输出用于启用补全的代码片段\n  help                   显示此帮助\n\nSHELL 可为 bash、zsh 或 fish。省略时从 $SHELL 检测。",
+      "unknown_command": "{binary_name}：未知的 --shell 命令“{command}”（请运行 '{binary_name} --shell help'）",
+      "not_detected": "无法从 $SHELL 检测 Shell；请明确指定 bash、zsh 或 fish",
+      "unsupported": "不支持 Shell {shell}；应为 bash、zsh 或 fish"
+    },
+    "daemon": {
+      "started": "守护进程已启动，PID 为 {pid}",
+      "windows_unsupported": "警告：Windows 不支持 --daemon",
+      "windows_service": "Windows 服务请使用 {command}"
+    },
+    "overlay": {
+      "start_error": "{binary_name}：无法启动 {network}：{error}"
+    },
+    "startup": {
+      "warning": "{binary_name}：警告：{warning}",
+      "cleanup_error": "{binary_name}：无法{action}：{error}",
+      "cleanup_pid": "删除 PID 文件",
+      "cleanup_access_log": "关闭访问日志",
+      "cleanup_scheduler_log": "关闭调度器日志",
+      "cleanup_audit_log": "关闭审计日志",
+      "cleanup_http_server": "关闭 HTTP 服务器",
+      "invalid_address": "{binary_name}：监听地址无效：{address}",
+      "resolve_address": "{binary_name}：无法解析监听地址 {address}：{error}",
+      "invalid_config_port": "server.port 值无效：{port}",
+      "invalid_port": "{binary_name}：监听端口无效：{port}",
+      "random_port_warning": "{binary_name}：警告：{warning}；将使用随机端口 {port}",
+      "database_connection_failed": "{binary_name}：数据库连接失败",
+      "database_store_failed": "{binary_name}：无法打开数据库维护存储",
+      "encryption_key_invalid": "{binary_name}：令牌加密密钥无效",
+      "maintenance_mode": "{binary_name}：数据库连接失败；进入维护模式",
+      "core_secret_failed": "{binary_name}：核心密钥初始化失败：{error}",
+      "secret_maintenance_failed": "{binary_name}：密钥维护失败：{error}",
+      "pgp_decrypt_failed": "{binary_name}：旧安装密钥无法解密 PGP 私钥",
+      "pgp_recovery_failed": "{binary_name}：PGP 密钥轮换恢复失败：{error}",
+      "ssl_notification_failed": "{binary_name}：SSL 续期通知失败：{error}",
+      "dns_timestamp_failed": "{binary_name}：无法更新 DNS 验证时间",
+      "tls_failed": "{binary_name}：TLS 初始化失败：{error}",
+      "dataset_health_failed": "{binary_name}：数据集初始健康状态刷新失败：{error}",
+      "ipv4_fallback": "{binary_name}：警告：IPv6 不可用；正在 IPv4 地址 0.0.0.0 上监听",
+      "invalid_port_value": "监听端口 {port} 无效",
+      "unprivileged_port": "非特权启动要求端口 >= 1024（当前值 {port}）",
+      "token_metadata_warning": "{binary_name}：警告：{count} 个旧令牌的后缀需在令牌再次提交后才能恢复",
+      "migration_warning": "{binary_name}：警告：已跳过配置迁移；正在使用合并后的配置：{error}",
+      "environment_override": "{binary_name}：警告：{variable}{reason}",
+      "i2p_environment_invalid": "{binary_name}：警告：I2P_ENABLED 值无效；将使用 server.i2p.enabled",
+      "environment_saved_ignored": "与已保存的值不同，已忽略",
+      "environment_driver_scheme": "与 DATABASE_URL 的方案不一致；数据库驱动程序由 URL 方案决定",
+      "config_fallback": "{binary_name}：警告：设置 {setting} 无效或不受支持；已应用安全的备用值",
+      "config_ignored": "{binary_name}：警告：设置 {setting} 无效；已忽略或省略",
+      "config_attention": "{binary_name}：警告：请检查配置设置 {setting}；其功能可能受限",
+      "config_fallback_located": "{binary_name}：警告：{file} 第 {line} 行的设置 {setting} 无效或不受支持；已应用安全的备用值",
+      "config_ignored_located": "{binary_name}：警告：{file} 第 {line} 行的设置 {setting} 无效；已忽略或省略",
+      "config_attention_located": "{binary_name}：警告：请检查 {file} 第 {line} 行的配置设置 {setting}；其功能可能受限"
+    }
   },
   "client": {
     "cmd_delete": "删除短链接",
@@ -670,7 +1045,112 @@
     "flag_verbose": "显示更多细节",
     "output": "输出:",
     "shells": "支持的 Shell: {shells}",
-    "tui_hint": "在终端中不带命令运行即可打开交互界面。"
+    "tui_hint": "在终端中不带命令运行即可打开交互界面。",
+    "shell_help": "用法：{binary} --shell {completions,init,help} [SHELL]\n\nShell 集成。\n\n命令：\n  completions [SHELL]    输出 shell 补全脚本\n  init [SHELL]           输出启用补全的命令\n  help                   显示此帮助\n\nSHELL 可选值：{shells}。省略时从 $SHELL 自动检测。",
+    "shell_error": "{binary}：{error}",
+    "shell_unknown": "{binary}：未知的 --shell 命令“{command}”（运行 {binary} --shell help）",
+    "update": {
+      "help": "用法：{binary} --update {check|yes}\n\n  check    检查是否发布了新版客户端\n  yes      下载、验证并安装新版客户端",
+      "unknown": "未知的 --update 命令“{action}”（应为 check 或 yes）",
+      "unavailable": "此服务器未发布客户端更新。",
+      "no_build": "未发布适用于 {platform} 的客户端构建。",
+      "current": "{binary} {version} 已是最新版本。",
+      "available": "有可用更新：{current} → {latest}（运行 {binary} --update yes）",
+      "permission": "无权更新 {path}；请联系管理员或将二进制文件移至可写路径。",
+      "downloading": "正在下载 {binary} {version}...",
+      "updated": "{binary} 已更新至 {version}。",
+      "too_old": "此客户端版本过旧；服务器要求 {minimum}。请运行 {binary} --update yes 进行升级。",
+      "auto_failed": "自动更新失败：{error}"
+    },
+    "shell_detect": "{binary}：无法从 $SHELL 检测 shell，请明确指定一个（{shells}）",
+    "shell_unsupported": "{binary}：不支持 shell“{shell}”（可选：{shells}）",
+    "unknown_command": "{binary}：未知命令“{command}”（运行“{binary} --help”）",
+    "no_command_terminal": "{binary}：未提供命令且没有连接终端",
+    "config_saved": "配置已保存到 {path}",
+    "confirm_delete": "永久删除 {slug}？[y/N]",
+    "server_required": "需要服务器 URL",
+    "no_server_configured": "未配置服务器",
+    "api_client_required": "GUI 需要已配置的 API 客户端",
+    "config_path_missing": "未设置配置路径",
+    "url_required": "未提供 URL：请传入 URL、--url URL，或通过 stdin 输入",
+    "invalid_url": "{url} 不是 http(s) URL",
+    "slug_required": "未提供短代码：{binary} {command}",
+    "nothing_to_update": "没有要更新的内容：请传入 --url URL 或 --expire WHEN",
+    "delete_requires_force": "没有终端，拒绝删除 {slug}：请传入 --force",
+    "aborted": "已中止。",
+    "deleted": "已删除 {slug}",
+    "gui_closed": "GUI 已关闭：{error}",
+    "invalid_server_flag": "{binary}：--server 值“{server}”无效；保留当前配置",
+    "invalid_token_flag": "{binary}：--token 值无效；保留当前配置",
+    "invalid_output_flag": "{binary}：--output 值“{value}”无效（请选择 table、json、yaml、plain 或 csv）",
+    "error": "{error}",
+    "no_server_configured_command": "尚未配置服务器。运行“{binary} setup”或传入 --server URL。",
+    "tui": {
+      "created_status": "已创建 {slug}。请立即保存所有者令牌；它只显示一次。",
+      "search_placeholder": "搜索短码或目标地址",
+      "url_placeholder": "https://example.com/page-to-shorten",
+      "footer_short": "?:帮助 q:退出",
+      "footer_full": "j/k 移动  enter 打开  c 创建  s 统计  d 删除  / 搜索  n/p 页面  r 刷新  H 健康  ?:帮助  q:退出",
+      "loading": "正在加载…",
+      "empty_links": "还没有链接。按“c”创建一个。",
+      "pagination": "第 {page}/{pages} 页  共 {total} 个链接",
+      "no_link_selected": "未选择链接。",
+      "short_code": "短码",
+      "short_url": "短链接",
+      "destination": "目标地址",
+      "created": "创建时间",
+      "clicks": "点击数",
+      "expires": "到期时间",
+      "owner_token": "所有者令牌：{token}",
+      "owner_token_warning": "请立即保存；它只显示一次，无法恢复。",
+      "no_stats": "尚未加载统计信息。",
+      "stats_title": "{slug} 的统计",
+      "total_clicks": "点击总数：{count}",
+      "recent_days": "最近几天",
+      "referrers": "引荐来源",
+      "recent_clicks": "最近点击",
+      "no_health": "尚未加载健康状态数据。",
+      "project": "项目",
+      "status": "状态",
+      "version": "版本",
+      "go": "前往",
+      "mode": "模式",
+      "uptime": "运行时间",
+      "keyboard": "键盘",
+      "help_move": "移动选择",
+      "help_jump": "跳到首项 / 末项",
+      "help_open": "打开所选链接",
+      "help_back": "返回列表",
+      "help_create": "创建短链接",
+      "help_stats": "点击统计",
+      "help_delete": "删除（需确认）",
+      "help_search": "搜索已加载页面",
+      "help_pages": "下一页 / 上一页",
+      "help_refresh": "刷新",
+      "help_health": "服务器健康状态",
+      "help_toggle": "切换此帮助",
+      "help_quit": "退出"
+    },
+    "table": {
+      "never": "永不",
+      "short_code": "短码",
+      "short_url": "短链接",
+      "destination": "目标地址",
+      "clicks": "点击数",
+      "created": "创建时间",
+      "expires": "过期时间",
+      "owner_token": "所有者令牌",
+      "owner_token_once": "请立即保存所有者令牌：它只显示一次，之后无法恢复。",
+      "no_links": "未找到链接。",
+      "pagination": "第 %d 页，共 %d 页（共 %d 个链接）",
+      "total_clicks": "总点击数",
+      "status": "状态",
+      "project": "项目",
+      "version": "版本",
+      "go_version": "Go 版本",
+      "mode": "模式",
+      "uptime": "运行时间"
+    }
   },
   "version": {
     "name_version": "{project_name} {project_version}",
@@ -745,8 +1225,8 @@
     "new_token": "新令牌：",
     "this_browser": "此浏览器",
     "resources_kept": "不会删除你的{resources}。",
-    "forget": "忘记已保存的令牌",
-    "forget_confirmation": "仅清除此浏览器保存的令牌；不会删除你的资源。",
+    "forget": "忘记此浏览器",
+    "forget_confirmation": "这只会清除此浏览器中的所有者访问权限。您的主令牌、所有者和资源仍然有效。",
     "new_title": "新しいトークン",
     "revoke_primary_title": "プライマリトークンを失効",
     "revoke_primary_summary": "所有者とすべてのデータを削除します。リンク済みトークン {linked} 個とリソース {resources} 個も削除されます。",
@@ -817,7 +1297,7 @@
     "html_form_note": "也可以通过标准 HTML 表单提交查询。",
     "available_queries": "可用查询",
     "rest_graphql_note": "REST 字段返回 JSON 标量值；直接链接字段支持选择 GraphQL 字段。",
-    "schema_summary": "查看生成的 GraphQL introspection 架构",
+    "schema_summary": "查看生成的 GraphQL SDL 架构",
     "graphql_response": "GraphQL 响应",
     "swagger_title": "REST API 文档",
     "openapi_json": "OpenAPI JSON",
@@ -826,7 +1306,6 @@
     "operation_js_note": "操作列表无需 JavaScript 即可使用。启用 JavaScript 可加载请求控件。",
     "view_openapi": "查看生成的 OpenAPI JSON",
     "openapi_client_note": "使用你偏好的 OpenAPI 客户端或 SDK 生成器处理 JSON 规范。",
-    "graphql_schema_json": "GraphQL 架构 JSON",
     "running_query": "正在运行查询…",
     "query_complete": "查询已完成。",
     "query_http": "查询返回 HTTP {status}。",
@@ -844,7 +1323,8 @@
     "json_request_body": "JSON 请求正文",
     "try_operation": "试用此操作",
     "required": "必填",
-    "response": "响应"
+    "response": "响应",
+    "graphql_schema_sdl": "GraphQL SDL 架构"
   },
   "preferences": {
     "sync_title": "偏好设置同步",
@@ -862,6 +1342,7 @@
   },
   "swagger": {
     "summary": {
+      "homepage": "读取主页",
       "health": "检查服务运行状况",
       "cli_discovery": "发现兼容的 CLI 版本",
       "cli_download": "下载 CLI 二进制文件",
@@ -940,6 +1421,84 @@
       "links": "按 REST API 默认顺序列出链接。",
       "link_stats": "读取链接的点击统计信息。",
       "api_read": "只读 REST 操作。"
+    }
+  },
+  "email": {
+    "backup_complete": {
+      "subject": "备份已完成 - {app_name}",
+      "body": "备份已完成\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n备份已成功完成。\n\n文件：{filename}\n大小：{size}\n\n由于 server.notifications.email.events 中启用了 backup_complete 邮件通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "backup_failed": {
+      "subject": "备份失败 - {app_name}",
+      "body": "备份失败\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n备份未完成。最近一次经过验证的备份保持不变，但没有生成新的备份。\n\n文件：{filename}\n错误：{error}\n\n由于 {app_name} 服务器的备份失败，且 server.notifications.email.events 中启用了 backup_failed 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "database_error": {
+      "subject": "{fqdn} 的数据库连接问题",
+      "body": "{fqdn} 的数据库连接反复失败。\n\n起始时间：{since}\n最近错误：{error}\n时间：{timestamp}"
+    },
+    "disk_low": {
+      "subject": "{fqdn} 的磁盘空间不足",
+      "body": "{fqdn} 的磁盘空间不足。\n\n路径：{path}\n已使用：{used_percent}%\n可用字节：{free_bytes}\n时间：{timestamp}"
+    },
+    "maintenance_recovered": {
+      "subject": "已从维护模式恢复 - {app_name}",
+      "body": "{app_name} 已从维护模式恢复。\n\n恢复时间：{recovery_time}\n状态：{status}\n服务器：{app_url}"
+    },
+    "scheduler_error": {
+      "subject": "计划任务失败 - {app_name}",
+      "body": "计划任务失败\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n计划任务“{task_name}”执行失败。\n\n错误：{error}\n下次运行：{next_run}\n\n由于 server.notifications.email.events 中启用了 scheduler_error 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "security_alert": {
+      "subject": "安全警报 - {app_name}",
+      "body": "安全警报\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n{event}\n\n详情：\n  来源 IP：{ip}\n  {details}\n\n由于 {app_name} 服务器记录了安全事件，且 server.notifications.email.events 中启用了 security_alert 通知，您收到此邮件。\n\n────────────────────────────────────────────────────────────────────────\n{app_name}\n{app_url}\n────────────────────────────────────────────────────────────────────────\n\n--\n{app_name}\n{app_url}"
+    },
+    "security_report_status": {
+      "subject": "安全报告状态 - {app_name}",
+      "body": "跟踪 ID：{tracking_id}\n状态：{status}"
+    },
+    "shutdown": {
+      "subject": "服务器已停止 - {app_name}",
+      "body": "服务器已停止\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n服务器已关闭，不再接受请求。\n\n版本：{version}\n模式：{mode}\n\n由于 server.notifications.email.events 中启用了 shutdown 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "ssl_expiring": {
+      "subject": "SSL 证书即将过期 - {app_name}",
+      "body": "SSL 证书即将过期\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n{fqdn} 的 TLS 证书即将过期。\n\n剩余天数：{expires_in}\n过期日期：{expiry_date}\n\n由于证书进入紧急提醒窗口，且 server.notifications.email.events 中启用了 ssl_expiring 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "ssl_renewal_failed": {
+      "subject": "SSL 续期失败 - {app_name}",
+      "body": "SSL 续期失败\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n无法续期 {fqdn} 的 TLS 证书。若未能在过期前续期，客户端将不再信任此服务器。\n\n错误：{error}\n剩余天数：{expires_in}\n过期日期：{expiry_date}\n下次重试：{next_retry}\n\n由于 server.notifications.email.events 中启用了 ssl_renewal_failed 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "ssl_renewed": {
+      "subject": "SSL 证书已续期 - {app_name}",
+      "body": "SSL 证书已续期\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n{fqdn} 的 TLS 证书已成功续期，无需采取操作。\n\n有效期至：{valid_until}\n之前的过期日期：{expiry_date}\n\n由于 server.notifications.email.events 中启用了 ssl_renewed 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "startup": {
+      "subject": "服务器已启动 - {app_name}",
+      "body": "服务器已启动\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n服务器已完成启动，现在可以接受请求。\n\n版本：{version}\n模式：{mode}\n\n由于 server.notifications.email.events 中启用了 startup 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "test": {
+      "subject": "测试邮件 - {app_name}",
+      "body": "测试邮件\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n这是一封测试邮件。如果您能收到，说明 {app_name} 服务器的 SMTP 投递正常，邮件通知可用。\n\n由于有人在此服务器上运行了邮件测试命令，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_available": {
+      "subject": "有可用更新 - {app_name}",
+      "body": "有可用更新\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n{channel} 通道有较新的版本可用。\n\n当前版本：{current_version}\n新版本：{new_version}\n\n手动命令：{manual_command}\n\n由于 server.notifications.email.events 中启用了 update_available 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_failed": {
+      "subject": "更新失败 - {app_name}",
+      "body": "无法安装已暂存的更新 {new_version}：{error}\n服务器仍在运行当前二进制文件。\n\n由于启用了 update_failed 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_installed": {
+      "subject": "更新已安装 - {app_name}",
+      "body": "更新已安装\n\n来自：{app_name}（{fqdn}）\n时间：{timestamp}\n\n服务器已自行更新并重启。\n\n之前的版本：{previous_version}\n新版本：{new_version}\n\n由于 server.notifications.email.events 中启用了 update_installed 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "update_staged": {
+      "subject": "更新已暂存 - {app_name}",
+      "body": "已下载并验证更新 {new_version}。\n请重启服务器以应用更新。\n\n由于启用了 update_staged 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+    },
+    "security_report_ack": {
+      "subject": "已收到安全报告 - {tracking_id}",
+      "body": "跟踪 ID：{tracking_id}\n状态网址：{status_url}"
     }
   }
 }

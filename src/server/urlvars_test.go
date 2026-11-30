@@ -145,3 +145,98 @@ func TestBuildURLKeepsNonDefaultPort(t *testing.T) {
 		t.Errorf("BuildURL() = %q, want %q", got, want)
 	}
 }
+
+func TestBuildURLAppliesConfiguredBaseURL(t *testing.T) {
+	r := NewProxyResolver(nil)
+	r.SetStartupOrigin("https", "example.com", "443", "/myproject")
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/server/healthz", nil)
+	if got, want := r.BuildURL(req, "/server/healthz"), "https://example.com/myproject/server/healthz"; got != want {
+		t.Fatalf("BuildURL() = %q, want %q", got, want)
+	}
+}
+
+func TestResolveBaseURLUsesOnlyTrustedValidProxyPrefix(t *testing.T) {
+	r := NewProxyResolver(nil)
+	r.SetStartupOrigin("https", "example.com", "443", "/configured")
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set("X-Forwarded-Prefix", "/proxy")
+	if got := r.ResolveBaseURL(req); got != "/proxy" {
+		t.Fatalf("trusted proxy prefix = %q, want /proxy", got)
+	}
+	req.Header.Set("X-Forwarded-Prefix", "/../unsafe")
+	if got := r.ResolveBaseURL(req); got != "/configured" {
+		t.Fatalf("invalid proxy prefix = %q, want /configured", got)
+	}
+	req.RemoteAddr = "203.0.113.9:1234"
+	req.Header.Set("X-Forwarded-Prefix", "/untrusted")
+	if got := r.ResolveBaseURL(req); got != "/configured" {
+		t.Fatalf("untrusted proxy prefix = %q, want /configured", got)
+	}
+}
+
+func TestBaseURLMiddlewareStripsConfiguredPrefixForRoutes(t *testing.T) {
+	r := NewProxyResolver(nil)
+	r.SetStartupOrigin("https", "example.com", "443", "/myproject")
+	var got string
+	h := baseURLMiddleware(r)(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) { got = req.URL.Path }))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://example.com/myproject/server/healthz", nil))
+	if got != "/server/healthz" {
+		t.Fatalf("routed path = %q, want /server/healthz", got)
+	}
+}
+
+func TestBaseURLMiddlewarePrefixesRedirectLocations(t *testing.T) {
+	r := NewProxyResolver(nil)
+	r.SetStartupOrigin("https", "example.com", "443", "/myproject")
+	h := baseURLMiddleware(r)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Redirect(w, httptest.NewRequest(http.MethodGet, "/", nil), "/server/preferences?x=1", http.StatusSeeOther)
+	}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://example.com/myproject/", nil))
+	if got, want := rec.Header().Get("Location"), "/myproject/server/preferences?x=1"; got != want {
+		t.Fatalf("Location = %q, want %q", got, want)
+	}
+}
+
+func TestBuildStartupURLUsesConfiguredOriginOnly(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	r := NewProxyResolver(nil)
+	if got, ok := r.BuildStartupURL("/healthz"); ok || got != "" {
+		t.Fatalf("unconfigured startup URL = %q, %v; want unresolved", got, ok)
+	}
+	r.SetStartupOrigin("https", "example.com", "443", "/service")
+	if got, ok := r.BuildStartupURL("healthz"); !ok || got != "https://example.com/service/healthz" {
+		t.Fatalf("configured startup URL = %q, %v", got, ok)
+	}
+	r.SetStartupOrigin("https", "2001:db8::1", "8443", "/")
+	if got, ok := r.BuildStartupURL("/"); !ok || got != "https://[2001:db8::1]:8443/" {
+		t.Fatalf("IPv6 startup URL = %q, %v", got, ok)
+	}
+}
+
+func TestGetURLVarsRejectsHostOutsideConfiguredDomain(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
+	r := NewProxyResolver(nil)
+	r.SetStartupOrigin("https", "example.com", "443", "/")
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "8.8.8.8:1234"
+	req.Host = "attacker.invalid"
+	proto, host, port := r.GetURLVars(req)
+	if proto != "https" || host != "example.com" || port != "443" {
+		t.Fatalf("resolved origin = %q://%s:%s, want configured https://example.com", proto, host, port)
+	}
+}
+
+func TestValidResolvedHostRejectsLoopbackAndMalformedValues(t *testing.T) {
+	for _, host := range []string{"localhost", "127.0.0.1", "bad host", "example.com/path", "-bad.example"} {
+		if validResolvedHost(host) {
+			t.Errorf("validResolvedHost(%q) = true, want false", host)
+		}
+	}
+	for _, host := range []string{"example.com", "192.0.2.4", "2001:db8::4"} {
+		if !validResolvedHost(host) {
+			t.Errorf("validResolvedHost(%q) = false, want true", host)
+		}
+	}
+}

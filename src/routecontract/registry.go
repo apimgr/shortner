@@ -13,21 +13,22 @@ import (
 // Route describes one mounted HTTP operation and the metadata consumed by
 // generated API surfaces.
 type Route struct {
-	Method      string
-	Path        string
-	OperationID string
-	Summary     string
-	Auth        string
-	Listed      bool
-	Internal    bool
-	DebugOnly   bool
-	PathParams  map[string]any
-	Request     any
-	Response    any
-	Primary     string
-	Message     string
-	Binary      string
-	Handler     http.HandlerFunc
+	Method         string
+	Path           string
+	OperationID    string
+	Summary        string
+	Auth           string
+	Listed         bool
+	Internal       bool
+	DebugOnly      bool
+	MountCondition string
+	PathParams     map[string]any
+	Request        any
+	Response       any
+	Primary        string
+	Message        string
+	Binary         string
+	Handler        http.HandlerFunc
 
 	Example      map[string]any
 	ContentTypes []string

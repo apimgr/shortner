@@ -26,21 +26,6 @@ import (
 	"github.com/apimgr/shortner/src/pgp"
 )
 
-// pgpHelp is the `--maintenance pgp` usage text.
-const pgpHelp = `Usage: %s --maintenance pgp ACTION [ARG]
-
-Manage the project OpenPGP keypair (AI.md PART 11).
-
-Actions:
-  generate              Generate the Ed25519/Curve25519 keypair and publish it
-  rotate                Generate a replacement key, signed by the current key
-  publish               Re-publish the public key to the configured keyservers
-  export public [PATH]  Write the public key to PATH (stdout when omitted)
-  export private PATH   Write the decrypted private key to PATH (mode 0600)
-  import FILE           Import an ASCII-armored private key from FILE
-  delete                Delete both keys and stop advertising them
-`
-
 // pgpExportInterval is the AI.md PART 11 rate limit on private-key
 // exports: "rate-limited to 1 per hour per operator".
 const pgpExportInterval = time.Hour
@@ -70,8 +55,7 @@ func newPGPEnv(p paths.Paths) (*pgpEnv, error) {
 
 	secret, err := db.EnsureSecret(context.Background(), sqlDB, db.SecretInstallation)
 	if err != nil {
-		sqlDB.Close()
-		return nil, err
+		return nil, errors.Join(err, sqlDB.Close())
 	}
 
 	env := &pgpEnv{
@@ -136,13 +120,13 @@ func runPGP(binaryName string, p paths.Paths, args []string) int {
 	action := argAt(args, 0)
 	switch action {
 	case "", "help", "--help", "-h":
-		fmt.Printf(pgpHelp, binaryName)
+		fmt.Println(cliTF("cli.pgp.help", map[string]string{"binary_name": binaryName}))
 		return 0
 	}
 
 	env, err := newPGPEnv(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	defer env.close()
@@ -161,8 +145,7 @@ func runPGP(binaryName string, p paths.Paths, args []string) int {
 	case "delete":
 		return pgpDelete(binaryName, env)
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown --maintenance pgp action %q (run '%s --maintenance pgp --help')\n",
-			binaryName, action, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.unknown", map[string]string{"binary_name": binaryName, "action": action}))
 		return 1
 	}
 }
@@ -170,27 +153,26 @@ func runPGP(binaryName string, p paths.Paths, args []string) int {
 // pgpGenerate implements `--maintenance pgp generate`.
 func pgpGenerate(binaryName string, env *pgpEnv) int {
 	if env.store.HasKeypair() {
-		fmt.Fprintf(os.Stderr, "%s: a keypair already exists at %s (use 'pgp rotate' to replace it)\n",
-			binaryName, env.store.PublicKeyPath())
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.exists", map[string]string{"path": env.store.PublicKeyPath()}))
 		return 1
 	}
 
 	email := env.identityEmail()
 	if email == "" {
-		fmt.Fprintf(os.Stderr, "%s: no security contact address is configured (set server.contact.security.email)\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliT("cli.pgp.no_contact"))
 		return 1
 	}
 
 	now := time.Now().UTC()
-	fmt.Println("Generating Ed25519 signing key with a Curve25519 encryption subkey...")
+	fmt.Println(cliT("cli.pgp.generating"))
 	key, err := pgp.Generate(appName(env.cfg), email, now)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	if err := env.store.Write(key, env.installSecret); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -200,14 +182,16 @@ func pgpGenerate(binaryName string, env *pgpEnv) int {
 		ExpiresAt:   key.ExpiresAt,
 	}
 	if err := db.UpsertPGPKey(context.Background(), env.sqlDB, record); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	pgpAudit(env, "security.pgp_key_generated", applog.SeverityInfo, applog.ResultSuccess, key.Fingerprint, "", nil)
-	fmt.Printf("Identity:    %s\nFingerprint: %s\nExpires:     %s\nPublic key:  %s\nPrivate key: %s (encrypted)\n",
-		pgp.Identity(appName(env.cfg), email), key.Fingerprint,
-		key.ExpiresAt.Format(time.RFC3339), env.store.PublicKeyPath(), env.store.PrivateKeyPath())
+	fmt.Println(cliTF("cli.pgp.generated", map[string]string{
+		"identity": pgp.Identity(appName(env.cfg), email), "fingerprint": key.Fingerprint,
+		"expires": key.ExpiresAt.Format(time.RFC3339), "public_key": env.store.PublicKeyPath(),
+		"private_key": env.store.PrivateKeyPath(),
+	}))
 
 	// AI.md PART 11: publication is "triggered automatically on
 	// generate/rotate".
@@ -219,7 +203,7 @@ func pgpGenerate(binaryName string, env *pgpEnv) int {
 func pgpRotate(binaryName string, env *pgpEnv) int {
 	unlock, err := env.store.LockExclusive()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	lockHeld := true
@@ -231,32 +215,32 @@ func pgpRotate(binaryName string, env *pgpEnv) int {
 
 	old, err := env.store.ReadPrivateKey(env.installSecret)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	email := env.identityEmail()
 	if email == "" {
-		fmt.Fprintf(os.Stderr, "%s: no security contact address is configured (set server.contact.security.email)\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliT("cli.pgp.no_contact"))
 		return 1
 	}
 
 	now := time.Now().UTC()
 	key, err := pgp.Generate(appName(env.cfg), email, now)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	// AI.md PART 11 "Rotate": the new public key is signed by the old key
 	// so anyone holding the retired key can verify the replacement.
 	if err := pgp.SignPublicKeyOf(key, old, now); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	if err := env.store.Retire(now); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if err := env.store.Write(key, env.installSecret); err != nil {
@@ -264,7 +248,7 @@ func pgpRotate(binaryName string, env *pgpEnv) int {
 			fmt.Fprintf(os.Stderr, "%s: %v (rollback failed: %v)\n", binaryName, err, restoreErr)
 			return 1
 		}
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -273,7 +257,7 @@ func pgpRotate(binaryName string, env *pgpEnv) int {
 			fmt.Fprintf(os.Stderr, "%s: %v (rollback failed: %v)\n", binaryName, err, restoreErr)
 			return 1
 		}
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	unlock()
@@ -281,8 +265,9 @@ func pgpRotate(binaryName string, env *pgpEnv) int {
 
 	pgpAudit(env, "security.pgp_key_rotated", applog.SeverityInfo, applog.ResultSuccess, key.Fingerprint,
 		"", map[string]any{"previous_fingerprint": old.Fingerprint})
-	fmt.Printf("Rotated %s -> %s\nPrevious key remains valid for %d days.\n",
-		old.Fingerprint, key.Fingerprint, pgp.PreviousKeyGraceDays)
+	fmt.Println(cliTF("cli.pgp.rotated", map[string]string{
+		"previous": old.Fingerprint, "current": key.Fingerprint, "days": fmt.Sprint(pgp.PreviousKeyGraceDays),
+	}))
 
 	publishStored(env, key.Fingerprint)
 	return 0
@@ -291,12 +276,12 @@ func pgpRotate(binaryName string, env *pgpEnv) int {
 // pgpPublish implements `--maintenance pgp publish`.
 func pgpPublish(binaryName string, env *pgpEnv) int {
 	if !env.store.HasKeypair() {
-		fmt.Fprintln(os.Stderr, binaryName+": "+pgp.ErrNoKeypair.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": pgp.ErrNoKeypair.Error()}))
 		return 1
 	}
 	key, err := env.store.ReadPrivateKey(env.installSecret)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if !publishStored(env, key.Fingerprint) {
@@ -311,18 +296,18 @@ func pgpPublish(binaryName string, env *pgpEnv) int {
 func publishStored(env *pgpEnv, fingerprint string) bool {
 	servers := env.cfg.Web.Security.Keyservers
 	if len(servers) == 0 {
-		fmt.Println("No keyservers configured (web.security.keyservers is empty); skipping publication.")
+		fmt.Println(cliT("cli.pgp.no_keyservers"))
 		return true
 	}
 
 	armored, err := env.store.ReadPublicKey()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "publish: "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": "publish", "error": err.Error()}))
 		return false
 	}
 	state, err := env.store.LoadKeyserverState()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "publish: "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": "publish", "error": err.Error()}))
 		return false
 	}
 	if state.Fingerprint == fingerprint {
@@ -335,11 +320,11 @@ func publishStored(env *pgpEnv, fingerprint string) bool {
 		servers = pending
 	}
 	if len(servers) == 0 {
-		fmt.Println("All configured keyservers already have this fingerprint; skipping publication.")
+		fmt.Println(cliT("cli.pgp.already_published"))
 		return true
 	}
 
-	fmt.Printf("Publishing %s to %d keyserver(s)...\n", fingerprint, len(servers))
+	fmt.Println(cliTF("cli.pgp.publishing", map[string]string{"fingerprint": fingerprint, "count": fmt.Sprint(len(servers))}))
 	results := pgp.Publish(context.Background(), nil, servers, armored, time.Now)
 
 	ok := true
@@ -347,15 +332,15 @@ func publishStored(env *pgpEnv, fingerprint string) bool {
 	for _, res := range results {
 		if res.OK() {
 			published[res.Keyserver] = res.At.UTC()
-			fmt.Printf("  %s: published\n", res.Keyserver)
+			fmt.Println(cliTF("cli.pgp.published", map[string]string{"keyserver": res.Keyserver}))
 			continue
 		}
 		ok = false
-		fmt.Fprintf(os.Stderr, "  %s: failed after %d attempt(s): %s\n", res.Keyserver, res.Attempts, res.Err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.publish_failed", map[string]string{"keyserver": res.Keyserver, "attempts": fmt.Sprint(res.Attempts), "error": res.Err}))
 	}
 
 	if err := env.store.SaveKeyserverState(fingerprint, results); err != nil {
-		fmt.Fprintln(os.Stderr, "publish: "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": "publish", "error": err.Error()}))
 		ok = false
 	}
 
@@ -368,7 +353,7 @@ func publishStored(env *pgpEnv, fingerprint string) bool {
 				record.KeyserversPublished[server] = at
 			}
 			if err := db.UpsertPGPKey(context.Background(), env.sqlDB, *record); err != nil {
-				fmt.Fprintln(os.Stderr, "publish: "+err.Error())
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": "publish", "error": err.Error()}))
 				ok = false
 			}
 		}
@@ -391,7 +376,7 @@ func pgpExport(binaryName string, env *pgpEnv, kind, path string) int {
 	case "private":
 		return pgpExportPrivate(binaryName, env, path)
 	default:
-		fmt.Fprintf(os.Stderr, "%s: --maintenance pgp export requires 'public' or 'private'\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.export_kind", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 }
@@ -401,7 +386,7 @@ func pgpExport(binaryName string, env *pgpEnv, kind, path string) int {
 func pgpExportPublic(binaryName string, env *pgpEnv, path string) int {
 	armored, err := env.store.ReadPublicKey()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if path == "" {
@@ -409,10 +394,10 @@ func pgpExportPublic(binaryName string, env *pgpEnv, path string) int {
 		return 0
 	}
 	if err := os.WriteFile(path, []byte(armored), 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Public key written to %s\n", path)
+	fmt.Println(cliTF("cli.pgp.public_written", map[string]string{"path": path}))
 	return 0
 }
 
@@ -421,19 +406,18 @@ func pgpExportPublic(binaryName string, env *pgpEnv, path string) int {
 // carrying the operator IP, a 0600 output file, and a one-per-hour limit.
 func pgpExportPrivate(binaryName string, env *pgpEnv, path string) int {
 	if path == "" {
-		fmt.Fprintf(os.Stderr, "%s: --maintenance pgp export private requires an output path\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.private_path", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 
 	operator := pgpOperator()
 	last, err := pgpLastExport(env.store, operator)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if wait := pgpExportInterval - time.Since(last); !last.IsZero() && wait > 0 {
-		fmt.Fprintf(os.Stderr, "%s: private-key export is limited to one per hour per operator (try again in %s)\n",
-			binaryName, wait.Round(time.Second))
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.rate_limited", map[string]string{"binary_name": binaryName, "wait": wait.Round(time.Second).String()}))
 		return 1
 	}
 
@@ -441,45 +425,45 @@ func pgpExportPrivate(binaryName string, env *pgpEnv, path string) int {
 		return code
 	}
 
-	reason, err := promptText("Reason for exporting the private key: ")
+	reason, err := promptText(cliT("cli.prompt.pgp_export_reason"))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if reason == "" {
-		fmt.Fprintf(os.Stderr, "%s: a reason is required for a private-key export\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.reason_required", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 
 	key, err := env.store.ReadPrivateKey(env.installSecret)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	armored, err := key.ArmorPrivate()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if err := os.WriteFile(path, []byte(armored), 0o600); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	if err := pgpRecordExport(env.store, operator, time.Now().UTC()); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 	}
 
 	pgpAudit(env, "security.private_key_exported", applog.SeverityCritical, applog.ResultSuccess,
 		key.Fingerprint, reason, map[string]any{"operator": operator, "destination": path})
-	fmt.Printf("Private key written to %s (mode 0600)\nProtect this file: anyone holding it can decrypt every security report.\n", path)
+	fmt.Println(cliTF("cli.pgp.private_written", map[string]string{"path": path}))
 	return 0
 }
 
 // pgpImport implements `--maintenance pgp import FILE`.
 func pgpImport(binaryName string, env *pgpEnv, file string) int {
 	if file == "" {
-		fmt.Fprintf(os.Stderr, "%s: --maintenance pgp import requires a file\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.import_file", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 	if code := authorizePGPSensitive(binaryName, env); code != 0 {
@@ -488,12 +472,12 @@ func pgpImport(binaryName string, env *pgpEnv, file string) int {
 
 	raw, err := os.ReadFile(file)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	key, err := pgp.ParsePrivate(string(raw))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -502,16 +486,16 @@ func pgpImport(binaryName string, env *pgpEnv, file string) int {
 	// instance's key is a legitimate reason for the address to differ.
 	expected := env.identityEmail()
 	if actual := key.PrimaryEmail(); expected != "" && !strings.EqualFold(actual, expected) {
-		fmt.Fprintf(os.Stderr, "WARNING: imported key identity is %q but this server expects %q\n", actual, expected)
-		answer, err := promptText("Import it anyway? [y/N]: ")
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.import_mismatch", map[string]string{"actual": actual, "expected": expected}))
+		answer, err := promptText(cliT("cli.prompt.pgp_import_mismatch"))
 		if err != nil || !isAffirmative(answer) {
-			fmt.Fprintln(os.Stderr, binaryName+": import cancelled")
+			fmt.Fprintln(os.Stderr, cliT("cli.pgp.import_cancelled"))
 			return 1
 		}
 	}
 
 	if err := env.store.Write(key, env.installSecret); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	record := db.PGPKey{
@@ -520,20 +504,20 @@ func pgpImport(binaryName string, env *pgpEnv, file string) int {
 		ExpiresAt:   key.ExpiresAt,
 	}
 	if err := db.UpsertPGPKey(context.Background(), env.sqlDB, record); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	pgpAudit(env, "security.pgp_key_imported", applog.SeverityWarn, applog.ResultSuccess, key.Fingerprint,
 		"", map[string]any{"source": file})
-	fmt.Printf("Imported %s (expires %s)\n", key.Fingerprint, key.ExpiresAt.Format(time.RFC3339))
+	fmt.Println(cliTF("cli.pgp.imported", map[string]string{"fingerprint": key.Fingerprint, "expires": key.ExpiresAt.Format(time.RFC3339)}))
 	return 0
 }
 
 // pgpDelete implements `--maintenance pgp delete`.
 func pgpDelete(binaryName string, env *pgpEnv) int {
 	if !env.store.HasKeypair() {
-		fmt.Fprintln(os.Stderr, binaryName+": "+pgp.ErrNoKeypair.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": pgp.ErrNoKeypair.Error()}))
 		return 1
 	}
 	if code := authorizePGPSensitive(binaryName, env); code != 0 {
@@ -545,19 +529,19 @@ func pgpDelete(binaryName string, env *pgpEnv) int {
 		fingerprint = key.Fingerprint
 	}
 
-	fmt.Fprintln(os.Stderr, "WARNING: deleting the keypair makes every in-flight encrypted security report permanently un-decryptable.")
-	answer, err := promptText("Type DELETE to confirm: ")
+	fmt.Fprintln(os.Stderr, cliT("cli.pgp.delete_warning"))
+	answer, err := promptText(cliT("cli.prompt.delete_pgp_key"))
 	if err != nil || answer != "DELETE" {
-		fmt.Fprintln(os.Stderr, binaryName+": delete cancelled")
+		fmt.Fprintln(os.Stderr, cliT("cli.pgp.delete_cancelled"))
 		return 1
 	}
 
 	if err := env.store.Delete(); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if err := db.RevokeAllPGPKeys(context.Background(), env.sqlDB); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -568,12 +552,12 @@ func pgpDelete(binaryName string, env *pgpEnv) int {
 	// separate edit.
 	env.cfg.Web.Security.PublishPGPKey = false
 	if err := config.Save(env.paths.ConfigFile, env.cfg); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	pgpAudit(env, "security.pgp_key_deleted", applog.SeverityCritical, applog.ResultSuccess, fingerprint, answer, nil)
-	fmt.Println("Keypair deleted; web.security.publish_pgp_key set to false.")
+	fmt.Println(cliT("cli.pgp.deleted"))
 	return 0
 }
 
@@ -586,16 +570,16 @@ func authorizePGPSensitive(binaryName string, env *pgpEnv) int {
 		return 0
 	}
 	if env.cfg.Server.Token == "" {
-		fmt.Fprintf(os.Stderr, "%s: this operation requires root or a configured server.token\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.pgp.authorization_required", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
-	token, err := promptPassword("Enter operator token: ")
+	token, err := promptPassword(cliT("cli.prompt.operator_token"))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if subtle.ConstantTimeCompare([]byte(token), []byte(env.cfg.Server.Token)) != 1 {
-		fmt.Fprintln(os.Stderr, binaryName+": invalid operator token")
+		fmt.Fprintln(os.Stderr, cliT("cli.pgp.invalid_token"))
 		return 1
 	}
 	return 0
@@ -615,7 +599,24 @@ var promptText = func(prompt string) (string, error) {
 
 // isAffirmative reports whether an answer means yes.
 func isAffirmative(answer string) bool {
-	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+	answer = strings.TrimSpace(answer)
+	if strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes") {
+		return true
+	}
+	localized := map[string][]string{
+		"es": {"s", "si", "sí"},
+		"fr": {"o", "oui"},
+		"de": {"j", "ja"},
+		"it": {"s", "si", "sì"},
+		"ar": {"نعم"},
+		"zh": {"是"},
+	}
+	for _, candidate := range localized[cliLang] {
+		if strings.EqualFold(answer, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 // pgpOperator identifies the operator for the export rate limit and the

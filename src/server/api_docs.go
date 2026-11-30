@@ -30,7 +30,7 @@ type apiQueryDoc = apiGraphql.QueryDocumentation
 func (fd *frontendDeps) swaggerPage(w http.ResponseWriter, r *http.Request) {
 	data := apiDocsPageData{
 		Base:       fd.newPageData(r, "", "API documentation", "Explore the Shortner REST API."),
-		Endpoint:   fd.resolver.BuildURL(r, "/api/swagger"),
+		Endpoint:   fd.resolver.BuildURL(r, "/api/"+fd.cfg.Server.APIVersion+"/server/swagger"),
 		APIVersion: fd.cfg.Server.APIVersion,
 		Operations: swagger.RouteAnnotationsForRegistry(fd.routes, langFromContext(r)),
 	}
@@ -38,7 +38,7 @@ func (fd *frontendDeps) swaggerPage(w http.ResponseWriter, r *http.Request) {
 		data.Operations[i].Method = strings.ToUpper(data.Operations[i].Method)
 	}
 	if err := renderPage(w, http.StatusOK, "swagger", data); err != nil {
-		http.Error(w, "unable to render API documentation", http.StatusInternalServerError)
+		http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 	}
 }
 
@@ -46,23 +46,35 @@ func (fd *frontendDeps) graphqlPage(w http.ResponseWriter, r *http.Request) {
 	lang := langFromContext(r)
 	queries, err := apiGraphql.DocumentQueries(lang)
 	if err != nil {
-		http.Error(w, "GraphQL schema unavailable", http.StatusInternalServerError)
+		http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 		return
 	}
 	data := apiDocsPageData{
 		Base:          fd.newPageData(r, "", "GraphQL documentation", "Explore read-only Shortner GraphQL queries."),
 		Endpoint:      fd.resolver.BuildURL(r, "/api/"+fd.cfg.Server.APIVersion+"/server/graphql"),
-		GraphQLSchema: string(apiGraphql.SchemaDocument(lang)),
+		GraphQLSchema: string(apiGraphql.SDLDocument(lang)),
 		Queries:       queries,
 	}
 	if err := renderPage(w, http.StatusOK, "graphql", data); err != nil {
-		http.Error(w, "unable to render GraphQL documentation", http.StatusInternalServerError)
+		http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 	}
 }
 
 func openAPIHandler(fd *frontendDeps) http.Handler {
-	return swagger.HandlerWithRegistry(fd.routes,
+	return swagger.HandlerWithRegistryAndMount(fd.routes,
 		func(r *http.Request) string { return fd.resolver.BuildURL(r, "") },
+		func(condition string) bool {
+			switch condition {
+			case "server.healthz.root.enabled":
+				return fd.cfg.Server.Healthz.Root.Enabled
+			case "server.metrics.enabled":
+				return fd.cfg.Server.Metrics.Enabled
+			case "server.metrics.root.enabled":
+				return fd.cfg.Server.Metrics.Root.Enabled
+			default:
+				return false
+			}
+		},
 		func(r *http.Request) string { return fd.branding.load(fd.cfg).Branding.Title },
 	)
 }
@@ -74,9 +86,10 @@ func graphQLHandler(ld *linkDeps, apiRouter http.Handler, registries ...*routeco
 	}
 	return apiGraphql.Handler(func(r *http.Request) apiGraphql.Resolver {
 		return apiGraphql.LinkResolver{
-			DB:       ld.sqlDB,
-			Request:  r,
-			BuildURL: ld.resolver.BuildURL,
+			DB:          ld.sqlDB,
+			Request:     r,
+			ExcludedIDs: ld.restrictedLinkIDs(r),
+			BuildURL:    ld.resolver.BuildURL,
 			ReadAPI: func(path string) (any, error) {
 				return graphQLAPIRead(apiRouter, r, path, registry)
 			},

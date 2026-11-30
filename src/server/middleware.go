@@ -16,11 +16,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"hash"
 	"net"
 	"net/http"
 	"path"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +44,7 @@ import (
 // New() and closed over by each middleware function.
 type deps struct {
 	runtimeConfig   *brandingStateStore
+	activeRequests  *activeRequestLimiter
 	sqlDB           db.Handle
 	store           *db.Store
 	resolver        *ProxyResolver
@@ -118,6 +121,16 @@ func (d *deps) setupMiddleware(handler http.Handler) http.Handler {
 	handler = d.blocklistMiddleware(handler)
 	// 5. Mark allowlisted requests.
 	handler = d.allowlistMiddleware(handler)
+	// Saturated active work is shed after the outer request/security headers
+	// are installed and before database, cache, or feature handlers run.
+	if d.activeRequests == nil {
+		d.activeRequests = newActiveRequestLimiter(max(32, min(4096, runtime.NumCPU()*64)))
+	}
+	handler = d.activeRequests.middleware(handler)
+	// Keep CORS headers on overload responses. This outer pass runs after
+	// security headers and before the limiter; the normal CORS stage remains
+	// in the numbered middleware chain for requests that reach it.
+	handler = d.corsMiddleware(handler)
 	// The privacy signal stage sits immediately inside SecurityHeaders so
 	// the GPC opt-out flag is on the context before any handler decides
 	// whether to set a non-essential cookie.
@@ -141,27 +154,35 @@ func (d *deps) setupMiddleware(handler http.Handler) http.Handler {
 func databaseMaintenanceMiddleware(store *db.Store) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if store == nil || !store.Offline() || maintenanceHealthPath(r.URL.Path) || maintenanceStaticPath(r.URL.Path) {
+			schemaFailed := db.SchemaMigrationDegraded()
+			offline := store != nil && store.Offline()
+			if (!schemaFailed && !offline) || maintenanceHealthPath(r.URL.Path) || maintenanceStaticPath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if store.CacheUsable() && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !maintenanceSecretPath(r.URL.Path) {
+			if !schemaFailed && store.CacheUsable() && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !maintenanceSecretPath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
 			w.Header().Set("Retry-After", "30")
 			w.Header().Set("X-Maintenance-Mode", "true")
-			w.Header().Set("X-Maintenance-Reason", "database_connection")
+			reason := "database_connection"
+			message := "Server is in maintenance mode while the database reconnects.\n"
+			if schemaFailed {
+				reason = "database_schema_migration"
+				message = "Server is in maintenance mode while a database schema migration is unresolved.\n"
+			}
+			w.Header().Set("X-Maintenance-Reason", reason)
 			if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 				w.Header().Set("Content-Type", "application/json")
 				apperr.SendError(w, apperr.New(apperr.CodeMaintenance).WithDetails(map[string]any{
-					"reason": "database_connection", "self_healing": true,
+					"reason": reason, "self_healing": !schemaFailed,
 				}))
 				return
 			}
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte("Server is in maintenance mode while the database reconnects.\n"))
+			_, _ = w.Write([]byte(message))
 		})
 	}
 }
@@ -331,6 +352,9 @@ func (d *deps) logCSRFFailure(r *http.Request, reason string) {
 // the same origin has a token to submit. SameSite=Strict and NOT HttpOnly
 // (JS needs to read it to set the request header) per AI.md PART 16.
 func ensureCSRFCookie(w http.ResponseWriter, r *http.Request, csrf config.CSRF, resolver *ProxyResolver, keys *security.SecretKeyring) {
+	if requestWasHEAD(r) {
+		return
+	}
 	cookieName := csrf.CookieName
 	if cookieName == "" {
 		cookieName = "csrf_token"
@@ -362,6 +386,13 @@ func ensureCSRFCookie(w http.ResponseWriter, r *http.Request, csrf config.CSRF, 
 		HttpOnly: false,
 	}
 	http.SetCookie(w, issued)
+	cookies := r.Cookies()
+	r.Header.Del("Cookie")
+	for _, cookie := range cookies {
+		if cookie.Name != cookieName {
+			r.AddCookie(cookie)
+		}
+	}
 	r.AddCookie(issued)
 }
 
@@ -436,7 +467,7 @@ func (d *deps) corsMiddleware(next http.Handler) http.Handler {
 				} else {
 					h.Set("Access-Control-Allow-Origin", "*")
 				}
-				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+				h.Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 				h.Set("Access-Control-Allow-Headers", allowHeaders)
 				if cors.MaxAge > 0 {
 					h.Set("Access-Control-Max-Age", strconv.Itoa(cors.MaxAge))
@@ -636,28 +667,55 @@ func strictRateLimitPath(path, method string) bool {
 // auth, which still run in their own slots regardless of the outcome here.
 func (d *deps) geoIPMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if d.geo == nil || IsAllowlisted(r.Context()) {
+		if IsAllowlisted(r.Context()) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if len(d.geoCfg.DenyCountries) == 0 && len(d.geoCfg.AllowCountries) == 0 {
+		if d.resolver != nil && d.resolver.OverlayOf(r) == OverlayTor {
+			if strings.EqualFold(d.geoCfg.TorBehavior, "deny") {
+				d.logGeoIPDenial(r, "tor", "")
+				sendError(w, r, apperr.New(apperr.CodeForbidden))
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
-
+		if d.resolver == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		ip := net.ParseIP(d.resolver.ResolveClientIP(r))
-		if ip == nil {
+		if ip == nil || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || d.geo == nil || !d.geo.CountryAvailable() {
 			next.ServeHTTP(w, r)
 			return
 		}
-
 		result := d.geo.Lookup(ip)
+		if result.CountryCode == "" {
+			if strings.EqualFold(d.geoCfg.UnknownBehavior, "deny") {
+				d.logGeoIPDenial(r, "unknown", d.resolver.ResolveClientIP(r))
+				sendError(w, r, apperr.New(apperr.CodeForbidden))
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		if geoip.IsBlocked(result.CountryCode, d.geoCfg.DenyCountries, d.geoCfg.AllowCountries) {
+			d.logGeoIPDenial(r, strings.ToLower(result.CountryCode), d.resolver.ResolveClientIP(r))
 			sendError(w, r, apperr.New(apperr.CodeForbidden))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (d *deps) logGeoIPDenial(r *http.Request, selector, sourceIP string) {
+	if d.access == nil {
+		return
+	}
+	if sourceIP == "" && d.resolver != nil {
+		sourceIP = d.resolver.ResolveClientIP(r)
+	}
+	_ = d.access.WriteLine(applog.LevelWarn, fmt.Sprintf("geoip_policy_denied selector=%q source_ip=%q", selector, sourceIP))
 }
 
 // authMiddleware extracts and validates an operator token (execution
@@ -668,10 +726,14 @@ func (d *deps) geoIPMiddleware(next http.Handler) http.Handler {
 func (d *deps) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := ExtractToken(r)
-		isOperator := strings.HasPrefix(token, "adm_") && security.CompareServerToken(token, d.operatorTok)
+		isOperator := security.CompareServerToken(token, d.operatorTok)
 		var ownerToken *db.APIToken
 		if token != "" && !isOperator && d.sqlDB != nil {
-			ownerToken, _ = db.LookupTokenByRaw(r.Context(), d.sqlDB, token, d.tokenKey)
+			if requestWasHEAD(r) {
+				ownerToken, _ = db.LookupTokenForRateLimit(r.Context(), d.sqlDB, token)
+			} else {
+				ownerToken, _ = db.LookupTokenByRaw(r.Context(), d.sqlDB, token, d.tokenKey)
+			}
 		}
 		if d.metrics != nil && token != "" {
 			status := "failed"
@@ -804,6 +866,10 @@ func (d *deps) loggingMiddleware(next http.Handler) http.Handler {
 		}
 
 		if d.access != nil && (!isHealthProbe(r) || rec.status < 200 || rec.status >= 300) {
+			format := d.accessLogFormat
+			if cfg := d.currentConfig(); cfg != nil {
+				format = cfg.Server.Logs.Access.Format
+			}
 			entry := applog.AccessLogEntry{
 				IP:        d.resolver.ResolveClientIP(r),
 				Time:      start,
@@ -815,7 +881,7 @@ func (d *deps) loggingMiddleware(next http.Handler) http.Handler {
 				Referer:   r.Header.Get("Referer"),
 				UserAgent: r.Header.Get("User-Agent"),
 			}
-			_ = d.access.WriteLine(applog.LevelInfo, formatAccessLog(d.accessLogFormat, entry))
+			_ = d.access.WriteLine(applog.LevelInfo, formatAccessLog(format, entry))
 		}
 	})
 }

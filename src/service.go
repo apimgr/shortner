@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"strings"
 
 	"github.com/apimgr/shortner/src/common/pidfile"
 	"github.com/apimgr/shortner/src/paths"
@@ -80,23 +79,6 @@ func detectServiceManager() string {
 	return "manual"
 }
 
-// serviceHelpHeader is the fixed part of the --service --help output,
-// transcribed from AI.md PART 23 "Service Help Output". The "Current
-// status:" block below it is filled in from the live service state.
-const serviceHelpHeader = `Service management commands:
-
-start                                 - Start the service
-stop                                  - Stop the service
-restart                               - Restart the service
-reload                                - Reload configuration without restart
-
---install                              - Install, enable, and start service
---disable                              - Stop and disable service (keeps data)
---uninstall                            - Stop, disable, and remove everything (keeps binary)
-
-Current status:
-`
-
 // serviceParams builds the src/service parameters from the resolved
 // runtime paths and the frozen project identifiers.
 func serviceParams(p paths.Paths) service.Params {
@@ -127,34 +109,36 @@ func serviceParams(p paths.Paths) service.Params {
 // printServiceHelp writes the PART 23 help block followed by the real
 // detected status.
 func printServiceHelp(p paths.Paths) {
-	fmt.Print(serviceHelpHeader)
+	fmt.Println(cliT("cli.service.help"))
 
 	params := serviceParams(p)
 	mgr, err := service.New(params)
 	if err != nil {
-		fmt.Println("  Service:    not installed")
-		fmt.Println("  State:      stopped")
-		fmt.Println("  Auto-start: disabled")
-		fmt.Printf("\n%s\n", err)
+		fmt.Println(cliTF("cli.service.not_installed", map[string]string{"state": cliT("cli.service.stopped"), "auto_start": cliT("cli.service.disabled")}))
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": paths.ProjectName, "error": err.Error()}))
 		return
 	}
 
 	st := mgr.Status()
-	installed := "not installed"
+	installed := cliT("cli.service.not_installed_value")
 	if st.Installed {
-		installed = "installed"
+		installed = cliT("cli.service.installed_value")
 	}
-	autoStart := "disabled"
+	autoStart := cliT("cli.service.disabled")
 	if st.AutoStart {
-		autoStart = "enabled"
+		autoStart = cliT("cli.service.enabled")
 	}
-	fmt.Printf("  Service:    %s\n", installed)
-	fmt.Printf("  State:      %s\n", st.State)
-	fmt.Printf("  Auto-start: %s\n", autoStart)
+	fmt.Println(cliTF("cli.service.service_line", map[string]string{"value": installed}))
+	state := st.State
+	if state == "running" || state == "stopped" || state == "disabled" {
+		state = cliT("cli.service." + state)
+	}
+	fmt.Println(cliTF("cli.service.state_line", map[string]string{"value": state}))
+	fmt.Println(cliTF("cli.service.auto_start_line", map[string]string{"value": autoStart}))
 	if st.PID > 0 {
-		fmt.Printf("  PID:        %d\n", st.PID)
+		fmt.Println(cliTF("cli.service.pid_line", map[string]string{"pid": fmt.Sprint(st.PID)}))
 	}
-	fmt.Printf("\nService manager: %s\n", mgr.Name())
+	fmt.Println("\n" + cliTF("cli.service.manager_line", map[string]string{"manager": mgr.Name()}))
 }
 
 // serviceNeedsPrivilege reports whether the string is a real --service
@@ -181,35 +165,35 @@ func ensureServicePrivilege(binaryName string, userLevel bool) (bool, int) {
 	action := "Service management"
 
 	if !service.CanEscalate() {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, (&service.NoEscalationError{Action: action}).Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": (&service.NoEscalationError{Action: action}).Error()}))
 		return false, 1
 	}
 	if runtime.GOOS == "windows" && !service.WindowsInteractiveDesktop() {
-		answer, err := promptLine("Use the Windows runas command-line fallback? [y/N]: ")
-		if err != nil || (!strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes")) {
-			fmt.Fprintf(os.Stderr, "%s: Windows runas fallback declined\n", binaryName)
+		answer, err := promptLine(cliT("cli.prompt.windows_runas"))
+		if err != nil || !isAffirmative(answer) {
+			fmt.Fprintln(os.Stderr, cliT("cli.service.runas_declined"))
 			return false, 1
 		}
 		if err := service.ExecElevatedWithRunas(os.Args[1:]); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return false, 1
 		}
 		return false, 0
 	}
 
-	fmt.Printf("%s requires administrator privileges.\n", action)
-	answer, err := promptLine("Re-run with elevated privileges? [Y/n]: ")
+	fmt.Println(cliTF("cli.prompt.admin_required", map[string]string{"action": action}))
+	answer, err := promptLine(cliT("cli.prompt.elevate"))
 	if err != nil && answer == "" {
-		fmt.Fprintf(os.Stderr, "%s: escalation declined\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliT("cli.service.escalation_declined"))
 		return false, 1
 	}
-	if answer != "" && !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
-		fmt.Fprintf(os.Stderr, "%s: escalation declined\n", binaryName)
+	if answer != "" && !isAffirmative(answer) {
+		fmt.Fprintln(os.Stderr, cliT("cli.service.escalation_declined"))
 		return false, 1
 	}
 
 	if err := service.ExecElevated(os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return false, 1
 	}
 	return false, 0
@@ -227,11 +211,14 @@ func runService(binaryName string, p paths.Paths, command string) int {
 	// Reject an unknown verb before touching the host, so a typo never
 	// triggers an escalation prompt or an init-system probe.
 	if !serviceNeedsPrivilege(command) {
-		fmt.Fprintf(os.Stderr, "%s: unknown --service command %q (run '%s --service --help')\n", binaryName, command, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.service.unknown", map[string]string{"binary_name": binaryName, "command": command}))
 		return 1
 	}
 	if command == "--install" && !service.IsElevated() && !service.UserServiceSupported(service.Detect()) {
-		fmt.Fprintln(os.Stdout, cliTF("cli.no_user_service", map[string]string{"command": binaryName + " --daemon"}))
+		if _, err := fmt.Fprintln(os.Stdout, cliTF("cli.no_user_service", map[string]string{"command": binaryName + " --daemon"})); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
 		return 0
 	}
 
@@ -252,7 +239,7 @@ func runService(binaryName string, p paths.Paths, command string) int {
 
 	mgr, err := service.New(params)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -278,10 +265,11 @@ func runService(binaryName string, p paths.Paths, command string) int {
 // serviceAction runs one service-manager verb and reports the outcome.
 func serviceAction(binaryName, pastTense string, action func() error) int {
 	if err := action(); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Service %s.\n", pastTense)
+	key := map[string]string{"started": "cli.service.started", "stopped": "cli.service.stopped_action", "restarted": "cli.service.restarted", "reloaded": "cli.service.reloaded"}[pastTense]
+	fmt.Println(cliT(key))
 	return 0
 }
 
@@ -292,7 +280,7 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 	if !params.UserLevel {
 		uid, err := service.CreateServiceAccount(params)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		for _, dir := range []string{params.ConfigDir, params.DataDir, params.CacheDir, params.LogDir, params.BackupDir, params.DBDir} {
@@ -300,16 +288,16 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 				continue
 			}
 			if err := paths.EnsureDir(dir); err != nil {
-				fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 				return 1
 			}
 		}
 		if err := paths.EnsurePIDFile(params.PIDFile); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		if err := service.SetRuntimeOwnership(params, uid); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	} else {
@@ -318,21 +306,21 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 				continue
 			}
 			if err := paths.EnsureDir(dir); err != nil {
-				fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 				return 1
 			}
 		}
 		if err := paths.EnsurePIDFile(params.PIDFile); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		if err := service.EnforceRuntimeModes(params, false); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
 	if err := service.Install(mgr); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -340,11 +328,11 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 	if params.UserLevel {
 		scope = "user"
 	}
-	fmt.Printf("Installed %s %s service (%s).\n", scope, mgr.Name(), params.InternalName)
+	fmt.Println(cliTF("cli.service.installed", map[string]string{"scope": cliTF("cli.service.scope."+scope, nil), "manager": mgr.Name(), "name": params.InternalName}))
 	for _, file := range mgr.Files() {
-		fmt.Printf("  %s\n", file)
+		fmt.Println("  " + file)
 	}
-	fmt.Println("Service enabled and started.")
+	fmt.Println(cliT("cli.service.enabled_started"))
 	return 0
 }
 
@@ -352,11 +340,11 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 // disable only — the service file, config, data, and user all stay.
 func runServiceDisable(binaryName string, mgr service.Manager) int {
 	if err := service.Disable(mgr); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Println("Service stopped and disabled. Data, configuration, and the service file were kept.")
-	fmt.Println("Re-enable with: --service --install")
+	fmt.Println(cliT("cli.service.disabled_kept"))
+	fmt.Println(cliT("cli.prompt.reenable_service"))
 	return 0
 }
 
@@ -364,9 +352,9 @@ func runServiceDisable(binaryName string, mgr service.Manager) int {
 // reports whether the operator agreed. Anything other than an explicit
 // yes cancels.
 func confirmUninstall(binaryName string) bool {
-	answer, err := promptLine("This will delete ALL data, configs, and the system user. Continue? [y/N]: ")
-	if err != nil || (!strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes")) {
-		fmt.Fprintf(os.Stderr, "%s: uninstall cancelled\n", binaryName)
+	answer, err := promptLine(cliT("cli.prompt.uninstall"))
+	if err != nil || !isAffirmative(answer) {
+		fmt.Fprintln(os.Stderr, cliT("cli.service.uninstall_cancelled"))
 		return false
 	}
 	return true
@@ -377,16 +365,16 @@ func confirmUninstall(binaryName string) bool {
 func runServiceUninstall(binaryName string, mgr service.Manager, params service.Params) int {
 	result, err := service.Uninstall(mgr, params)
 	for _, path := range result.RemovedPaths {
-		fmt.Printf("Removed %s\n", path)
+		fmt.Println(cliTF("cli.service.removed_path", map[string]string{"path": path}))
 	}
 	if result.RemovedUser {
-		fmt.Printf("Removed system user and group %s\n", result.UserName)
+		fmt.Println(cliTF("cli.service.removed_user", map[string]string{"name": result.UserName}))
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %s\n", binaryName, err)
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
-	fmt.Printf("Service uninstalled. Delete binary manually: rm %s\n", params.BinaryPath)
+	fmt.Println(cliTF("cli.service.uninstalled", map[string]string{"path": params.BinaryPath}))
 	return 0
 }

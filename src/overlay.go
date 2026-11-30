@@ -102,13 +102,13 @@ func startOverlays(binaryName string, torManager *tor.Manager, i2pManager *i2p.M
 	go func() {
 		defer starts.Done()
 		if err := torManager.Start(); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": tor: "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.overlay.start_error", map[string]string{"binary_name": binaryName, "network": "Tor", "error": err.Error()}))
 		}
 	}()
 	go func() {
 		defer starts.Done()
 		if err := i2pManager.Start(); err != nil && err != i2p.ErrDisabled {
-			fmt.Fprintln(os.Stderr, binaryName+": i2p: "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.overlay.start_error", map[string]string{"binary_name": binaryName, "network": "I2P", "error": err.Error()}))
 		}
 	}()
 	starts.Wait()
@@ -122,19 +122,19 @@ func stopOverlays(ref *overlayRef, torManager *tor.Manager, i2pManager *i2p.Mana
 	_ = i2pManager.Close()
 }
 
-// startupURLs builds the address list for the AI.md PART 20 startup banner:
-// the clearnet URL first, then the overlay rows from PART 31's banner
-// examples (`Tor: http://{onion_address}`, `I2P: http://{i2p_address}`).
-//
-// Overlay addresses are read from disk rather than from the live managers
-// because bootstrap runs in the background and can take minutes; a
-// previously bootstrapped instance already has its persisted hostname, so
-// the row appears from the second start onwards. When no address is known
-// yet the row is omitted entirely and the bootstrap success line prints it
-// as soon as the network answers — never a placeholder, never a guess.
-func startupURLs(cfg *config.Config, p paths.Paths, scheme, host string) []string {
-	address := net.JoinHostPort(strings.Trim(host, "[]"), cfg.Server.Port)
-	urls := []string{fmt.Sprintf("%s://%s%s", scheme, address, cfg.Server.BaseURL)}
+func startupURLsForResolver(srv *server.Server, cfg *config.Config, p paths.Paths) []string {
+	var urls []string
+	parts := strings.Split(strings.TrimSpace(cfg.Server.Port), ",")
+	if len(parts) == 2 {
+		if httpURL, ok := srv.BuildStartupURLVariant("http", strings.TrimSpace(parts[0]), ""); ok {
+			urls = append(urls, httpURL)
+		}
+		if httpsURL, ok := srv.BuildStartupURLVariant("https", strings.TrimSpace(parts[1]), ""); ok {
+			urls = append(urls, httpsURL)
+		}
+	} else if clearnet, ok := srv.BuildStartupURL(""); ok {
+		urls = append(urls, clearnet)
+	}
 	if onion := tor.ReadOnionAddress(p.Data); onion != "" {
 		urls = append(urls, "Tor: http://"+onion)
 	}

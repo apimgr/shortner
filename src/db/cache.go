@@ -183,13 +183,7 @@ func (c *readCache) setOffline() {
 }
 
 func (c *readCache) setOnline() {
-	wasOffline := c.remoteUnavailable.Swap(false)
-	c.offline.Store(false)
-	c.usable.Store(true)
-	c.offlineSince.Store(0)
-	c.retryAttempts.Store(0)
-	c.lastAttempt.Store(0)
-	c.recoveryExhausted.Store(false)
+	wasOffline := c.remoteUnavailable.Load()
 	c.remoteMu.Lock()
 	remote := c.remoteStore
 	c.remoteMu.Unlock()
@@ -200,6 +194,13 @@ func (c *readCache) setOnline() {
 			c.root.route.Store(c.root)
 		}
 	}
+	c.remoteUnavailable.Store(false)
+	c.offline.Store(false)
+	c.usable.Store(true)
+	c.offlineSince.Store(0)
+	c.retryAttempts.Store(0)
+	c.lastAttempt.Store(0)
+	c.recoveryExhausted.Store(false)
 	if wasOffline {
 		c.notifyMaintenance(false)
 	}
@@ -317,17 +318,25 @@ func (c *readCache) recover(ctx context.Context) error {
 	return hook(ctx)
 }
 
-func (c *readCache) sync(ctx context.Context, remote *sql.DB) error {
+func (c *readCache) sync(ctx context.Context, remote *sql.DB) (resultErr error) {
 	tx, err := c.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			resultErr = errors.Join(resultErr, fmt.Errorf("db: rollback local cache sync: %w", err))
+		}
+	}()
 	remoteTx, err := remote.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("db: begin cache source snapshot: %w", err)
 	}
-	defer remoteTx.Rollback()
+	defer func() {
+		if err := remoteTx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			resultErr = errors.Join(resultErr, fmt.Errorf("db: rollback cache source snapshot: %w", err))
+		}
+	}()
 	if err := ensureCacheMetadata(ctx, tx); err != nil {
 		return err
 	}
@@ -431,7 +440,7 @@ func (c *readCache) sync(ctx context.Context, remote *sql.DB) error {
 	return nil
 }
 
-func prepareCache(ctx context.Context, local *Store) error {
+func prepareCache(ctx context.Context, local *Store) (resultErr error) {
 	if err := EnsureSchema(ctx, local); err != nil {
 		return err
 	}
@@ -439,7 +448,11 @@ func prepareCache(ctx context.Context, local *Store) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() {
+		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			resultErr = errors.Join(resultErr, fmt.Errorf("db: rollback cache preparation: %w", err))
+		}
+	}()
 	if err := ensureCacheMetadata(ctx, tx); err != nil {
 		return err
 	}
@@ -465,17 +478,20 @@ func ensureCacheMetadata(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-func sqliteTableColumns(ctx context.Context, db *sql.DB, table string) ([]string, []string, error) {
+func sqliteTableColumns(ctx context.Context, db *sql.DB, table string) (columns []string, primary []string, resultErr error) {
 	rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+quoteSQLIdentifier(table)+`)`)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("db: close cache table columns for %s: %w", table, err))
+		}
+	}()
 	type columnInfo struct {
 		name string
 		pk   int
 	}
-	var columns []string
 	var keys []columnInfo
 	for rows.Next() {
 		var cid, notnull, pk int
@@ -493,15 +509,19 @@ func sqliteTableColumns(ctx context.Context, db *sql.DB, table string) ([]string
 		return nil, nil, err
 	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i].pk < keys[j].pk })
-	primary := make([]string, len(keys))
+	primary = make([]string, len(keys))
 	for i := range keys {
 		primary[i] = keys[i].name
 	}
 	return columns, primary, nil
 }
 
-func applyCacheRows(ctx context.Context, tx *sql.Tx, rows *sql.Rows, table string, columns, keys []string) error {
-	defer rows.Close()
+func applyCacheRows(ctx context.Context, tx *sql.Tx, rows *sql.Rows, table string, columns, keys []string) (resultErr error) {
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("db: close cache rows for %s: %w", table, err))
+		}
+	}()
 	quotedColumns := make([]string, len(columns))
 	for i, column := range columns {
 		quotedColumns[i] = quoteSQLIdentifier(column)

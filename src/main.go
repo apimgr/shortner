@@ -11,11 +11,15 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/blocklist"
@@ -31,6 +35,7 @@ import (
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/fqdn"
 	"github.com/apimgr/shortner/src/geoip"
+	"github.com/apimgr/shortner/src/health"
 	"github.com/apimgr/shortner/src/i2p"
 	"github.com/apimgr/shortner/src/metrics"
 	"github.com/apimgr/shortner/src/mode"
@@ -56,6 +61,10 @@ func parseLegacySecretExpiry(value string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("invalid expiry")
 	}
 	return time.Unix(unix, 0).UTC(), nil
+}
+
+func shouldWritePIDFile(configEnabled, inContainer bool, goos string) bool {
+	return configEnabled && !inContainer && goos != "windows"
 }
 
 func initializeRemoteDatabase(ctx context.Context, store db.Handle, tokenKey []byte, configFile, logDir, binaryName string) error {
@@ -116,7 +125,7 @@ func initializeRemoteDatabase(ctx context.Context, store db.Handle, tokenKey []b
 	if skipped, err := db.BackfillTokenLast4(ctx, store, tokenKey); err != nil {
 		return fmt.Errorf("token metadata migration failed: %w", err)
 	} else if skipped > 0 {
-		fmt.Fprintf(os.Stderr, "%s: warning: %d legacy token suffixes cannot be recovered until those tokens are presented\n", binaryName, skipped)
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.token_metadata_warning", map[string]string{"binary_name": binaryName, "count": strconv.Itoa(skipped)}))
 	}
 	return nil
 }
@@ -208,6 +217,19 @@ func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
+func reportCleanupError(binaryName, action string, err error) {
+	if err != nil {
+		key := map[string]string{
+			"remove PID file":       "cli.startup.cleanup_pid",
+			"close access log":      "cli.startup.cleanup_access_log",
+			"close scheduler log":   "cli.startup.cleanup_scheduler_log",
+			"close audit log":       "cli.startup.cleanup_audit_log",
+			"shut down HTTP server": "cli.startup.cleanup_http_server",
+		}[action]
+		_, _ = fmt.Fprintln(os.Stderr, cliTF("cli.startup.cleanup_error", map[string]string{"binary_name": binaryName, "action": cliT(key), "error": err.Error()}))
+	}
+}
+
 // startHTTPServer runs srv.Start(), blocking until Shutdown is called (see
 // AI.md PART 8 "Signal Handling & Graceful Shutdown" — the signal package
 // calls os.Exit(0) directly from its handler goroutine after running the
@@ -224,6 +246,51 @@ var dropPrivileges = service.DropPrivileges
 var bindPrivilegedPorts = bindRootPorts
 var downloadGeoIP = geoip.Download
 var ipv4FallbackWarning sync.Once
+
+func prepareAuditLogPermissions(logDir string, serviceUID, readerGID int) error {
+	dirMode := os.FileMode(0o755)
+	fileMode := os.FileMode(0o600)
+	if readerGID >= 0 {
+		dirMode = 0o2750
+		fileMode = 0o640
+	}
+	if err := os.Chown(logDir, serviceUID, serviceUID); err != nil {
+		return fmt.Errorf("set audit log directory owner: %w", err)
+	}
+	if readerGID >= 0 {
+		if err := os.Chown(logDir, serviceUID, readerGID); err != nil {
+			return fmt.Errorf("set audit log directory group: %w", err)
+		}
+	}
+	if err := os.Chmod(logDir, dirMode); err != nil {
+		return fmt.Errorf("set audit log directory mode: %w", err)
+	}
+	path := filepath.Join(logDir, "audit.log")
+	if info, err := os.Lstat(path); err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular()) {
+		return fmt.Errorf("refusing non-regular audit log %s", path)
+	} else if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("inspect audit log: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, fileMode)
+	if err != nil {
+		return fmt.Errorf("create audit log: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close audit log: %w", err)
+	}
+	if err := os.Chown(path, serviceUID, serviceUID); err != nil {
+		return fmt.Errorf("set audit log owner: %w", err)
+	}
+	if readerGID >= 0 {
+		if err := os.Chown(path, serviceUID, readerGID); err != nil {
+			return fmt.Errorf("set audit log group: %w", err)
+		}
+	}
+	if err := os.Chmod(path, fileMode); err != nil {
+		return fmt.Errorf("set audit log mode: %w", err)
+	}
+	return nil
+}
 
 func run(args []string) int {
 	binaryName := filepath.Base(os.Args[0])
@@ -291,7 +358,7 @@ func run(args []string) int {
 	}
 
 	// Immediate-exit subcommands (AI.md PART 8 "Server Startup Sequence"
-	// PHASE 1-4): none of these touch the filesystem or start the server.
+	// PHASE 1-4) bypass server initialization and never start the listener.
 	// PHASE 1 flags (--help, --version, --status, --shell) are handled
 	// before the PHASE 2-4 --service/--maintenance/--update subcommands.
 	if flagWasSet(fs, "shell") {
@@ -300,7 +367,7 @@ func run(args []string) int {
 
 	forceColor, err := color.ParseFlag(*colorFlag)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 2
 	}
 	// forceColor/EmojiEnabled feed CLI output (see status.go); colored
@@ -325,10 +392,8 @@ func run(args []string) int {
 	p.Backup = paths.GetBackupDir(*backupDir, p.Data)
 	p.PIDFile = paths.GetPIDFile(*pidFile, p.PIDFile)
 	p.DB = paths.GetDatabaseDir(p.Data, dockerPaths)
-	if err := config.EnforcePrivatePaths(p.Config, p.Data); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
-		return 1
-	}
+	pidFileEnabled := shouldWritePIDFile(config.PeekServerPIDFile(p.ConfigFile), inContainer, runtime.GOOS)
+	setCLILanguageFromServerConfig(*langFlag, p.ConfigFile)
 
 	if *statusFlag {
 		return runStatus(binaryName, p)
@@ -361,12 +426,30 @@ func run(args []string) int {
 	if flagWasSet(fs, "update") {
 		return runUpdate(binaryName, p, *updateFlag, firstArg(fs.Args()))
 	}
+	var stagedUpdateFailure error
+	if paths.StartedElevated() {
+		stagedPath := filepath.Join(p.Data, "update", "shortner.new")
+		if _, statErr := os.Lstat(stagedPath); statErr == nil {
+			branch := updater.BranchStable
+			if cfg, cfgErr := loadUpdateConfig(p); cfgErr == nil && updater.NormalizeBranch(cfg.Server.Update.Branch) != "" {
+				branch = updater.NormalizeBranch(cfg.Server.Update.Branch)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			stagedUpdateFailure = updater.ApplyStaged(ctx, p.Data, version.String(), branch, version.Epoch(), cliLang)
+			cancel()
+			if stagedUpdateFailure == nil {
+				return 0
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			stagedUpdateFailure = fmt.Errorf("inspect staged update: %w", statErr)
+		}
+	}
 
 	serviceUID := os.Getuid()
 	if paths.IsPrivileged() {
 		serviceUID, err = createServiceAccount(serviceParams(p))
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
@@ -375,29 +458,55 @@ func run(args []string) int {
 	// "Directory Flags" / "Directory Validation Rules").
 	for _, dir := range []string{p.Config, p.Data, p.Cache, p.Logs, p.Backup, p.DB} {
 		if err := paths.EnsureDir(dir); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
-	if err := paths.EnsurePIDFile(p.PIDFile); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
-		return 1
+	if pidFileEnabled {
+		if err := paths.EnsurePIDFile(p.PIDFile); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
 	}
 	if paths.IsPrivileged() {
 		if err := setRuntimeOwnership(serviceParams(p), serviceUID); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	} else if err := service.EnforceRuntimeModes(serviceParams(p), false); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
+	}
+	if err := config.EnforcePrivatePaths(p.Config, p.Data); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
+	auditLogMode := os.FileMode(0o600)
+	auditReaderGID := -1
+	if paths.IsPrivileged() {
+		groupName, peekErr := config.PeekAuditLogGroup(p.Config)
+		if peekErr != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": peekErr.Error()}))
+			return 1
+		}
+		if groupName != "" {
+			group, lookupErr := user.LookupGroup(groupName)
+			if lookupErr != nil {
+				fmt.Fprintln(os.Stderr, cliWarning(binaryName, "unknown audit log reader group; audit.log will remain private"))
+			} else if gid, parseErr := strconv.Atoi(group.Gid); parseErr != nil {
+				fmt.Fprintln(os.Stderr, cliWarning(binaryName, "invalid audit log reader group; audit.log will remain private"))
+			} else {
+				auditReaderGID = gid
+				auditLogMode = 0o640
+			}
+		}
 	}
 	portSetting := *port
 	portWasGenerated := false
 	var earlyPortWarning string
 	earlyAddress, configPort, configDaemonize, peekErr := config.PeekServerStartupSettings(p.ConfigFile)
 	if peekErr != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+peekErr.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": peekErr.Error()}))
 		return 1
 	}
 	if earlyAddress != "" && !config.ValidServerAddress(earlyAddress) {
@@ -405,12 +514,12 @@ func run(args []string) int {
 	}
 	listenAddress := selectListenAddress(*address, os.Getenv("LISTEN"), earlyAddress, defaultListenAddress)
 	if !config.ValidServerAddress(listenAddress) {
-		fmt.Fprintf(os.Stderr, "%s: invalid listen address %q\n", binaryName, listenAddress)
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.invalid_address", map[string]string{"binary_name": binaryName, "address": listenAddress}))
 		return 1
 	}
 	resolvedListenAddress, usedIPv4Fallback, addressErr := netutil.ResolveListenAddress(listenAddress)
 	if addressErr != nil {
-		fmt.Fprintf(os.Stderr, "%s: resolve listen address %q: %v\n", binaryName, listenAddress, addressErr)
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.resolve_address", map[string]string{"binary_name": binaryName, "address": listenAddress, "error": addressErr.Error()}))
 		return 1
 	}
 	listenAddress = resolvedListenAddress
@@ -423,32 +532,43 @@ func run(args []string) int {
 	if portSetting == "" {
 		portSetting = configPort
 		if portSetting != "" && !validPortSetting(portSetting) {
-			earlyPortWarning = fmt.Sprintf("invalid server.port %q", portSetting)
+			earlyPortWarning = cliTF("cli.startup.invalid_config_port", map[string]string{"port": portSetting})
 			portSetting = ""
 		}
 	}
 	if portSetting == "" {
 		randomPort, portErr := netutil.GetRandomAvailablePort()
 		if portErr != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+portErr.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": portErr.Error()}))
 			return 1
 		}
 		portSetting = strconv.Itoa(randomPort)
 		portWasGenerated = true
 	}
 	if !validPortSetting(portSetting) {
-		fmt.Fprintf(os.Stderr, "%s: invalid listen port %q\n", binaryName, portSetting)
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.invalid_port", map[string]string{"binary_name": binaryName, "port": portSetting}))
 		return 1
 	}
 	if !paths.IsPrivileged() {
 		if err := validateUnprivilegedPortSetting(portSetting); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", binaryName, err)
+			if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) && service.CanEscalate() {
+				fmt.Println(cliTF("cli.prompt.admin_required", map[string]string{"action": "Binding a privileged port"}))
+				answer, promptErr := promptLine(cliT("cli.prompt.elevate"))
+				if promptErr == nil && isAffirmative(answer) {
+					if elevateErr := service.ExecElevated(os.Args[1:]); elevateErr != nil {
+						fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": elevateErr.Error()}))
+						return 1
+					}
+					return 0
+				}
+			}
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
 	if shouldDaemonizeForManager(detectServiceManager(), false, *daemonFlag, configDaemonize) && !inContainer {
 		if err := Daemonize(); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
@@ -456,7 +576,7 @@ func run(args []string) int {
 	if paths.IsPrivileged() && !flagWasSet(fs, "scheduler") {
 		privilegedListeners, err = bindPrivilegedPorts(listenAddress, portSetting)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		defer func() {
@@ -470,30 +590,35 @@ func run(args []string) int {
 	// PART 8 "Server Startup Sequence" steps 11-12 place the PID check and
 	// write BEFORE the configuration load (step 13). A no-op inside
 	// containers, per "PID File Handling".
-	if err := pidfile.WritePIDFile(p.PIDFile); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
-		return 1
+	if pidFileEnabled {
+		if err := pidfile.WritePIDFile(p.PIDFile); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
+		defer func() { reportCleanupError(binaryName, "remove PID file", pidfile.RemovePIDFile(p.PIDFile)) }()
 	}
-	defer pidfile.RemovePIDFile(p.PIDFile)
 	areaMigrationErr := config.MigrateAreaFiles(p.ConfigFile)
 	secretMigrationErr := config.MigrateSecretsFiles(p.ConfigFile)
 	if migrationErr := errors.Join(secretMigrationErr, areaMigrationErr); migrationErr != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": warning: configuration migration skipped; using the merged configuration: "+migrationErr.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.migration_warning", map[string]string{"binary_name": binaryName, "error": migrationErr.Error()}))
 	}
 
 	cfg, err := config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
+	}
+	if err := config.MigrateLegacyDNSCredentials(p.ConfigFile, cfg); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 	}
 	if !cfg.Server.I2P.EnabledExplicit && !flagWasSet(fs, "i2p") {
 		cfg.Server.I2P.Enabled = inContainer
 	}
 	for _, warning := range config.ApplyConnectionEnvironment(cfg) {
-		fmt.Fprintln(os.Stderr, binaryName+": warning: "+warning)
+		fmt.Fprintln(os.Stderr, cliConnectionEnvironmentWarning(binaryName, warning))
 	}
 	for _, warning := range config.ApplyI2PEnv(cfg) {
-		fmt.Fprintln(os.Stderr, binaryName+": warning: "+warning)
+		fmt.Fprintln(os.Stderr, cliI2PEnvironmentWarning(binaryName, warning))
 	}
 	if flagWasSet(fs, "i2p") {
 		cfg.Server.I2P.Enabled = *i2pFlag
@@ -508,18 +633,22 @@ func run(args []string) int {
 	// their framework default and warned about. See AI.md PART 12 "Config
 	// Validation Rule".
 	for _, warning := range config.Validate(cfg) {
-		fmt.Fprintln(os.Stderr, binaryName+": warning: "+warning)
+		if location, ok := config.WarningLocation(cfg, warning); ok {
+			fmt.Fprintln(os.Stderr, cliConfigWarning(binaryName, warning, location))
+		} else {
+			fmt.Fprintln(os.Stderr, cliConfigWarning(binaryName, warning))
+		}
 	}
 	if !config.DatabaseConnectionURLValid(cfg) {
-		fmt.Fprintln(os.Stderr, binaryName+": database connection failed")
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.database_connection_failed", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 	if err := config.ValidateContactCaptcha(cfg); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if earlyPortWarning != "" {
-		fmt.Fprintf(os.Stderr, "%s: warning: %s, using random port %s\n", binaryName, earlyPortWarning, portSetting)
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.random_port_warning", map[string]string{"binary_name": binaryName, "warning": earlyPortWarning, "port": portSetting}))
 	}
 	if portWasGenerated {
 		cfg.Server.Port = portSetting
@@ -545,7 +674,7 @@ func run(args []string) int {
 
 	generated, err := config.EnsureToken(cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	keyVersionWasMissing := cfg.Server.Security.EncryptionKey != "" && cfg.Server.Security.EncryptionKeyVersion == 0
@@ -554,7 +683,7 @@ func run(args []string) int {
 	// and generated on first run alongside the operator token.
 	keyGenerated, err := config.EnsureEncryptionKey(cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	metricsTokenWasEmpty := map[string]bool{
@@ -564,17 +693,17 @@ func run(args []string) int {
 	}
 	metricsTokensGenerated, err := config.EnsureMetricsTokens(cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	webhookSecretsGenerated, err := config.EnsureWebhookSecrets(cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	dnsCredentialsChanged, err := config.SealDNSCredentials(cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if *port != "" {
@@ -589,17 +718,24 @@ func run(args []string) int {
 
 	if paths.IsPrivileged() {
 		if err := setRuntimeOwnership(serviceParams(p), serviceUID); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
+		if err := prepareAuditLogPermissions(p.Logs, serviceUID, auditReaderGID); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		if err := dropPrivileges(serviceUID); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
+	if !paths.IsPrivileged() && cfg.Server.Logs.Audit.Group != "" {
+		fmt.Fprintln(os.Stderr, cliWarning(binaryName, "audit log reader groups are ignored outside system mode"))
+	}
 	if generated || keyGenerated || keyVersionWasMissing || metricsTokensGenerated || len(webhookSecretsGenerated) > 0 || portWasGenerated || dnsCredentialsChanged || config.HasSeededConnection(cfg) {
 		if err := config.Save(p.ConfigFile, cfg); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
@@ -608,16 +744,10 @@ func run(args []string) int {
 	// override the config file. Applied before the connection test so the
 	// server that gets tested is the one that will actually be used.
 	for _, warning := range config.ApplySMTPEnv(cfg) {
-		fmt.Fprintln(os.Stderr, binaryName+": warning: "+warning)
+		fmt.Fprintln(os.Stderr, cliConfigWarning(binaryName, warning))
 	}
 
-	// GeoIP directory defaults to "{data_dir}/security/geoip" per AI.md
-	// PART 19 "Configuration" — config.Default can't derive this itself
-	// (it only receives a DB file path), so it's resolved here the same
-	// way DataDir is.
-	if cfg.Server.GeoIP.Dir == "" {
-		cfg.Server.GeoIP.Dir = filepath.Join(p.Data, "security", "geoip")
-	}
+	geoIPDir := filepath.Join(p.Data, "security", "geoip")
 
 	// Metrics (AI.md PART 20): built before db.Open so the database-driver
 	// instrumentation wraps every query from the very first connection.
@@ -659,7 +789,7 @@ func run(args []string) int {
 			filepath.Join(p.Cache, "db-maintenance.db"), recoveryInterval, maxRecoveryAttempts, cfg.Server.Database.Token,
 		)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": database maintenance store could not be opened")
+			fmt.Fprintln(os.Stderr, cliTF("cli.startup.database_store_failed", map[string]string{"binary_name": binaryName}))
 			return 1
 		}
 	}
@@ -667,11 +797,11 @@ func run(args []string) int {
 	offlineDatabase := sqlDB.Offline()
 	tokenKey, err := config.DecodeEncryptionKey(cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": token encryption key is invalid")
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.encryption_key_invalid", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 	ctx := context.Background()
-	if !offlineDatabase {
+	if !offlineDatabase && !db.SchemaMigrationDegraded() {
 		if err := initializeRemoteDatabase(ctx, sqlDB, tokenKey, p.ConfigFile, p.Logs, binaryName); err != nil {
 			_ = sqlDB.Close()
 			sqlDB, err = db.OpenInMaintenanceWithPolicy(
@@ -679,14 +809,14 @@ func run(args []string) int {
 				filepath.Join(p.Cache, "db-maintenance.db"), recoveryInterval, maxRecoveryAttempts, cfg.Server.Database.Token,
 			)
 			if err != nil {
-				fmt.Fprintln(os.Stderr, binaryName+": database maintenance store could not be opened")
+				fmt.Fprintln(os.Stderr, cliTF("cli.startup.database_store_failed", map[string]string{"binary_name": binaryName}))
 				return 1
 			}
 			offlineDatabase = true
 		}
 	}
 	if offlineDatabase {
-		fmt.Fprintln(os.Stderr, binaryName+": database connection failed; entering maintenance mode")
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.maintenance_mode", map[string]string{"binary_name": binaryName}))
 	}
 
 	stopMetrics := func() {}
@@ -700,10 +830,10 @@ func run(args []string) int {
 
 	accessLog, err := applog.Open(filepath.Join(p.Logs, "access.log"), applog.LevelInfo)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	defer accessLog.Close()
+	defer func() { reportCleanupError(binaryName, "close access log", accessLog.Close()) }()
 	sqlDB.SetBusyObserver(func(wait time.Duration, caller string) {
 		if wait <= time.Second {
 			return
@@ -712,24 +842,23 @@ func run(args []string) int {
 	})
 	accessPolicy, _ := cfg.Server.Logs.EffectiveLogKind("access")
 	if err := accessLog.SetRotationPolicy(accessPolicy.Rotate, accessPolicy.Keep, accessPolicy.Compress); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	schedulerLog, err := applog.Open(filepath.Join(p.Logs, "scheduler.log"), applog.LevelInfo)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	defer schedulerLog.Close()
+	defer func() { reportCleanupError(binaryName, "close scheduler log", schedulerLog.Close()) }()
 	serverPolicy, _ := cfg.Server.Logs.EffectiveLogKind("server")
 	if err := schedulerLog.SetRotationPolicy(serverPolicy.Rotate, serverPolicy.Keep, serverPolicy.Compress); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	var appCache cache.Cache = cache.NewMemory()
-	cacheHealth := func(context.Context) string { return "ok" }
 	var closeCache func()
 	cacheType := strings.ToLower(strings.TrimSpace(cfg.Server.Cache.Type))
 	switch cacheType {
@@ -749,22 +878,32 @@ func run(args []string) int {
 		})
 		cancelCache()
 		if cacheErr != nil {
-			cacheHealth = func(context.Context) string { return "error" }
 			_ = accessLog.WriteLine(applog.LevelWarn, "cache: external cache unavailable; using in-memory cache\n")
 		} else {
 			appCache = redisCache
 			closeCache = func() { _ = redisCache.Close() }
-			cacheHealth = func(parent context.Context) string {
-				ctx, cancel := context.WithTimeout(parent, time.Second)
-				defer cancel()
-				if redisCache.Check(ctx) != nil {
-					return "error"
-				}
-				return "ok"
-			}
 		}
 	case "none":
 		appCache = nil
+	}
+	cacheHealth := func(parent context.Context) string {
+		if appCache == nil {
+			return "ok"
+		}
+		ctx, cancel := context.WithTimeout(parent, time.Second)
+		defer cancel()
+		if redisCache, ok := appCache.(*cache.Redis); ok && redisCache.Check(ctx) != nil {
+			return "error"
+		}
+		const probeKey = "healthz:probe"
+		probeValue := fmt.Sprintf("%d", time.Now().UnixNano())
+		appCache.Set(ctx, probeKey, probeValue, 10*time.Second)
+		defer appCache.Delete(ctx, probeKey)
+		value, found := appCache.Get(ctx, probeKey)
+		if !found || value != probeValue {
+			return "error"
+		}
+		return "ok"
 	}
 	_, redisCacheMetrics := appCache.(*cache.Redis)
 	if appMetrics != nil && redisCacheMetrics {
@@ -779,15 +918,15 @@ func run(args []string) int {
 
 	// Audit log (AI.md PART 11 "Audit Log Format"), consumed by the PART 21
 	// backup events.
-	auditLog, err := applog.NewAuditLogger(filepath.Join(p.Logs, "audit.log"))
+	auditLog, err := applog.NewAuditLoggerWithMode(filepath.Join(p.Logs, "audit.log"), auditLogMode)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	defer auditLog.Close()
+	defer func() { reportCleanupError(binaryName, "close audit log", auditLog.Close()) }()
 	auditPolicy, _ := cfg.Server.Logs.EffectiveLogKind("audit")
 	if err := auditLog.SetRotationPolicy(auditPolicy.Rotate, auditPolicy.Keep, auditPolicy.Compress); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	auditLog.SetMirror(func(entry applog.Entry) error {
@@ -825,36 +964,36 @@ func run(args []string) int {
 	installSecret := ""
 	previousInstallSecret := ""
 	secretKeys := security.NewSecretKeyring(nil, nil, nil, nil)
-	if !offlineDatabase {
+	if !offlineDatabase && !db.SchemaMigrationDegraded() {
 		installSecret, _, _, err = db.EnsureCoreSecrets(context.Background(), sqlDB)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": core secret initialization failed: "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.startup.core_secret_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		if err := maintainProjectSecrets(context.Background(), sqlDB, auditLog, secretKeys, time.Now().UTC()); err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": secret maintenance failed: "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.startup.secret_maintenance_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		if installSecret != "" {
 			if err := syncDNSCredentialState(sqlDB, cfg, installSecret); err != nil {
-				fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 				return 1
 			}
 		}
 		previousInstallSecret, _ = db.GetGraceSecret(context.Background(), sqlDB, db.SecretInstallation)
 	}
-	if !offlineDatabase && previousInstallSecret != "" {
+	if !offlineDatabase && !db.SchemaMigrationDegraded() && previousInstallSecret != "" {
 		store := pgp.NewStore(p.Config)
 		if store.HasKeypair() {
 			if _, err := store.ReadPrivateKey(installSecret); err != nil {
 				private, previousErr := store.ReadPrivateKey(previousInstallSecret)
 				if previousErr != nil {
 					_ = auditLog.Write(applog.Entry{Event: "security.decrypt_failed", Category: "security", Severity: applog.SeverityError, Details: map[string]any{"table": "pgp_keys", "row_id": "project"}, Result: applog.ResultFailure})
-					fmt.Fprintln(os.Stderr, binaryName+": previous installation key could not decrypt the PGP private key")
+					fmt.Fprintln(os.Stderr, cliTF("cli.startup.pgp_decrypt_failed", map[string]string{"binary_name": binaryName}))
 					return 1
 				}
 				if err := store.Write(private, installSecret); err != nil {
-					fmt.Fprintln(os.Stderr, binaryName+": PGP key rotation recovery failed: "+err.Error())
+					fmt.Fprintln(os.Stderr, cliTF("cli.startup.pgp_recovery_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 					return 1
 				}
 			}
@@ -898,12 +1037,33 @@ func run(args []string) int {
 		return syncDNSCredentialState(sqlDB, cfg, install)
 	})
 
-	// GeoIP (AI.md PART 19): opens whatever MMDB files already exist in
-	// cfg.Server.GeoIP.Dir (none on a genuinely first run) and, if enabled,
-	// kicks off a background download so first run still works with zero
-	// config instead of blocking startup on a network fetch.
-	geoManager := geoip.Open(cfg.Server.GeoIP.Dir, cfg.Server.GeoIP.Enabled, cfg.Server.GeoIP.Databases)
-	if cfg.Server.GeoIP.Enabled {
+	var healthRefreshMu sync.RWMutex
+	var healthRefreshFn func(context.Context) error
+	var datasetHealthRefreshFn func(context.Context) error
+	refreshHealth := func(ctx context.Context) error {
+		healthRefreshMu.RLock()
+		refresh := healthRefreshFn
+		healthRefreshMu.RUnlock()
+		if refresh == nil {
+			return nil
+		}
+		return refresh(ctx)
+	}
+	refreshDatasetHealth := func(ctx context.Context) error {
+		healthRefreshMu.RLock()
+		refresh := datasetHealthRefreshFn
+		healthRefreshMu.RUnlock()
+		if refresh == nil {
+			return nil
+		}
+		return refresh(ctx)
+	}
+
+	// GeoIP is always active and uses all required databases under the
+	// fixed data directory; a missing database fails open until downloaded.
+	geoDBs := config.GeoIPDatabases{ASN: true, Country: true, City: true}
+	geoManager := geoip.Open(geoIPDir, true, geoDBs)
+	{
 		geoDownloadCtx, cancelGeoDownload := context.WithCancel(context.Background())
 		geoDownloadDone := make(chan struct{})
 		defer func() {
@@ -914,18 +1074,28 @@ func run(args []string) int {
 			defer close(geoDownloadDone)
 			ctx, cancel := context.WithTimeout(geoDownloadCtx, 5*time.Minute)
 			defer cancel()
-			if err := downloadGeoIP(ctx, cfg.Server.GeoIP.Dir, cfg.Server.GeoIP.Databases); err != nil {
-				_ = accessLog.WriteLine(applog.LevelError, "geoip: initial download failed: "+err.Error())
-				return
-			}
+			updateErr := downloadGeoIP(ctx, geoIPDir, geoDBs)
 			geoManager.Reload()
+			refreshErr := refreshDatasetHealth(context.Background())
+			if updateErr != nil || refreshErr != nil {
+				err := errors.Join(updateErr, refreshErr)
+				_ = accessLog.WriteLine(applog.LevelError, "geoip: initial download or health refresh failed: "+err.Error())
+			}
 		}()
 	}
 	blocklistManager, err := blocklist.Open(filepath.Join(p.Data, "security", "blocklists"), cfg.Server.Security.Blocklists, cfg.Server.TrustedProxies.Additional...)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
+	datasetHealth := health.NewRegistry()
+	geoManager.RegisterHealth(datasetHealth)
+	blocklistManager.RegisterHealth(datasetHealth)
+	securityDataDir := cfg.Data.SecurityDir
+	if securityDataDir == "" {
+		securityDataDir = filepath.Join(p.Data, "security")
+	}
+	cve.RegisterHealth(datasetHealth, securityDataDir, cfg.Data.Trivy.Enabled)
 	blocklistCtx, cancelBlocklistUpdate := context.WithCancel(context.Background())
 	blocklistDone := make(chan struct{})
 	defer func() { cancelBlocklistUpdate(); <-blocklistDone }()
@@ -933,8 +1103,11 @@ func run(args []string) int {
 		defer close(blocklistDone)
 		ctx, cancel := context.WithTimeout(blocklistCtx, 5*time.Minute)
 		defer cancel()
-		if err := blocklistManager.Update(ctx); err != nil {
-			_ = accessLog.WriteLine(applog.LevelWarn, "blocklist: initial update incomplete: "+err.Error()+"\n")
+		updateErr := blocklistManager.Update(ctx)
+		refreshErr := refreshDatasetHealth(context.Background())
+		if updateErr != nil || refreshErr != nil {
+			err := errors.Join(updateErr, refreshErr)
+			_ = accessLog.WriteLine(applog.LevelWarn, "blocklist: initial update or health refresh incomplete: "+err.Error()+"\n")
 		}
 	}()
 
@@ -944,14 +1117,48 @@ func run(args []string) int {
 	// the HTTP server because both raise events through it.
 	notifier := newNotifier(cfg, p, fqdnHost)
 	startupNotifications(binaryName, notifier, cfg, p, fqdnHost, accessLog)
+	if stagedUpdateFailure != nil {
+		state := updater.LoadState(updater.StatePath(p.Data))
+		state.FailedKey = state.NotifiedKey
+		_ = updater.SaveState(updater.StatePath(p.Data), state)
+		_ = auditLog.Write(applog.Entry{Event: "update.failed", Category: "update", Severity: applog.SeverityError, Details: map[string]any{"version": state.AvailableVersion, "reason": stagedUpdateFailure.Error()}, Result: applog.ResultFailure})
+		_ = accessLog.WriteLine(applog.LevelError, "update: staged update failed; current binary remains active: "+stagedUpdateFailure.Error()+"\n")
+		_ = notifier.Send(notify.EventUpdateFailed, map[string]string{"new_version": state.AvailableVersion, "error": stagedUpdateFailure.Error()})
+	}
+	updateState := updater.LoadState(updater.StatePath(p.Data))
+	if updateState.PendingInstalledVersion != "" {
+		_ = auditLog.Write(applog.Entry{Event: "update.installed", Category: "update", Severity: applog.SeverityInfo, Details: map[string]any{"previous_version": updateState.PendingPreviousVersion, "new_version": updateState.PendingInstalledVersion}, Result: applog.ResultSuccess})
+		_ = notifier.Send(notify.EventUpdateInstalled, map[string]string{
+			"previous_version": updateState.PendingPreviousVersion,
+			"new_version":      updateState.PendingInstalledVersion,
+		})
+		updateState.PendingInstalledVersion = ""
+		updateState.PendingPreviousVersion = ""
+		_ = updater.SaveState(updater.StatePath(p.Data), updateState)
+	}
 	var maintenanceMu sync.Mutex
 	var maintenanceSince time.Time
+	var recoveryEventMu sync.Mutex
+	recoveryEventHandled := false
 	sqlDB.SetMaintenanceHook(func(offline bool, status db.RecoveryStatus) {
+		recoveryEventMu.Lock()
+		if offline {
+			recoveryEventHandled = false
+		} else if recoveryEventHandled {
+			recoveryEventMu.Unlock()
+			return
+		} else {
+			recoveryEventHandled = true
+		}
+		recoveryEventMu.Unlock()
 		event := "server.maintenance_recovered"
 		severity := applog.SeverityInfo
 		result := applog.ResultSuccess
 		message := "Server recovered from database maintenance mode"
 		if offline {
+			if err := writeDatabaseMaintenanceMarker(p.Cache, status.Since); err != nil {
+				_ = accessLog.WriteLine(applog.LevelError, "database maintenance state write failed: "+err.Error())
+			}
 			maintenanceMu.Lock()
 			maintenanceSince = status.Since
 			maintenanceMu.Unlock()
@@ -959,6 +1166,11 @@ func run(args []string) int {
 			severity = applog.SeverityWarn
 			result = applog.ResultFailure
 			message = "Database connection failed; server entered maintenance mode"
+		}
+		if !offline {
+			if err := removeDatabaseMaintenanceMarker(p.Cache); err != nil {
+				_ = accessLog.WriteLine(applog.LevelError, "database maintenance state removal failed: "+err.Error())
+			}
 		}
 		_ = auditLog.Write(applog.Entry{Event: event, Category: "server", Severity: severity, Details: map[string]any{"reason": "database_connection", "attempts": status.Attempts}, Result: result})
 		if (offline && cfg.Server.Maintenance.Notify.OnEnter) || (!offline && cfg.Server.Maintenance.Notify.OnExit) {
@@ -968,8 +1180,13 @@ func run(args []string) int {
 				since = maintenanceSince
 				maintenanceMu.Unlock()
 			}
+			event := notify.EventDatabaseError
 			vars := map[string]string{"since": since.Format(time.RFC3339), "error": message}
-			if err := notifier.Send(notify.EventDatabaseError, vars); err != nil && !errors.Is(err, notify.ErrDisabled) {
+			if !offline {
+				event = notify.EventMaintenanceRecovered
+				vars = map[string]string{"recovery_time": time.Now().UTC().Format(time.RFC3339), "status": "Operational"}
+			}
+			if err := notifier.Send(event, vars); err != nil && !errors.Is(err, notify.ErrDisabled) {
 				_ = accessLog.WriteLine(applog.LevelWarn, "database maintenance notification failed: "+err.Error())
 			}
 		}
@@ -980,6 +1197,28 @@ func run(args []string) int {
 			_ = accessLog.WriteLine(applog.LevelWarn, "database recovery exhaustion notification failed: "+err.Error())
 		}
 	})
+	if !sqlDB.Offline() && !db.SchemaMigrationDegraded() {
+		if since, found, err := readDatabaseMaintenanceMarker(p.Cache); err != nil {
+			_ = accessLog.WriteLine(applog.LevelError, "database maintenance state read failed: "+err.Error())
+		} else if found {
+			recoveryEventMu.Lock()
+			alreadyHandled := recoveryEventHandled
+			recoveryEventHandled = true
+			recoveryEventMu.Unlock()
+			if !alreadyHandled {
+				recoveredAt := time.Now().UTC()
+				_ = auditLog.Write(applog.Entry{Event: "server.maintenance_recovered", Category: "server", Severity: applog.SeverityInfo, Details: map[string]any{"reason": "database_connection", "since": since.Format(time.RFC3339)}, Result: applog.ResultSuccess})
+				if cfg.Server.Maintenance.Notify.OnExit {
+					if err := notifier.Send(notify.EventMaintenanceRecovered, map[string]string{"recovery_time": recoveredAt.Format(time.RFC3339), "status": "Operational"}); err != nil && !errors.Is(err, notify.ErrDisabled) {
+						_ = accessLog.WriteLine(applog.LevelWarn, "database maintenance notification failed: "+err.Error())
+					}
+				}
+			}
+			if err := removeDatabaseMaintenanceMarker(p.Cache); err != nil {
+				_ = accessLog.WriteLine(applog.LevelError, "database maintenance state removal failed: "+err.Error())
+			}
+		}
+	}
 
 	// TLS (AI.md PART 15 "Built-in Let's Encrypt Support"): initialize
 	// managed certificate providers before the scheduler so ssl_renewal can
@@ -989,15 +1228,16 @@ func run(args []string) int {
 		Config:       cfg,
 		ConfigDir:    p.Config,
 		InternalName: internalName,
+		OutputLang:   cliLang,
 		Database:     sqlDB,
 		OnRenewed: func(host string, notAfter time.Time) {
 			if err := sendSSLRenewed(notifier, host, notAfter); err != nil {
-				fmt.Fprintln(os.Stderr, "shortner: WARN: send SSL renewal notification:", err)
+				fmt.Fprintln(os.Stderr, cliTF("cli.startup.ssl_notification_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			}
 		},
 	})
 	if tlsErr != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": ERROR: "+tlsErr.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.tls_failed", map[string]string{"binary_name": binaryName, "error": tlsErr.Error()}))
 		if tlsConfig != nil {
 			scheme = "https"
 		}
@@ -1022,11 +1262,24 @@ func run(args []string) int {
 		appMetrics.StartTorCollector(context.Background(), torManager)
 	}
 
-	sched, err := newBuiltinScheduler(cfg, sqlDB, schedulerLog, accessLog, p, fqdnHost, geoManager, blocklistManager, auditLog, notifier, torManager, i2pManager, tlsConfig, func(ctx context.Context) error {
+	var runningServer *server.Server
+	publicIPRefresh := func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		_ = fqdn.GlobalIPv4()
+		if runningServer != nil {
+			runningServer.RefreshStartupOrigin()
+		}
+		return nil
+	}
+	sched, err := newBuiltinScheduler(cfg, sqlDB, schedulerLog, accessLog, p, fqdnHost, geoManager, blocklistManager, auditLog, notifier, torManager, i2pManager, tlsConfig, refreshHealth, refreshDatasetHealth, publicIPRefresh, func(ctx context.Context) error {
 		return maintainProjectSecrets(ctx, sqlDB, auditLog, secretKeys, time.Now().UTC())
 	})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	sched.SetMetrics(appMetrics)
@@ -1043,6 +1296,8 @@ func run(args []string) int {
 
 	srv := server.New(server.Options{
 		Config:               cfg,
+		BinaryName:           binaryName,
+		OutputLang:           cliLang,
 		DB:                   sqlDB,
 		Store:                sqlDB,
 		DataDir:              p.Data,
@@ -1053,10 +1308,12 @@ func run(args []string) int {
 		BuildDate:            version.BuildDate,
 		StartTime:            time.Now(),
 		TLSConfig:            tlsConfig,
+		StartupScheme:        scheme,
 		BoundListeners:       privilegedListeners,
 		HTTPChallengeHandler: httpChallengeHandler,
 		GeoIP:                geoManager,
 		Blocklists:           blocklistManager,
+		HealthRegistry:       datasetHealth,
 		Metrics:              appMetrics,
 
 		ConfigDir:             p.Config,
@@ -1072,6 +1329,14 @@ func run(args []string) int {
 		Tor:                   torManager,
 		I2P:                   i2pManager,
 	})
+	runningServer = srv
+	healthRefreshMu.Lock()
+	healthRefreshFn = srv.RefreshHealthChecks
+	datasetHealthRefreshFn = srv.RefreshHealthDatasets
+	healthRefreshMu.Unlock()
+	if err := srv.RefreshHealthDatasets(context.Background()); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.dataset_health_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+	}
 	overlays.set(srv)
 	// Shutdown hooks run in registration order, so they are registered in
 	// the order AI.md PART 8 "Graceful Shutdown Sequence" prescribes: stop
@@ -1093,14 +1358,21 @@ func run(args []string) int {
 			return nil
 		},
 	}); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
 	// Scheduler (AI.md PART 18 "Always Running"): started alongside the
 	// HTTP server and stopped as part of the same shutdown sequence.
 	if err := sched.Start(context.Background()); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
+	if err := sched.RunNow(context.Background(), "public_ip_refresh"); err != nil {
+		_ = schedulerLog.WriteLine(applog.LevelWarn, "scheduler: startup public IP refresh failed: "+err.Error()+"\n")
+	}
+	if err := srv.RefreshHealthChecks(context.Background()); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	cveOptions := cve.Options{SecurityDir: cfg.Data.SecurityDir, NVDSource: cfg.Data.CVE.Source, APIKey: cfg.Data.CVE.APIKey, TrivyEnabled: cfg.Data.Trivy.Enabled, TrivySource: cfg.Data.Trivy.Source}
@@ -1120,7 +1392,7 @@ func run(args []string) int {
 	}
 
 	pidPath := p.PIDFile
-	signal.Register(func() { srv.Shutdown() })
+	signal.Register(func() { reportCleanupError(binaryName, "shut down HTTP server", srv.Shutdown()) })
 	// AI.md PART 31: the overlay providers are stopped right after the
 	// listeners are drained, so no onion or eepsite address stays published
 	// for a service that is going away.
@@ -1143,35 +1415,36 @@ func run(args []string) int {
 		}
 		_ = sqlDB.Close()
 	})
-	signal.Register(func() { accessLog.Close() })
-	signal.Register(func() { schedulerLog.Close() })
-	signal.Register(func() { pidfile.RemovePIDFile(pidPath) })
+	signal.Register(func() { reportCleanupError(binaryName, "close access log", accessLog.Close()) })
+	signal.Register(func() { reportCleanupError(binaryName, "close scheduler log", schedulerLog.Close()) })
+	if pidFileEnabled {
+		signal.Register(func() { reportCleanupError(binaryName, "remove PID file", pidfile.RemovePIDFile(pidPath)) })
+	}
 
 	// Non-blocking: installs OS signal handlers and returns immediately;
 	// the shutdown hooks registered above run when a signal arrives.
 	signal.Start()
 
-	host := cfg.Server.Listen
-	if host == "0.0.0.0" || host == "" {
-		host = "localhost"
-	}
 	banner.PrintStartupBanner(banner.BannerConfig{
 		AppName:         binaryName,
 		Version:         version.Version,
 		AppMode:         mode.GetCurrentAppMode().String(),
 		Debug:           mode.IsDebugEnabled(),
-		URLs:            startupURLsForConfiguredPorts(cfg, p, scheme, host),
+		URLs:            startupURLsForResolver(srv, cfg, p),
 		StartupDateTime: banner.FormatStartupDateTime(time.Now()),
 		Lang:            cliLang,
 		Setup:           firstRunSetup(generated, cfg.Server.Token, p.ConfigFile),
 	})
 	// Start overlays after the single banner write so their asynchronous
 	// startup messages cannot split the banner.
+	if _, resolved := srv.BuildStartupURL(""); !resolved {
+		_ = accessLog.WriteLine(applog.LevelWarn, "url: startup origin is unresolved; omitting clearnet startup URL\n")
+	}
 	go startOverlays(binaryName, torManager, i2pManager)
 
 	// Start blocks until Shutdown is called by the signal hook above.
 	if err := startHTTPServer(srv); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	return 0
@@ -1195,26 +1468,6 @@ func firstRunSetup(firstRun bool, token, configFile string) []string {
 		"Operator token (save this value): " + token,
 		"Configuration: " + configFile,
 	}
-}
-
-func startupURLsForConfiguredPorts(cfg *config.Config, p paths.Paths, scheme, host string) []string {
-	parts := strings.Split(strings.TrimSpace(cfg.Server.Port), ",")
-	if len(parts) != 2 {
-		return startupURLs(cfg, p, scheme, host)
-	}
-	first, firstErr := strconv.Atoi(strings.TrimSpace(parts[0]))
-	second, secondErr := strconv.Atoi(strings.TrimSpace(parts[1]))
-	if firstErr != nil || secondErr != nil || first < 0 || first > 65535 || second < 0 || second > 65535 {
-		return startupURLs(cfg, p, scheme, host)
-	}
-	base := *cfg
-	base.Server.Port = strconv.Itoa(first)
-	urls := startupURLs(&base, p, "http", host)
-	if scheme == "https" {
-		address := net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(second))
-		urls = append(urls, fmt.Sprintf("https://%s%s", address, cfg.Server.BaseURL))
-	}
-	return urls
 }
 
 func bindRootPorts(address, setting string) (map[string]net.Listener, error) {
@@ -1248,7 +1501,7 @@ func bindRootPorts(address, setting string) (map[string]net.Listener, error) {
 
 func warnIPv4Fallback(binaryName string) {
 	ipv4FallbackWarning.Do(func() {
-		fmt.Fprintf(os.Stderr, "%s: warning: IPv6 is unavailable; listening on IPv4 address 0.0.0.0\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.ipv4_fallback", map[string]string{"binary_name": binaryName}))
 	})
 }
 
@@ -1268,12 +1521,12 @@ func validPortSetting(setting string) bool {
 
 func validateUnprivilegedPortSetting(setting string) error {
 	if !validPortSetting(setting) {
-		return fmt.Errorf("invalid listen port %q", setting)
+		return fmt.Errorf("%s", cliTF("cli.startup.invalid_port_value", map[string]string{"port": setting}))
 	}
 	for _, part := range strings.Split(setting, ",") {
 		port, _ := strconv.Atoi(strings.TrimSpace(part))
 		if port < 1024 {
-			return fmt.Errorf("unprivileged starts require ports >= 1024 (got %d)", port)
+			return fmt.Errorf("%s", cliTF("cli.startup.unprivileged_port", map[string]string{"port": strconv.Itoa(port)}))
 		}
 	}
 	return nil
@@ -1331,7 +1584,7 @@ func portIncludes(setting string, wanted int) bool {
 // newBuiltinScheduler builds a scheduler.Scheduler with every AI.md
 // PART 18 "Built-in Tasks (Required)" registered, using cfg's per-task
 // schedule/enabled overrides. It does not start the scheduler.
-func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, accessLog *applog.Logger, p paths.Paths, host string, geoManager *geoip.Manager, blocklistManager *blocklist.Manager, auditLog *applog.AuditLogger, notifier *notify.Notifier, torManager *tor.Manager, i2pManager *i2p.Manager, tlsConfig *tls.Config, maintainSecrets func(context.Context) error) (*scheduler.Scheduler, error) {
+func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, accessLog *applog.Logger, p paths.Paths, host string, geoManager *geoip.Manager, blocklistManager *blocklist.Manager, auditLog *applog.AuditLogger, notifier *notify.Notifier, torManager *tor.Manager, i2pManager *i2p.Manager, tlsConfig *tls.Config, healthRefresh, datasetHealthRefresh, publicIPRefresh, maintainSecrets func(context.Context) error) (*scheduler.Scheduler, error) {
 	sched, err := scheduler.New(sqlDB, schedulerLog, cfg.Server.Scheduler.Timezone, cfg.Server.Scheduler.CatchUpWindow)
 	if err != nil {
 		return nil, err
@@ -1358,6 +1611,9 @@ func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, acce
 		}(),
 		Logger:                      schedulerLog,
 		MaintainSecrets:             maintainSecrets,
+		HealthRefresh:               healthRefresh,
+		DatasetHealthRefresh:        datasetHealthRefresh,
+		PublicIPRefresh:             publicIPRefresh,
 		TLSEnabled:                  cfg.Server.TLS.Enabled || portIncludes(cfg.Server.Port, 443),
 		ConfigDir:                   p.Config,
 		FQDN:                        host,
@@ -1368,7 +1624,7 @@ func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, acce
 		PGPStore:                    pgp.NewStore(p.Config),
 		Keyservers:                  cfg.Web.Security.Keyservers,
 		GeoIP:                       geoManager,
-		GeoIPCfg:                    cfg.Server.GeoIP,
+		GeoIPDir:                    filepath.Join(p.Data, "security", "geoip"),
 		Blocklists:                  blocklistManager,
 		// AI.md PART 21: the backup directory is the one resolved at
 		// startup and cached here — never re-resolved per run.
@@ -1388,11 +1644,14 @@ func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, acce
 		// build info against the configured channel and records what it
 		// found in the data directory's update state file.
 		Update: scheduler.UpdateDeps{
-			Cfg:            cfg.Server.Update,
-			CurrentVersion: version.String(),
-			BuildEpoch:     version.Epoch(),
-			StatePath:      updater.StatePath(p.Data),
-			Log:            schedulerLog,
+			Cfg:             cfg.Server.Update,
+			CurrentVersion:  version.String(),
+			BuildEpoch:      version.Epoch(),
+			StatePath:       updater.StatePath(p.Data),
+			Log:             schedulerLog,
+			StartedElevated: paths.StartedElevated(),
+			ProjectName:     paths.InternalName,
+			DataDir:         p.Data,
 		},
 		// AI.md PART 17: the tasks that own a failure/success email event
 		// raise it through this notifier.

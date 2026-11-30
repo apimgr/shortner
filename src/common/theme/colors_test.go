@@ -1,6 +1,10 @@
 package theme
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 // TestPalettesPopulated ensures every semantic role is set (non-empty) for
 // both the web and terminal palettes, in both dark and light variants —
@@ -51,8 +55,8 @@ func TestThemePaletteDarkIsDracula(t *testing.T) {
 	want := map[string]string{
 		"Background": "#282a36",
 		"Foreground": "#f8f8f2",
-		"Primary":    "#bd93f9",
-		"Error":      "#ff5555",
+		"Primary":    "#e0c7ff",
+		"Error":      "#ffb3b3",
 		"Success":    "#50fa7b",
 	}
 	got := map[string]string{
@@ -65,6 +69,30 @@ func TestThemePaletteDarkIsDracula(t *testing.T) {
 	for k, w := range want {
 		if got[k] != w {
 			t.Errorf("ThemePaletteDark.%s = %q, want %q", k, got[k], w)
+		}
+	}
+}
+
+func TestThemePaletteMatchesCSSVariables(t *testing.T) {
+	css, err := os.ReadFile("../../server/static/css/common.css")
+	if err != nil {
+		t.Fatal("read common theme CSS failed")
+	}
+	text := string(css)
+	for _, palette := range []ThemePalette{ThemePaletteDark, ThemePaletteLight} {
+		roles := map[string]string{
+			"--color-bg": palette.Background, "--color-fg": palette.Foreground,
+			"--color-primary": palette.Primary, "--color-secondary": palette.Secondary,
+			"--color-accent": palette.Accent, "--color-success": palette.Success,
+			"--color-warning": palette.Warning, "--color-error": palette.Error,
+			"--color-info": palette.Info, "--color-surface": palette.Surface,
+			"--color-bg-alt": palette.SurfaceAlt, "--color-border": palette.Border,
+			"--color-muted": palette.Muted,
+		}
+		for variable, value := range roles {
+			if !strings.Contains(text, variable+": "+value+";") {
+				t.Errorf("CSS does not define %s as its Go palette value", variable)
+			}
 		}
 	}
 }

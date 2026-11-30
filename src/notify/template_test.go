@@ -134,6 +134,20 @@ func TestTemplateRender(t *testing.T) {
 	}
 }
 
+func TestTemplateRenderLanguageResolvesTranslationKeysBeforeVariables(t *testing.T) {
+	tmpl, err := ParseTemplate("update_available", "Subject: {{t:email.update_available.subject}}\n---\n{{t:email.update_available.body}}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, body := tmpl.RenderLanguage("en", map[string]string{"app_name": "shortner", "channel": "stable"})
+	if !strings.Contains(subject, "shortner") || !strings.Contains(body, "stable") {
+		t.Fatalf("RenderLanguage() = (%q, %q), expected translated source with variables substituted", subject, body)
+	}
+	if gotSubject, _ := tmpl.RenderLanguage("es", map[string]string{"app_name": "shortner", "channel": "stable"}); gotSubject != "Actualización disponible - shortner" {
+		t.Fatalf("Spanish subject = %q, want translated subject", gotSubject)
+	}
+}
+
 func TestTemplatePlaceholders(t *testing.T) {
 	tests := []struct {
 		name string

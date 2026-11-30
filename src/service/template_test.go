@@ -97,8 +97,8 @@ func TestOpenRCScript(t *testing.T) {
 		`name="shortner"`,
 		`description="Shortner"`,
 		`command="/usr/local/bin/shortner"`,
-		`command_user="shortner:shortner"`,
-		`pidfile="/var/run/apimgr/shortner/shortner.pid"`,
+		"No command_user: the binary starts as root and drops privileges after setup.",
+		`pidfile="/var/run/apimgr-shortner.pid"`,
 		"command_background=true",
 		`output_log="/var/log/apimgr/shortner/server.log"`,
 		`error_log="/var/log/apimgr/shortner/error.log"`,
@@ -109,6 +109,9 @@ func TestOpenRCScript(t *testing.T) {
 		"start_pre() {",
 		"checkpath -d -m 0755 -o shortner:shortner /var/run/apimgr/shortner",
 	})
+	if strings.Contains(out, "command_user=") {
+		t.Errorf("OpenRC service must start as root and let the binary drop privileges\ngot:\n%s", out)
+	}
 }
 
 func TestSysVinitScript(t *testing.T) {

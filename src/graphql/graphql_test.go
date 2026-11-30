@@ -9,19 +9,27 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/apimgr/shortner/src/common/i18n"
+	"github.com/apimgr/shortner/src/routecontract"
+	"github.com/graphql-go/graphql/language/parser"
+	"github.com/graphql-go/graphql/language/source"
 )
 
 func TestEmbeddedSchemaMatchesExecutableSchema(t *testing.T) {
-	generated, err := IntrospectionDocument()
+	generated, err := SchemaSDLDocument()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(SchemaDocument(), generated) {
-		t.Fatal("embedded GraphQL schema is stale; run go generate ./src/swagger")
+	if _, err := parser.Parse(parser.ParseParams{Source: source.NewSource(&source.Source{Name: "schema.graphql", Body: generated})}); err != nil {
+		t.Fatalf("generated GraphQL SDL is invalid: %v", err)
+	}
+	if !bytes.Equal(SDLDocument(), generated) {
+		t.Fatal("embedded GraphQL SDL is stale; review generated API candidates before promotion")
 	}
 }
 
-func TestDocumentQueriesUsesEmbeddedSchema(t *testing.T) {
+func TestDocumentQueriesUsesExecutableSchema(t *testing.T) {
 	queries, err := DocumentQueries()
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +49,7 @@ func TestDocumentQueriesUsesEmbeddedSchema(t *testing.T) {
 		}
 	}
 	if !foundHealth || !foundVersionArgument {
-		t.Errorf("embedded query inventory missing expected field or argument: %+v", queries)
+		t.Errorf("generated query inventory missing expected field or argument: %+v", queries)
 	}
 }
 
@@ -67,21 +75,28 @@ func (r *testResolver) APIRead(path string) (any, error) {
 	return map[string]any{"ok": true, "data": map[string]any{"status": "healthy"}}, nil
 }
 
-func TestSchemaMirrorsDocumentedReadRoutesOnly(t *testing.T) {
+func TestSchemaExposesOnlyPublicDocumentedReadRoutes(t *testing.T) {
 	schema, err := Schema()
 	if err != nil {
 		t.Fatal(err)
 	}
 	fields := schema.QueryType().Fields()
-	for _, name := range []string{"getAPIHealth", "getHealth", "listLinks", "getLink", "getMetrics"} {
+	for _, name := range []string{"getAPIHealth", "getHealth", "listLinks", "getLink"} {
 		if fields[name] == nil {
 			t.Errorf("GraphQL query field %q is missing", name)
 		}
 	}
-	for _, name := range []string{"createLink", "updateLink", "deleteLink", "importSyncedPreferences", "downloadCLIBinary", "executeGraphQLGet"} {
+	for _, name := range []string{"createLink", "updateLink", "deleteLink", "importSyncedPreferences", "downloadCLIBinary", "executeGraphQLGet", "checkAuthorization", "listTokens", "getMetrics", "getAPIMetrics", "getRootMetrics", "getGrafanaMetrics"} {
 		if fields[name] != nil {
 			t.Errorf("GraphQL query field %q must not be exposed", name)
 		}
+	}
+}
+
+func TestGraphQLRouteVisibilityExcludesBinaryReads(t *testing.T) {
+	route := routecontract.Route{Method: "get", Auth: routecontract.AuthNone, Binary: "application/octet-stream"}
+	if isPublicGraphQLReadRoute(route) {
+		t.Fatal("binary route must not be exposed in GraphQL")
 	}
 }
 
@@ -106,6 +121,21 @@ func TestHandlerRunsReadOnlyRESTRoute(t *testing.T) {
 	}
 	if got := result.Data["getHealth"]["ok"]; got != true {
 		t.Errorf("GraphQL REST result = %v, want ok=true", result.Data["getHealth"])
+	}
+}
+
+func TestHandlerLocalizesUnsupportedMethodResponse(t *testing.T) {
+	handler := Handler(func(*http.Request) Resolver { return &testResolver{} })
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/server/graphql", nil)
+	req.Header.Set("Accept-Language", "es")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, req)
+
+	if response.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusMethodNotAllowed)
+	}
+	if got, want := strings.TrimSpace(response.Body.String()), i18n.Translate("es", "errors.method_not_allowed"); got != want {
+		t.Fatalf("body = %q, want localized message %q", got, want)
 	}
 }
 

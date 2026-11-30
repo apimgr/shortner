@@ -25,6 +25,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/health"
 )
 
 const (
@@ -307,6 +308,29 @@ func (m *Manager) OrderedStatus() []struct{ ID, Status string } {
 		}
 	}
 	return result
+}
+
+// RegisterHealth adds one fail-open health check for each active source.
+func (m *Manager) RegisterHealth(registry *health.Registry) {
+	if m == nil || registry == nil {
+		return
+	}
+	for _, source := range m.sources {
+		if !source.Enabled {
+			continue
+		}
+		id := source.ID
+		registry.Register("blocklist_"+id, false, func() string {
+			status, ok := m.Status()[id]
+			if !ok {
+				return "degraded"
+			}
+			if status.Status == "error" {
+				return "degraded"
+			}
+			return status.Status
+		})
+	}
 }
 
 // RecordMatch increments the diagnostic match counter for a feed.

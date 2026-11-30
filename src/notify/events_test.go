@@ -72,17 +72,20 @@ func TestKnownVariables(t *testing.T) {
 
 func TestEventEnabled(t *testing.T) {
 	all := config.EmailEvents{
-		Startup:          true,
-		Shutdown:         true,
-		BackupComplete:   true,
-		BackupFailed:     true,
-		SSLExpiring:      true,
-		SSLRenewed:       true,
-		SSLRenewalFailed: true,
-		SecurityAlert:    true,
-		SchedulerError:   true,
-		UpdateAvailable:  true,
-		UpdateInstalled:  true,
+		Startup:              true,
+		Shutdown:             true,
+		BackupComplete:       true,
+		BackupFailed:         true,
+		SSLExpiring:          true,
+		SSLRenewed:           true,
+		SSLRenewalFailed:     true,
+		SecurityAlert:        true,
+		SchedulerError:       true,
+		UpdateAvailable:      true,
+		UpdateInstalled:      true,
+		UpdateFailed:         true,
+		UpdateStaged:         true,
+		MaintenanceRecovered: true,
 	}
 
 	tests := []struct {
@@ -95,6 +98,8 @@ func TestEventEnabled(t *testing.T) {
 		{"security report status is not an operator event", config.EmailEvents{}, EventSecurityReportStatus, false},
 		{"all on: backup_failed", all, EventBackupFailed, true},
 		{"all on: update_installed", all, EventUpdateInstalled, true},
+		{"all on: update_failed", all, EventUpdateFailed, true},
+		{"all on: update_staged", all, EventUpdateStaged, true},
 		{"all off: security_alert", config.EmailEvents{}, EventSecurityAlert, false},
 		{"all off: scheduler_error", config.EmailEvents{}, EventSchedulerError, false},
 		{"test has no switch", config.EmailEvents{}, EventTest, true},
@@ -112,17 +117,20 @@ func TestEventEnabled(t *testing.T) {
 
 func TestEveryEventHasASwitch(t *testing.T) {
 	all := config.EmailEvents{
-		Startup:          true,
-		Shutdown:         true,
-		BackupComplete:   true,
-		BackupFailed:     true,
-		SSLExpiring:      true,
-		SSLRenewed:       true,
-		SSLRenewalFailed: true,
-		SecurityAlert:    true,
-		SchedulerError:   true,
-		UpdateAvailable:  true,
-		UpdateInstalled:  true,
+		Startup:              true,
+		Shutdown:             true,
+		BackupComplete:       true,
+		BackupFailed:         true,
+		SSLExpiring:          true,
+		SSLRenewed:           true,
+		SSLRenewalFailed:     true,
+		SecurityAlert:        true,
+		SchedulerError:       true,
+		UpdateAvailable:      true,
+		UpdateInstalled:      true,
+		UpdateFailed:         true,
+		UpdateStaged:         true,
+		MaintenanceRecovered: true,
 	}
 	for _, name := range EventNames() {
 		if name == EventSecurityReportStatus {

@@ -50,11 +50,12 @@ func TestTier1CustomSlugListingAndAnalytics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read create response: %v", err)
 	}
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("POST / custom slug = %d, want 201: %s", response.StatusCode, body)
+	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/" {
+		t.Fatalf("POST / custom slug = %d Location %q, want 303 /: %s", response.StatusCode, response.Header.Get("Location"), body)
 	}
-	if !strings.Contains(string(body), "/"+slug) || !strings.Contains(string(body), "Success!") {
-		t.Fatalf("custom slug success page does not show the created URL: %s", body)
+	_, successHTML := get(t, client, "/")
+	if !strings.Contains(successHTML, "/"+slug) || !strings.Contains(successHTML, "Success!") {
+		t.Fatalf("custom slug success page does not show the created URL: %s", successHTML)
 	}
 
 	redirect, _ := get(t, client, "/"+slug)
@@ -210,7 +211,7 @@ func TestTier1OwnerManagementCoversAPICRUDAndWebTokenForms(t *testing.T) {
 		t.Fatalf("build restored token page request: %v", err)
 	}
 	pageReq.Header.Set("Accept", "text/html")
-	pageReq.AddCookie(&http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
+	setOwnerCookie(t, client, created.Data.OwnerToken)
 	page, err := client.Do(pageReq)
 	if err != nil {
 		t.Fatalf("get restored token page: %v", err)
@@ -237,7 +238,7 @@ func TestTier1OwnerManagementCoversAPICRUDAndWebTokenForms(t *testing.T) {
 		t.Fatalf("build linked token page request: %v", err)
 	}
 	pageReq.Header.Set("Accept", "text/html")
-	pageReq.AddCookie(&http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
+	setOwnerCookie(t, client, created.Data.OwnerToken)
 	page, err = client.Do(pageReq)
 	if err != nil {
 		t.Fatalf("get linked token page: %v", err)
@@ -247,7 +248,7 @@ func TestTier1OwnerManagementCoversAPICRUDAndWebTokenForms(t *testing.T) {
 	if err != nil || page.StatusCode != http.StatusOK || !strings.Contains(string(linkedHTML), "browser integration") {
 		t.Fatalf("created linked token not shown: status=%d read_error=%v", page.StatusCode, err)
 	}
-	idMatch := regexp.MustCompile(`id="token-([0-9]+)"`).FindStringSubmatch(string(linkedHTML))
+	idMatch := regexp.MustCompile(`id="token-([^" ]+)"`).FindStringSubmatch(string(linkedHTML))
 	csrf = csrfPattern.FindStringSubmatch(string(linkedHTML))
 	if idMatch == nil || csrf == nil {
 		t.Fatal("linked token card has no id or CSRF token")
@@ -264,7 +265,7 @@ func TestTier1OwnerManagementCoversAPICRUDAndWebTokenForms(t *testing.T) {
 		t.Fatalf("build updated linked-token page request: %v", err)
 	}
 	pageReq.Header.Set("Accept", "text/html")
-	pageReq.AddCookie(&http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
+	setOwnerCookie(t, client, created.Data.OwnerToken)
 	page, err = client.Do(pageReq)
 	if err != nil {
 		t.Fatalf("get updated linked-token page: %v", err)
@@ -313,12 +314,23 @@ func postFormWithCookie(t *testing.T, client *http.Client, path string, values u
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "text/html")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
-	req.AddCookie(cookie)
+	setOwnerCookie(t, client, cookie.Value)
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("POST %s: %v", path, err)
 	}
 	return resp
+}
+
+func setOwnerCookie(t *testing.T, client *http.Client, token string) {
+	t.Helper()
+	baseURL, err := url.Parse(httpBaseURL)
+	if err != nil {
+		t.Fatalf("parse test base URL: %v", err)
+	}
+	cookies := client.Jar.Cookies(baseURL)
+	cookies = append(cookies, &http.Cookie{Name: "shortner_owner_token_zgnygola", Value: token, Path: "/"})
+	client.Jar.SetCookies(baseURL, cookies)
 }
 
 // TestTier1SlugValidationErrors verifies that malformed, reserved, and
@@ -353,8 +365,8 @@ func TestTier1SlugValidationErrors(t *testing.T) {
 			if tc.name == "duplicate" {
 				created := create(tc.slug)
 				_ = created.Body.Close()
-				if created.StatusCode != http.StatusCreated {
-					t.Fatalf("seed slug returned %d, want 201", created.StatusCode)
+				if created.StatusCode != http.StatusSeeOther || created.Header.Get("Location") != "/" {
+					t.Fatalf("seed slug returned %d Location %q, want 303 /", created.StatusCode, created.Header.Get("Location"))
 				}
 			}
 			resp := create(tc.slug)

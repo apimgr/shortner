@@ -12,6 +12,7 @@ import (
 
 	clientconfig "github.com/apimgr/shortner/src/client/config"
 	"github.com/apimgr/shortner/src/client/paths"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/version"
 )
 
@@ -134,8 +135,9 @@ func TestRunNoServerConfigured(t *testing.T) {
 	if code != ExitConfig {
 		t.Fatalf("code = %d, want ExitConfig", code)
 	}
-	if !strings.Contains(errOut.String(), "no server configured") {
-		t.Fatalf("errOut = %q, want a no-server-configured message", errOut.String())
+	want := i18n.TranslateFormat(i18n.CLILanguage("", ""), "client.no_server_configured_command", map[string]string{"binary": "shortner-cli"})
+	if !strings.Contains(errOut.String(), want) {
+		t.Fatalf("errOut = %q, want %q", errOut.String(), want)
 	}
 }
 

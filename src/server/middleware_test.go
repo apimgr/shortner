@@ -31,6 +31,19 @@ func TestIsHealthProbe(t *testing.T) {
 	}
 }
 
+func TestGeoIPMiddlewareCanExplicitlyDenyTrustedTorHost(t *testing.T) {
+	d := testDeps(t)
+	d.resolver.SetOverlayHost(OverlayTor, "published.onion")
+	d.geoCfg.TorBehavior = "deny"
+	request := httptest.NewRequest(http.MethodGet, "http://published.onion/", nil)
+	request.Host = "published.onion"
+	response := httptest.NewRecorder()
+	d.geoIPMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("Tor request status = %d, want 403", response.Code)
+	}
+}
+
 func testDeps(t *testing.T) *deps {
 	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "access.log")
@@ -175,6 +188,27 @@ func TestCSRFMiddlewareIssuesCookieOnGET(t *testing.T) {
 	requestCookie, err := req.Cookie("csrf_token")
 	if err != nil || requestCookie.Value == "" {
 		t.Error("expected the issued CSRF cookie to be available to same-request page rendering")
+	}
+}
+
+func TestCSRFMiddlewareReplacesCookieWhenOwnerChanges(t *testing.T) {
+	d := testDeps(t)
+	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token", TokenLength: 16}
+	current, _ := d.secretKeys.CSRFKeys()
+	old := signCSRFCookie(current, "", make([]byte, 32))
+	req := httptest.NewRequest(http.MethodGet, "/server/preferences/tokens", nil)
+	req.AddCookie(&http.Cookie{Name: "csrf_token", Value: old})
+	req.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: "own_example-token"})
+	rec := httptest.NewRecorder()
+	d.csrfMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie("csrf_token")
+		if err != nil || !validCSRFCookie(cookie.Value, ownerCookieValue(r), d.secretKeys) {
+			t.Errorf("request CSRF cookie was not replaced for the current owner: %v", err)
+		}
+	})).ServeHTTP(rec, req)
+
+	if got := len(req.Cookies()); got != 2 {
+		t.Fatalf("request has %d cookies after replacement, want owner and CSRF cookies", got)
 	}
 }
 

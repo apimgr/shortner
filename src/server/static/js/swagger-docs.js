@@ -6,7 +6,10 @@
   const tokenInput = document.getElementById("openapi-token");
   if (!root || !output || !status || !operations) return;
   const specificationURL = new URL(root.dataset.openapiUrl, window.location.href);
-  const applicationPrefix = specificationURL.pathname.replace(/\/api\/swagger\/?$/, "");
+  const versionedEndpoint = `/api/${root.dataset.apiVersion || "v1"}/server/swagger`;
+  const applicationPrefix = specificationURL.pathname.endsWith(versionedEndpoint)
+    ? specificationURL.pathname.slice(0, -versionedEndpoint.length)
+    : specificationURL.pathname.replace(/\/api\/swagger\/?$/, "");
 
   const addLabel = (form, text, control) => {
     const label = document.createElement("label");

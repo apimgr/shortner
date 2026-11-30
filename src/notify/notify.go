@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/apimgr/shortner/src/applog"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/config"
 )
 
@@ -37,6 +38,7 @@ type Options struct {
 	Version     string
 	Mode        string
 	ProjectName string
+	Language    string
 	// Log receives one ERROR line per failed delivery. Nil disables it.
 	Log *applog.Logger
 }
@@ -67,14 +69,13 @@ func New(opts Options) *Notifier {
 // `{host}:{port}` is deliberately shown even when it is a loopback
 // address).
 type StartupResult struct {
-	// Enabled is the resulting `email.configured` state.
+	// Enabled reports runtime SMTP availability after the handshake.
 	Enabled bool
 	// Host and Port are the server that was tested or detected.
 	Host string
 	Port int
 	// Detected is true when auto-detection (rather than an existing
-	// config value) chose this server, which means the caller must persist
-	// the config.
+	// config value) chose this server; it remains process-local.
 	Detected bool
 	// Source is the auto-detection priority label, when Detected.
 	Source string
@@ -84,7 +85,7 @@ type StartupResult struct {
 
 // Startup performs the AI.md PART 17 startup sequence. With no host
 // configured it runs "SMTP Auto-Detection" and, on success, returns the
-// detected host/port for the caller to save to server.yml. With a host
+// detected host/port for the current process. With a host
 // configured it runs the "Connection Test (when host is set)" instead: a
 // failure disables email, logs a warning, and lets the server keep
 // running — retried on the next startup, never queued.
@@ -100,24 +101,35 @@ func (n *Notifier) Startup(host string) StartupResult {
 		c, ok := Detect(host, smtpCfg)
 		if !ok {
 			n.ready = false
-			n.opts.Email.Enabled = false
 			return StartupResult{}
 		}
 		n.opts.Email.SMTP.Host = c.Host
 		n.opts.Email.SMTP.Port = c.Port
 		n.ready = true
-		n.opts.Email.Enabled = true
 		return StartupResult{Enabled: true, Host: c.Host, Port: c.Port, Detected: true, Source: c.Source}
 	}
 
 	if err := probe(smtpCfg); err != nil {
 		n.ready = false
-		n.opts.Email.Enabled = false
 		return StartupResult{Host: smtpCfg.Host, Port: smtpCfg.Port, Err: err}
 	}
 	n.ready = true
-	n.opts.Email.Enabled = true
 	return StartupResult{Enabled: true, Host: smtpCfg.Host, Port: smtpCfg.Port}
+}
+
+// ReloadSettings replaces the live email and contact settings, then performs
+// the required SMTP check for the changed configuration.
+func (n *Notifier) ReloadSettings(email config.EmailNotifications, contact config.Contact, host string) StartupResult {
+	if n == nil {
+		return StartupResult{}
+	}
+	n.mu.Lock()
+	n.opts.Email = email
+	n.opts.Contact = contact
+	n.ready = false
+	n.webhooks = newWebhookSender(contact, n.opts.ProjectName, n.opts.AppName, n.opts.Version, n.opts.AppURL, n.opts.Log)
+	n.mu.Unlock()
+	return n.Startup(host)
 }
 
 // Enabled is the AI.md PART 17 "SMTP Check Before Sending" predicate:
@@ -129,7 +141,7 @@ func (n *Notifier) Enabled() bool {
 	}
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	return n.ready && n.opts.Email.Enabled && strings.TrimSpace(n.opts.Email.SMTP.Host) != ""
+	return n.ready && strings.TrimSpace(n.opts.Email.SMTP.Host) != "" && n.opts.Email.SMTP.Port > 0
 }
 
 // SMTPAddress returns the active `host:port`, or "" when email is off.
@@ -210,17 +222,17 @@ func (n *Notifier) renderEvent(event string, vars map[string]string) (string, st
 	if err != nil && template.Name == "" {
 		return "", "", err
 	}
-	subject, body := template.Render(n.variables(vars))
+	subject, body := template.RenderLanguage(n.language(), n.variables(vars))
 	return subject, body, nil
 }
 
 func eventSeverity(event string) string {
 	switch event {
-	case EventBackupFailed, EventSSLRenewalFailed, EventSecurityAlert, EventSchedulerError, EventDatabaseError:
+	case EventBackupFailed, EventSSLRenewalFailed, EventSecurityAlert, EventSchedulerError, EventDatabaseError, EventUpdateFailed:
 		return "critical"
 	case EventSSLExpiring, EventDiskLow:
 		return "warning"
-	case EventStartup, EventShutdown, EventBackupComplete, EventSSLRenewed, EventUpdateInstalled, EventUpdateAvailable:
+	case EventStartup, EventShutdown, EventBackupComplete, EventSSLRenewed, EventUpdateInstalled, EventUpdateAvailable, EventUpdateStaged:
 		return "info"
 	default:
 		return "warning"
@@ -253,7 +265,7 @@ func (n *Notifier) SendTo(event string, to []string, vars map[string]string) err
 			return err
 		}
 	}
-	subject, body := tmpl.Render(n.variables(vars))
+	subject, body := tmpl.RenderLanguage(n.language(), n.variables(vars))
 	return n.SendRaw(to, subject, body)
 }
 
@@ -317,7 +329,7 @@ func (n *Notifier) Preview(event string, vars map[string]string) (subject, body 
 	for k, v := range vars {
 		sample[k] = v
 	}
-	subject, body = tmpl.Render(sample)
+	subject, body = tmpl.RenderLanguage(n.language(), sample)
 	return subject, body, nil
 }
 
@@ -332,9 +344,18 @@ func (n *Notifier) SendTest(to string) (subject string, err error) {
 	if err != nil && tmpl.Name == "" {
 		return "", err
 	}
-	subject, body := tmpl.Render(n.variables(SampleVariables(EventTest)))
+	subject, body := tmpl.RenderLanguage(n.language(), n.variables(SampleVariables(EventTest)))
 	subject = "[TEST] " + subject
 	return subject, n.SendRaw([]string{to}, subject, body)
+}
+
+func (n *Notifier) language() string {
+	if n == nil {
+		return i18n.DefaultLanguage
+	}
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return i18n.Resolve(n.opts.Language)
 }
 
 // variables merges the AI.md PART 17 global variables with the caller's
@@ -421,7 +442,7 @@ var sampleValues = map[string]string{
 	"since":            "2026-11-24T09:00:00Z",
 	"filename":         "backup-full-20260101-020000.tar.gz",
 	"size":             "12.4 MB",
-	"error":            "connection refused",
+	"error":            "checksum verification failed",
 	"expires_in":       "7",
 	"expiry_date":      "2026-01-08",
 	"valid_until":      "2026-04-08",
@@ -432,6 +453,7 @@ var sampleValues = map[string]string{
 	"new_version":      "1.1.0",
 	"previous_version": "1.0.0",
 	"channel":          "stable",
+	"manual_command":   "shortner --update yes",
 	"version":          "1.0.0",
 	"mode":             "production",
 }

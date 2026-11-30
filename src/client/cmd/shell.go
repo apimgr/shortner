@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/apimgr/shortner/src/common/i18n"
 )
 
 // shellFlags lists every client flag, used to generate completions.
@@ -21,20 +24,6 @@ var shellCommands = []string{
 	"shorten", "get", "list", "update", "delete", "stats", "health", "setup",
 }
 
-// shellHelp is the --shell help text.
-const shellHelp = `Usage: %s --shell {completions,init,help} [SHELL]
-
-Shell integration.
-
-Commands:
-  completions [SHELL]    Print shell completion script
-  init [SHELL]           Print the snippet to evaluate for enabling
-                         completions in the current shell session
-  help                   Show this help
-
-SHELL is one of: %s. Auto-detected from $SHELL if omitted.
-`
-
 // detectShell returns the basename of $SHELL, or "" if unset.
 func detectShell() string {
 	shellPath := os.Getenv("SHELL")
@@ -46,17 +35,23 @@ func detectShell() string {
 
 // runShell dispatches --shell {completions,init,help} [SHELL] and returns
 // the process exit code.
-func runShell(out, errOut io.Writer, binaryName, command, shellArg string) int {
+func runShell(out, errOut io.Writer, binaryName, command, shellArg string, languages ...string) int {
+	lang := i18n.DefaultLanguage
+	if len(languages) > 0 {
+		lang = i18n.Resolve(languages[0])
+	}
 	switch command {
 	case "", "help", "--help", "-h":
-		if _, err := fmt.Fprintf(out, shellHelp, binaryName, strings.Join(supportedShells, ", ")); err != nil {
+		if _, err := fmt.Fprintln(out, i18n.TranslateFormat(lang, "client.shell_help", map[string]string{"binary": binaryName, "shells": strings.Join(supportedShells, ", ")})); err != nil {
 			return ExitError
 		}
 		return ExitOK
 	case "completions":
 		shellName, err := resolveShell(shellArg)
 		if err != nil {
-			fmt.Fprintln(errOut, binaryName+": "+err.Error())
+			if _, writeErr := fmt.Fprintln(errOut, shellErrorMessage(lang, binaryName, err)); writeErr != nil {
+				return ExitError
+			}
 			return ExitUsage
 		}
 		if _, err := fmt.Fprint(out, completionScript(binaryName, shellName)); err != nil {
@@ -66,7 +61,9 @@ func runShell(out, errOut io.Writer, binaryName, command, shellArg string) int {
 	case "init":
 		shellName, err := resolveShell(shellArg)
 		if err != nil {
-			fmt.Fprintln(errOut, binaryName+": "+err.Error())
+			if _, writeErr := fmt.Fprintln(errOut, shellErrorMessage(lang, binaryName, err)); writeErr != nil {
+				return ExitError
+			}
 			return ExitUsage
 		}
 		if _, err := fmt.Fprint(out, initSnippet(binaryName, shellName)); err != nil {
@@ -74,11 +71,26 @@ func runShell(out, errOut io.Writer, binaryName, command, shellArg string) int {
 		}
 		return ExitOK
 	default:
-		if _, err := fmt.Fprintf(errOut, "%s: unknown --shell command %q (run '%s --shell help')\n", binaryName, command, binaryName); err != nil {
+		if _, err := fmt.Fprintln(errOut, i18n.TranslateFormat(lang, "client.shell_unknown", map[string]string{"binary": binaryName, "command": command})); err != nil {
 			return ExitError
 		}
 		return ExitUsage
 	}
+}
+
+type shellResolutionError struct {
+	key   string
+	value string
+}
+
+func (e shellResolutionError) Error() string { return e.value }
+
+func shellErrorMessage(lang, binaryName string, err error) string {
+	var resolutionError shellResolutionError
+	if !errors.As(err, &resolutionError) {
+		return i18n.TranslateFormat(lang, "client.shell_error", map[string]string{"binary": binaryName, "error": err.Error()})
+	}
+	return i18n.TranslateFormat(lang, resolutionError.key, map[string]string{"binary": binaryName, "shells": strings.Join(supportedShells, ", "), "shell": resolutionError.value})
 }
 
 // resolveShell validates an explicit shell name or auto-detects one from
@@ -89,14 +101,14 @@ func resolveShell(shellArg string) (string, error) {
 		name = detectShell()
 	}
 	if name == "" {
-		return "", fmt.Errorf("could not detect shell from $SHELL; pass one explicitly (%s)", strings.Join(supportedShells, ", "))
+		return "", shellResolutionError{key: "client.shell_detect", value: strings.Join(supportedShells, ", ")}
 	}
 	for _, supported := range supportedShells {
 		if name == supported {
 			return name, nil
 		}
 	}
-	return "", fmt.Errorf("unsupported shell %q (want %s)", name, strings.Join(supportedShells, ", "))
+	return "", shellResolutionError{key: "client.shell_unsupported", value: name}
 }
 
 // initSnippet returns the line a user evaluates to load completions in the

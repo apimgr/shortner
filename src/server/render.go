@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"html/template"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -68,6 +69,22 @@ func renderPage(w http.ResponseWriter, status int, name string, data any) error 
 		renderTemplateFallback(w, renderStatus)
 		return err
 	}
+	request := requestFromResponseWriter(w)
+	baseURL := "/"
+	if request != nil {
+		if value, ok := request.Context().Value(requestBaseURLKey{}).(string); ok {
+			baseURL = value
+		}
+	}
+	tmpl, err = tmpl.Clone()
+	if err != nil {
+		renderTemplateFallback(w, http.StatusInternalServerError)
+		return err
+	}
+	tmpl = tmpl.Funcs(template.FuncMap{
+		"path":  func(value string) string { return basePath(baseURL, value) },
+		"asset": func(value, stamp string) string { return assetWithBaseURL(baseURL, value, stamp) },
+	})
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
 		renderStatus := status
@@ -82,9 +99,45 @@ func renderPage(w http.ResponseWriter, status int, name string, data any) error 
 	if stamp := w.Header().Get("X-Build"); stamp != "" {
 		w.Header().Set("ETag", buildETag(stamp))
 	}
+	if status == http.StatusOK && offlineCacheEligible(requestFromResponseWriter(w), name) {
+		w.Header().Set("X-Offline-Cache", "public")
+		addVary(w, "Cookie")
+		addVary(w, "Accept-Language")
+	}
 	w.WriteHeader(status)
 	_, err = buf.WriteTo(w)
 	return err
+}
+
+func offlineCacheEligible(r *http.Request, page string) bool {
+	if r == nil || r.URL == nil || r.Method != http.MethodGet || ownerTokenCookiePresent(r) {
+		return false
+	}
+	if fd, ok := r.Context().Value(frontendErrorRendererKey{}).(*frontendDeps); ok && fd.branding != nil {
+		content := fd.branding.load(fd.cfg).Branding.Content
+		if content.Header.Body.Has || content.Footer.Body.Has {
+			return false
+		}
+	}
+	for _, cookie := range r.Cookies() {
+		if strings.Contains(strings.ToLower(cookie.Name), "session") {
+			return false
+		}
+	}
+	switch page {
+	case "dpo":
+		return r.URL.Path == "/server/dpo"
+	case "list":
+		return r.URL.Path == "/list"
+	case "security":
+		return r.URL.Path == "/server/security"
+	case "security_thanks":
+		return r.URL.Path == "/server/security/thanks"
+	case "stats":
+		return strings.Count(r.URL.Path, "/") == 2 && strings.HasSuffix(r.URL.Path, "/stats") && !strings.HasPrefix(r.URL.Path, "/server/")
+	default:
+		return false
+	}
 }
 
 func renderTemplateFallback(w http.ResponseWriter, status int) {

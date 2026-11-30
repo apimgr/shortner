@@ -13,6 +13,7 @@ package service
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"runtime"
@@ -138,7 +139,7 @@ func ownsServiceAccount(p Params) bool {
 
 // CreateServiceAccount creates the dedicated {internal_name} system
 // user and group with matching UID/GID, a no-login shell, no password,
-// and the config directory as its home. It is idempotent: an existing
+// and the data directory as its home. It is idempotent: an existing
 // account is reused and its UID returned.
 //
 // Windows needs no account at all — the service runs as its Virtual
@@ -169,16 +170,11 @@ func CreateServiceAccount(p Params) (int, error) {
 		return 0, err
 	}
 
-	// PART 23 "Home Directory Selection": the home directory must exist
-	// before user creation.
-	home := p.ConfigDir
+	// PART 23 "System User Requirements": the account home is the data
+	// directory, and account creation must not create that directory.
+	home := p.DataDir
 	if home == "" {
-		home = p.DataDir
-	}
-	if home != "" {
-		if err := os.MkdirAll(home, 0o755); err != nil {
-			return 0, fmt.Errorf("service: create home directory %s: %w", home, err)
-		}
+		home = p.ConfigDir
 	}
 
 	if err := createAccount(p, id, home); err != nil {
@@ -211,12 +207,43 @@ func createAccount(p Params, id int, home string) error {
 		return run("pw", "useradd", "-n", name, "-u", strconv.Itoa(id), "-g", strconv.Itoa(id),
 			"-d", home, "-s", nologinShell(), "-c", gecos)
 	default:
-		if err := run("groupadd", "--system", "--gid", strconv.Itoa(id), name); err != nil {
+		commands, err := linuxAccountCommands(name, id, home, nologinShell(), gecos, exec.LookPath)
+		if err != nil {
 			return err
 		}
-		return run("useradd", "--system", "--uid", strconv.Itoa(id), "--gid", strconv.Itoa(id),
-			"--home-dir", home, "--shell", nologinShell(), "--comment", gecos, name)
+		for _, command := range commands {
+			if command[0] == "groupdel" || command[0] == "delgroup" {
+				if _, err := user.LookupGroup(name); err != nil {
+					continue
+				}
+			}
+			if err := run(command[0], command[1:]...); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
+}
+
+func linuxAccountCommands(name string, id int, home, shell, gecos string, lookPath func(string) (string, error)) ([][]string, error) {
+	idText := strconv.Itoa(id)
+	if _, groupErr := lookPath("groupadd"); groupErr == nil {
+		if _, userErr := lookPath("useradd"); userErr == nil {
+			return [][]string{
+				{"groupadd", "--system", "--gid", idText, name},
+				{"useradd", "--system", "--uid", idText, "--gid", idText, "--home-dir", home, "--no-create-home", "--shell", shell, "--comment", gecos, name},
+			}, nil
+		}
+	}
+	if _, groupErr := lookPath("addgroup"); groupErr == nil {
+		if _, userErr := lookPath("adduser"); userErr == nil {
+			return [][]string{
+				{"addgroup", "-S", "-g", idText, name},
+				{"adduser", "-S", "-D", "-H", "-u", idText, "-G", name, "-h", home, "-s", shell, "-g", gecos, name},
+			}, nil
+		}
+	}
+	return nil, fmt.Errorf("service: no supported account tools found (need groupadd/useradd or addgroup/adduser)")
 }
 
 // createDarwinAccount runs the dscl sequence from PART 23 "macOS Service
@@ -274,10 +301,44 @@ func DeleteServiceAccount(name string) error {
 		_ = run("pw", "groupdel", "-n", name)
 		return nil
 	default:
-		if err := run("userdel", name); err != nil {
+		commands, err := linuxAccountRemovalCommands(name, exec.LookPath)
+		if err != nil {
 			return err
 		}
-		_ = run("groupdel", name)
-		return nil
+		return removeLinuxServiceAccount(name, commands, func(group string) bool {
+			_, lookupErr := user.LookupGroup(group)
+			return lookupErr == nil
+		}, run)
 	}
+}
+
+func removeLinuxServiceAccount(name string, commands [][]string, groupExists func(string) bool, runCommand func(string, ...string) error) error {
+	for _, command := range commands {
+		if command[0] == "groupdel" || command[0] == "delgroup" {
+			if !groupExists(name) {
+				continue
+			}
+		}
+		if err := runCommand(command[0], command[1:]...); err != nil {
+			if (command[0] == "groupdel" || command[0] == "delgroup") && !groupExists(name) {
+				continue
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func linuxAccountRemovalCommands(name string, lookPath func(string) (string, error)) ([][]string, error) {
+	if _, userErr := lookPath("userdel"); userErr == nil {
+		if _, groupErr := lookPath("groupdel"); groupErr == nil {
+			return [][]string{{"userdel", name}, {"groupdel", name}}, nil
+		}
+	}
+	if _, userErr := lookPath("deluser"); userErr == nil {
+		if _, groupErr := lookPath("delgroup"); groupErr == nil {
+			return [][]string{{"deluser", name}, {"delgroup", name}}, nil
+		}
+	}
+	return nil, fmt.Errorf("service: no supported account removal tools found (need userdel/groupdel or deluser/delgroup)")
 }

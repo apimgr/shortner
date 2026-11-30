@@ -244,3 +244,27 @@ func TestValidateBrandingAdjustsAccentForEachTheme(t *testing.T) {
 		t.Fatal("invalid accent produced a theme color")
 	}
 }
+
+func TestValidateBaseURLNormalizationAndFallback(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "root", in: "", want: "/"},
+		{name: "normalized", in: "///my//project///", want: "/my/project"},
+		{name: "uppercase rejected", in: "/MyProject", want: "/"},
+		{name: "dot rejected", in: "/api.v2", want: "/"},
+		{name: "traversal rejected", in: "/safe/../secret", want: "/"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := Default("")
+			cfg.Server.BaseURL = test.in
+			Validate(cfg)
+			if cfg.Server.BaseURL != test.want {
+				t.Fatalf("baseurl = %q, want %q", cfg.Server.BaseURL, test.want)
+			}
+		})
+	}
+}

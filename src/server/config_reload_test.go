@@ -1,0 +1,87 @@
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/apimgr/shortner/src/config"
+)
+
+func TestApplyReloadedConfigUpdatesLiveRateLimitAndRequestLimits(t *testing.T) {
+	initial := config.Default("/db")
+	initial.Server.RateLimit = testRateLimitConfig()
+	limiter := NewRateLimiter(initial.Server.RateLimit)
+	active := newActiveRequestLimiter(20)
+	bodyLimit := &atomic.Int64{}
+	bodyLimit.Store(1024)
+	state := newBrandingStateStore(initial)
+	s := &Server{
+		brandingState:    state,
+		activeRequests:   active,
+		requestBodyLimit: bodyLimit,
+		runtimeDeps:      &deps{rateLimiter: limiter},
+	}
+
+	updated := config.Default("/db")
+	updated.Server.RateLimit = testRateLimitConfig()
+	updated.Server.RateLimit.Read.Requests = 1
+	updated.Server.Limits.MaxActiveRequests = 7
+	updated.Server.Limits.MaxBodySize = "2048"
+	s.applyReloadedConfig(updated)
+
+	if got := limiter.classLimit(rlRead).Requests; got != 1 {
+		t.Fatalf("reloaded read request limit = %d, want 1", got)
+	}
+	if got := active.limit.Load(); got != 7 {
+		t.Fatalf("reloaded active-request limit = %d, want 7", got)
+	}
+	if got := bodyLimit.Load(); got != 2048 {
+		t.Fatalf("reloaded body limit = %d, want 2048", got)
+	}
+	if got := state.load(nil).Config.Server.RateLimit.Read.Requests; got != 1 {
+		t.Fatalf("runtime config read limit = %d, want 1", got)
+	}
+}
+
+func TestBrandingConfigWatcherAppliesLiveRuntimeSettings(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "server.yml")
+	if err := os.WriteFile(configPath, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dropDir := filepath.Join(dir, "yaml.d")
+	if err := os.Mkdir(dropDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	initial := config.Default("/db")
+	initial.Server.RateLimit = testRateLimitConfig()
+	limiter := NewRateLimiter(initial.Server.RateLimit)
+	state := newBrandingStateStore(initial)
+	s := &Server{
+		brandingState:  state,
+		activeRequests: newActiveRequestLimiter(20),
+		runtimeDeps:    &deps{rateLimiter: limiter},
+	}
+	s.startBrandingConfigWatcher(configPath, "/db")
+	t.Cleanup(func() {
+		s.brandingWatcherCancel()
+		<-s.brandingWatcherDone
+	})
+
+	path := filepath.Join(dropDir, "runtime.yml")
+	data := []byte("server:\n  rate_limit:\n    read:\n      requests: 1\n  limits:\n    max_active_requests: 7\n")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if limiter.classLimit(rlRead).Requests == 1 && s.activeRequests.limit.Load() == 7 {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("runtime settings were not applied: rate=%d active=%d", limiter.classLimit(rlRead).Requests, s.activeRequests.limit.Load())
+}

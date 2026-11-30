@@ -1,0 +1,109 @@
+schema {
+  query: Query
+}
+
+type ClickInfo {
+  country: String
+  ip: String!
+  referrer: String
+  region: String
+  timestamp: String!
+}
+
+type DayCount {
+  count: Int!
+  date: String!
+}
+
+"A JSON value returned by a documented read-only REST endpoint."
+scalar JSON
+
+"A publicly readable shortened link."
+type Link {
+  "Total recorded clicks."
+  clickCount: Int!
+  "Creation timestamp in RFC 3339 UTC format."
+  createdAt: String!
+  "The destination URL."
+  destinationURL: String!
+  "Expiration timestamp in RFC 3339 UTC format, or null."
+  expiresAt: String
+  "The short URL path code."
+  shortCode: String!
+  "The absolute short URL, using the request origin."
+  shortURL: String!
+}
+
+"Public click analytics for a short link."
+type LinkStats {
+  recent: [ClickInfo!]!
+  referrers: [ReferrerCount!]!
+  shortCode: String!
+  timeSeries: [DayCount!]!
+  totalClicks: Int!
+}
+
+"Read-only queries for documented REST reads. REST writes remain available only through REST."
+type Query {
+  "Check service health"
+  getAPIHealth: JSON
+  "Read about this service"
+  getAboutPage(api_version: String!): JSON
+  "Discover compatible CLI versions"
+  getCLIAutodiscover: JSON
+  "Read contact form information"
+  getContactForm(api_version: String!): JSON
+  "Read data protection contact information"
+  getDPO(api_version: String!): JSON
+  "Check service health"
+  getHealth(api_version: String!): JSON
+  "Read help content"
+  getHelpPage(api_version: String!): JSON
+  "Read the homepage"
+  getHomepage(api_version: String!): JSON
+  "Read a shortened link"
+  getLink(api_version: String!, slug: String!): JSON
+  "Get link statistics"
+  getLinkStats(api_version: String!, slug: String!): JSON
+  "Read link statistics"
+  getLinkStatsPage(slug: String!): JSON
+  "Read MCP setup help"
+  getMCPHelp(api_version: String!): JSON
+  "Read the OpenAPI specification"
+  getOpenAPI(api_version: String!): JSON
+  "Read the OpenAPI specification"
+  getOpenAPIAlias: JSON
+  "Read preferences"
+  getPreferences(api_version: String!): JSON
+  "Read privacy information"
+  getPrivacyPage(api_version: String!): JSON
+  "Check service health"
+  getRootHealth: JSON
+  "Read security information"
+  getSecurityInfo(api_version: String!): JSON
+  "Read the security policy"
+  getSecurityPolicy(api_version: String!): JSON
+  "Read security information"
+  getSecurityThanks(api_version: String!): JSON
+  "Read the terms of service"
+  getTermsPage(api_version: String!): JSON
+  "Discover compatible CLI versions"
+  getVersionedAPIRoot(api_version: String!): JSON
+  "Read one link by its short code."
+  link(slug: String!): Link
+  "Read click statistics for a link."
+  linkStats(slug: String!): LinkStats
+  "List links ordered by the REST API default ordering."
+  links(limit: Int = 50, offset: Int = 0): [Link!]
+  "List shortened links"
+  listLinks(api_version: String!): JSON
+  "Read service metrics"
+  redirectShortLink(slug: String!): JSON
+  "Export preferences for cross-device sync"
+  syncPreferences(api_version: String!): JSON
+}
+
+type ReferrerCount {
+  count: Int!
+  name: String!
+}

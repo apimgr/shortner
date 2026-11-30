@@ -21,8 +21,11 @@ const (
 	EventSchedulerError       = "scheduler_error"
 	EventDiskLow              = "disk_low"
 	EventDatabaseError        = "database_error"
+	EventMaintenanceRecovered = "maintenance_recovered"
 	EventUpdateAvailable      = "update_available"
 	EventUpdateInstalled      = "update_installed"
+	EventUpdateFailed         = "update_failed"
+	EventUpdateStaged         = "update_staged"
 	EventTest                 = "test"
 )
 
@@ -76,11 +79,14 @@ var eventVariables = map[string][]string{
 	EventSchedulerError:       {"task_name", "error", "next_run"},
 	EventDiskLow:              {"path", "used_percent", "free_bytes"},
 	EventDatabaseError:        {"since", "error"},
+	EventMaintenanceRecovered: {"recovery_time", "status"},
 	// AI.md PART 17 "Sane Defaults": update_available "Includes current
 	// version, new version, and channel"; update_installed "Includes
 	// previous version and new version".
-	EventUpdateAvailable: {"current_version", "new_version", "channel"},
+	EventUpdateAvailable: {"current_version", "new_version", "channel", "manual_command"},
 	EventUpdateInstalled: {"previous_version", "new_version"},
+	EventUpdateFailed:    {"new_version", "error"},
+	EventUpdateStaged:    {"new_version"},
 	EventTest:            {},
 	EventStartup:         {"version", "mode"},
 	EventShutdown:        {"version", "mode"},
@@ -130,6 +136,12 @@ func EventEnabled(ev config.EmailEvents, event string) bool {
 		return ev.UpdateAvailable
 	case EventUpdateInstalled:
 		return ev.UpdateInstalled
+	case EventUpdateFailed:
+		return ev.UpdateFailed
+	case EventUpdateStaged:
+		return ev.UpdateStaged
+	case EventMaintenanceRecovered:
+		return ev.MaintenanceRecovered
 	case EventTest:
 		return true
 	case EventDiskLow:

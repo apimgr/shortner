@@ -14,6 +14,7 @@ Jenkinsfile
 volumes/
 
 # Build output (container builds from source)
+.ci-tmp/
 binaries/
 releases/
 
@@ -24,6 +25,7 @@ tests/
 docs/
 reference/
 *.md
+!IDEA.md
 
 # Build files (not needed - build happens inside Docker)
 Makefile

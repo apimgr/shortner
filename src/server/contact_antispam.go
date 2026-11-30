@@ -70,7 +70,9 @@ func issueContactFormToken(secret string, now time.Time) string {
 	}
 	nonceText := base64.RawURLEncoding.EncodeToString(nonce)
 	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "contact-form|%d|%s", issued, nonceText)
+	if _, err := fmt.Fprintf(mac, "contact-form|%d|%s", issued, nonceText); err != nil {
+		return ""
+	}
 	return fmt.Sprintf("%d.%s.%s", issued, nonceText, base64.RawURLEncoding.EncodeToString(mac.Sum(nil)))
 }
 
@@ -93,7 +95,9 @@ func verifyContactFormToken(secret, token string, now time.Time, minAge, maxAge 
 		return "", false
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "contact-form|%d|%s", issued, nonce)
+	if _, err := fmt.Fprintf(mac, "contact-form|%d|%s", issued, nonce); err != nil {
+		return "", false
+	}
 	return nonce, hmac.Equal(provided, mac.Sum(nil))
 }
 
@@ -406,7 +410,9 @@ func normalizedContactHash(values url.Values) string {
 	h := sha256.New()
 	for _, key := range keys {
 		value := strings.ToLower(strings.Join(strings.Fields(values.Get(key)), " "))
-		fmt.Fprintf(h, "%s=%s\n", key, value)
+		if _, err := fmt.Fprintf(h, "%s=%s\n", key, value); err != nil {
+			return ""
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -429,7 +435,9 @@ func issueContactReviewToken(secret string, values url.Values, now time.Time, fl
 	}
 	issued, nonceText := now.Unix(), base64.RawURLEncoding.EncodeToString(nonce)
 	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "contact-review|%d|%s|%s|%s", issued, nonceText, flags, normalizedContactHash(values))
+	if _, err := fmt.Fprintf(mac, "contact-review|%d|%s|%s|%s", issued, nonceText, flags, normalizedContactHash(values)); err != nil {
+		return ""
+	}
 	return fmt.Sprintf("%d.%s.%s.%s", issued, nonceText, flags, base64.RawURLEncoding.EncodeToString(mac.Sum(nil)))
 }
 
@@ -451,7 +459,9 @@ func verifyContactReviewToken(secret, token string, values url.Values, now time.
 		return "", false
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "contact-review|%d|%s|%s|%s", issued, parts[1], parts[2], normalizedContactHash(values))
+	if _, err := fmt.Fprintf(mac, "contact-review|%d|%s|%s|%s", issued, parts[1], parts[2], normalizedContactHash(values)); err != nil {
+		return "", false
+	}
 	return parts[1], hmac.Equal(provided, mac.Sum(nil))
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/apimgr/shortner/src/applog"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/pgp"
@@ -44,6 +45,23 @@ type securityReportForm struct {
 	RequestUA        string `json:"request_user_agent"`
 	AgreedDisclosure bool   `json:"agreed_disclosure"`
 	SecurityID       string `json:"-"`
+}
+
+func resolveResearcherLanguage(cfg config.I18N, r *http.Request) string {
+	if r != nil {
+		if cookie, err := r.Cookie(i18n.CookieName); err == nil {
+			if lang := i18n.Normalize(cookie.Value); allowedLanguage(cfg, lang) {
+				return lang
+			}
+		}
+		if lang := i18n.FromAcceptLanguage(r.Header.Get("Accept-Language")); allowedLanguage(cfg, lang) {
+			return lang
+		}
+	}
+	if lang := cfg.EmailLanguage(); lang != "" {
+		return lang
+	}
+	return i18n.DefaultLanguage
 }
 
 // securitySeverities and securityCreditPrefs are the closed vocabularies
@@ -124,7 +142,7 @@ func (fd *frontendDeps) securityReportPost(w http.ResponseWriter, r *http.Reques
 	}
 	if !fd.contactOriginValid(r) {
 		fd.contactSpamBlock(r, "origin")
-		fd.renderSecurityContactFailure(w, r, http.StatusBadRequest, &data, "Please submit the form from this site")
+		fd.renderSecurityContactFailure(w, r, http.StatusBadRequest, &data, t(r, "errors.bad_request"))
 		return
 	}
 	data.Form = fd.readSecurityForm(r)
@@ -141,7 +159,7 @@ func (fd *frontendDeps) securityReportPost(w http.ResponseWriter, r *http.Reques
 		data.FormToken = fd.contactToken(time.Now())
 		captcha, err := fd.issueCaptcha(r)
 		if err != nil {
-			http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+			http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 			return
 		}
 		data.Captcha = captcha
@@ -208,7 +226,7 @@ func (fd *frontendDeps) securityReportPost(w http.ResponseWriter, r *http.Reques
 	if strings.Contains(r.FormValue("review_token"), ".d.") {
 		trackingID, err := db.NewTrackingID()
 		if err != nil {
-			http.Error(w, "unable to complete submission", http.StatusInternalServerError)
+			http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 			return
 		}
 		data.Submitted, data.TrackingID = true, trackingID
@@ -236,7 +254,7 @@ func (fd *frontendDeps) securityReportPost(w http.ResponseWriter, r *http.Reques
 		data.Form.ResearcherGPG = key
 	}
 
-	trackingID, statusToken, err := fd.storeSecurityReport(r.Context(), data.Form)
+	trackingID, statusToken, err := fd.storeSecurityReport(r.Context(), data.Form, r)
 	if err != nil {
 		fd.renderSecurityContactFailure(w, r, http.StatusInternalServerError, &data, t(r, "security_report.store_failed"))
 		return
@@ -273,7 +291,7 @@ func (fd *frontendDeps) renderSecurityContactFailure(w http.ResponseWriter, r *h
 	data.FormToken = fd.contactToken(time.Now())
 	challenge, err := fd.issueCaptcha(r)
 	if err != nil {
-		http.Error(w, "captcha temporarily unavailable", http.StatusServiceUnavailable)
+		http.Error(w, t(r, "errors.maintenance"), http.StatusServiceUnavailable)
 		return
 	}
 	data.Captcha = challenge
@@ -394,7 +412,7 @@ func (fd *frontendDeps) securityReportAPIPost(w http.ResponseWriter, r *http.Req
 		}
 		form.ResearcherGPG = key
 	}
-	trackingID, statusToken, err := fd.storeSecurityReport(r.Context(), form)
+	trackingID, statusToken, err := fd.storeSecurityReport(r.Context(), form, r)
 	if err != nil {
 		writeError(http.StatusInternalServerError, "report could not be stored", true)
 		return
@@ -502,7 +520,7 @@ func containsString(allowed []string, want string) bool {
 // storeSecurityReport encrypts the report with the project PGP key when
 // configured, or seals it under server.security.encryption_key otherwise,
 // per AI.md PART 11 "Submission Flow" step 3.
-func (fd *frontendDeps) storeSecurityReport(ctx context.Context, f securityReportForm) (string, string, error) {
+func (fd *frontendDeps) storeSecurityReport(ctx context.Context, f securityReportForm, r *http.Request) (string, string, error) {
 	createdAt := time.Now().UTC()
 	idWindow, validID := security.SecurityIDWindowWithPrevious(fd.installSecret, fd.previousInstallSecret, f.SecurityID, createdAt)
 	if !validID {
@@ -579,6 +597,7 @@ func (fd *frontendDeps) storeSecurityReport(ctx context.Context, f securityRepor
 		CreatedAt:    createdAt,
 		Severity:     strings.ToLower(strings.TrimSpace(f.Severity)),
 		Component:    f.Component,
+		ResearcherLanguage: resolveResearcherLanguage(fd.cfg.Server.I18N, r),
 		Sealed:       sealed,
 		BodyAlg:      bodyAlg,
 		ContactEnc:   []byte(contactEnc),

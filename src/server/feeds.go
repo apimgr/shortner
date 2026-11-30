@@ -56,7 +56,7 @@ type rssChannel struct {
 	Title       string     `xml:"title"`
 	Link        string     `xml:"link"`
 	Description string     `xml:"description"`
-	LastBuild   string     `xml:"lastBuildDate"`
+	LastBuild   string     `xml:"lastBuildDate,omitempty"`
 	Items       []rssEntry `xml:"item"`
 }
 
@@ -88,7 +88,7 @@ func (sd *sitemapDeps) atomFeedHandler(w http.ResponseWriter, r *http.Request) {
 	title := sd.feedTitle()
 	updated := lastUpdated
 	if updated.IsZero() {
-		updated = sd.startTime.UTC()
+		updated = time.Now().UTC()
 	}
 	feed := atomFeed{
 		XMLNS:   "http://www.w3.org/2005/Atom",
@@ -125,13 +125,12 @@ func (sd *sitemapDeps) rssFeedHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	base := sd.resolver.BuildURL(r, "/")
 	lastBuild := lastUpdated
-	if lastBuild.IsZero() {
-		lastBuild = sd.startTime.UTC()
-	}
 	feed := rssFeed{Version: "2.0", Channel: rssChannel{
 		Title: sd.feedTitle(), Link: base, Description: feedDescription,
-		LastBuild: lastBuild.UTC().Format(time.RFC1123Z),
 	}}
+	if !lastBuild.IsZero() {
+		feed.Channel.LastBuild = lastBuild.UTC().Format(time.RFC1123Z)
+	}
 	for _, entry := range entries {
 		feed.Channel.Items = append(feed.Channel.Items, rssEntry{
 			Title: entry.Title, Link: entry.Link, GUID: entry.Link,

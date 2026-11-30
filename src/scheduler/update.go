@@ -3,11 +3,13 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"time"
 
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/notify"
+	"github.com/apimgr/shortner/src/signal"
 	"github.com/apimgr/shortner/src/updater"
 )
 
@@ -28,6 +30,11 @@ type UpdateDeps struct {
 	StatePath string
 	// Log receives the operator-facing WARN line. Nil disables it.
 	Log *applog.Logger
+	// StartedElevated records privilege at server process start, before a
+	// service privilege drop; automatic binary replacement requires it.
+	StartedElevated bool
+	ProjectName     string
+	DataDir         string
 }
 
 // The updater entry points are indirected through package variables so
@@ -36,8 +43,8 @@ type UpdateDeps struct {
 // binary replacement.
 var (
 	checkEligible = updater.CheckEligible
-	doUpdate      = updater.DoUpdate
-	restart       = updater.Restart
+	stageUpdate   = updater.StageUpdate
+	exitForUpdate = signal.ExitWithCode
 )
 
 // configured reports whether enough is known to run a check.
@@ -89,19 +96,28 @@ func updateCheckTask(deps Deps) TaskFunc {
 		if !u.Cfg.AutoInstall {
 			return nil
 		}
-		if err := doUpdate(ctx, release); err != nil {
+		if state.FailedKey == release.Key() {
+			return nil
+		}
+		if !u.StartedElevated || runtime.GOOS == "windows" {
+			reason := "not_elevated"
+			if runtime.GOOS == "windows" {
+				reason = "windows_service"
+			}
+			if deps.AuditLog != nil {
+				_ = deps.AuditLog.Write(applog.Entry{Event: "update.install_skipped", Category: "update", Severity: applog.SeverityWarn, Details: map[string]any{"reason": reason, "version": release.Version()}, Result: applog.ResultFailure})
+			}
+			return nil
+		}
+		if err := stageUpdate(ctx, release, u.DataDir); err != nil {
 			return fmt.Errorf("update_check: %w", err)
 		}
-		u.log(applog.LevelWarn, fmt.Sprintf("update_check: installed %s, restarting", release.Version()))
-		// Sent before the restart, because the restart replaces this
-		// process and no code after it is guaranteed to run.
-		_ = deps.Notifier.Send(notify.EventUpdateInstalled, map[string]string{
-			"previous_version": u.CurrentVersion,
-			"new_version":      release.Version(),
-		})
-		if err := restart(); err != nil {
-			return fmt.Errorf("update_check: restart after update: %w", err)
+		if deps.AuditLog != nil {
+			_ = deps.AuditLog.Write(applog.Entry{Event: "update.staged", Category: "update", Severity: applog.SeverityInfo, Details: map[string]any{"version": release.Version()}, Result: applog.ResultSuccess})
 		}
+		_ = deps.Notifier.Send(notify.EventUpdateStaged, map[string]string{"new_version": release.Version()})
+		u.log(applog.LevelWarn, fmt.Sprintf("update_check: staged %s; restart required", release.Version()))
+		exitForUpdate(75)
 		return nil
 	}
 }
@@ -113,10 +129,15 @@ func updateCheckTask(deps Deps) TaskFunc {
 func (u UpdateDeps) notify(n *notify.Notifier, release *updater.Release) {
 	u.log(applog.LevelWarn, fmt.Sprintf("update_check: update available: %s -> %s (channel %s)",
 		u.CurrentVersion, release.Version(), u.Cfg.Branch))
+	manualCommand := u.ProjectName + " --update yes"
+	if u.StartedElevated {
+		manualCommand = "sudo " + manualCommand
+	}
 	_ = n.Send(notify.EventUpdateAvailable, map[string]string{
 		"current_version": u.CurrentVersion,
 		"new_version":     release.Version(),
 		"channel":         u.Cfg.Branch,
+		"manual_command":  manualCommand,
 	})
 }
 

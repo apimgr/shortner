@@ -19,36 +19,12 @@ import (
 	"github.com/apimgr/shortner/src/paths"
 )
 
-// emailHelp is the `email --help` text.
-const emailHelp = `Email and notification management:
-
-test [address]                        - Send a test email with sample data
-                                        Defaults to server.notifications.email.reply_to
-                                        Subject is prefixed [TEST]
-
-list                                  - List every template and whether it
-                                        is customized or using the default
-
-preview <template>                    - Render a template with sample data
-
-validate [template]                   - Validate custom templates
-                                        No argument validates all of them
-
-reset <template>                      - Delete the custom override and
-                                        restore the embedded default
-
-Examples:
-  %[1]s email test ops@example.com
-  %[1]s email preview backup_failed
-  %[1]s email reset security_alert
-`
-
 // runEmail dispatches `email [COMMAND] [ARG]` and returns the process exit
 // code: 0 on success, 1 on failure, 2 on a usage error.
 func runEmail(binaryName string, p paths.Paths, command, arg string) int {
 	switch command {
 	case "", "help", "--help", "-h":
-		fmt.Printf(emailHelp, binaryName)
+		fmt.Println(cliTF("cli.email.help", map[string]string{"binary_name": binaryName}))
 		return 0
 	case "test":
 		return runEmailTest(binaryName, p, arg)
@@ -61,7 +37,7 @@ func runEmail(binaryName string, p paths.Paths, command, arg string) int {
 	case "reset":
 		return runEmailReset(binaryName, p, arg)
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown email command %q (run '%s email --help')\n", binaryName, command, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.email.unknown_command", map[string]string{"binary_name": binaryName, "command": command}))
 		return 2
 	}
 }
@@ -85,7 +61,7 @@ func emailCLIContext(p paths.Paths) (*config.Config, *notify.Notifier, error) {
 func runEmailTest(binaryName string, p paths.Paths, arg string) int {
 	cfg, n, err := emailCLIContext(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 
@@ -94,7 +70,7 @@ func runEmailTest(binaryName string, p paths.Paths, arg string) int {
 		to = strings.TrimSpace(cfg.Server.Notifications.Email.ReplyTo)
 	}
 	if to == "" {
-		fmt.Fprintf(os.Stderr, "%s: no recipient (pass an address or set server.notifications.email.reply_to)\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.email.no_recipient", map[string]string{"binary_name": binaryName}))
 		return 2
 	}
 
@@ -102,7 +78,7 @@ func runEmailTest(binaryName string, p paths.Paths, arg string) int {
 	// answers"; without it a test send would fail on a stale config.
 	n.Startup(fqdn.GetFQDN(internalName))
 	if !n.Enabled() {
-		fmt.Fprintf(os.Stderr, "%s: no working SMTP server — nothing was sent and nothing was queued\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.email.no_smtp", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 
@@ -113,11 +89,11 @@ func runEmailTest(binaryName string, p paths.Paths, arg string) int {
 	}
 	auditEmailTest(p, to, subject, result, err)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Sent to %s via %s\n", to, n.SMTPAddress())
-	fmt.Printf("Subject: %s\n", subject)
+	fmt.Println(cliTF("cli.email.sent", map[string]string{"recipient": to, "server": n.SMTPAddress()}))
+	fmt.Println(cliTF("cli.email.subject", map[string]string{"subject": subject}))
 	return 0
 }
 
@@ -129,7 +105,7 @@ func auditEmailTest(p paths.Paths, to, subject string, result applog.Result, sen
 	if err != nil {
 		return
 	}
-	defer audit.Close()
+	defer func() { reportCleanupError(filepath.Base(os.Args[0]), "close email audit log", audit.Close()) }()
 
 	details := map[string]any{"recipient": to, "subject": subject}
 	if sendErr != nil {
@@ -150,14 +126,14 @@ func auditEmailTest(p paths.Paths, to, subject string, result applog.Result, sen
 func runEmailList(binaryName string, p paths.Paths) int {
 	_, n, err := emailCLIContext(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	store := n.Store()
 	for _, name := range notify.EventNames() {
-		source := "default"
+		source := cliT("cli.email.default")
 		if store.IsCustom(name) {
-			source = "custom: " + store.CustomPath(name)
+			source = cliTF("cli.email.custom", map[string]string{"path": store.CustomPath(name)})
 		}
 		fmt.Printf("  %-22s %s\n", name, source)
 	}
@@ -168,20 +144,20 @@ func runEmailList(binaryName string, p paths.Paths) int {
 // "Sample Data for Preview" defines.
 func runEmailPreview(binaryName string, p paths.Paths, name string) int {
 	if name == "" {
-		fmt.Fprintf(os.Stderr, "%s: email preview needs a template name (run '%s email list')\n", binaryName, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.email.preview_required", map[string]string{"binary_name": binaryName}))
 		return 2
 	}
 	_, n, err := emailCLIContext(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	subject, body, err := n.Preview(name, notify.SampleVariables(name))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Subject: %s\n\n%s\n", subject, body)
+	fmt.Println(cliTF("cli.email.subject_body", map[string]string{"subject": subject, "body": body}))
 	return 0
 }
 
@@ -190,7 +166,7 @@ func runEmailPreview(binaryName string, p paths.Paths, name string) int {
 func runEmailValidate(binaryName string, p paths.Paths, name string) int {
 	_, n, err := emailCLIContext(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	names := notify.EventNames()
@@ -202,20 +178,20 @@ func runEmailValidate(binaryName string, p paths.Paths, name string) int {
 	for _, tmpl := range names {
 		raw, _, err := n.Store().Raw(tmpl)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			failed = true
 			continue
 		}
 		v := notify.ValidateRaw(tmpl, raw)
 		for _, msg := range v.Errors {
-			fmt.Fprintf(os.Stderr, "  %-22s error: %s\n", tmpl, msg)
+			fmt.Fprintln(os.Stderr, cliTF("cli.email.validation_error", map[string]string{"template": tmpl, "error": msg}))
 			failed = true
 		}
 		for _, msg := range v.Warnings {
-			fmt.Printf("  %-22s warning: %s\n", tmpl, msg)
+			fmt.Println(cliTF("cli.email.validation_warning", map[string]string{"template": tmpl, "warning": msg}))
 		}
 		if v.OK() && len(v.Warnings) == 0 {
-			fmt.Printf("  %-22s ok\n", tmpl)
+			fmt.Println(cliTF("cli.email.validation_ok", map[string]string{"template": tmpl}))
 		}
 	}
 	if failed {
@@ -240,22 +216,22 @@ func knownTemplate(name string) bool {
 // default → delete custom file".
 func runEmailReset(binaryName string, p paths.Paths, name string) int {
 	if name == "" {
-		fmt.Fprintf(os.Stderr, "%s: email reset needs a template name (run '%s email list')\n", binaryName, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.email.reset_required", map[string]string{"binary_name": binaryName}))
 		return 2
 	}
 	if !knownTemplate(name) {
-		fmt.Fprintf(os.Stderr, "%s: unknown template %q (run '%s email list')\n", binaryName, name, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.email.unknown_template", map[string]string{"binary_name": binaryName, "template": name}))
 		return 1
 	}
 	_, n, err := emailCLIContext(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if err := n.Store().Reset(name); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("%s now uses the embedded default\n", name)
+	fmt.Println(cliTF("cli.email.reset_done", map[string]string{"template": name}))
 	return 0
 }

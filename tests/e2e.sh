@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @@License      : WTFPL
+# @@License      : MIT
 # @@Description  : Browser end-to-end beta testing (AI.md PART 28)
 #
 # Standalone entry point — deliberately NOT invoked by tests/run_tests.sh,
@@ -22,8 +22,14 @@
 
 set -eo pipefail
 
+e2e_script_path="${BASH_SOURCE[0]}"
+case "$e2e_script_path" in
+  /*) ;;
+  *) e2e_script_path="$PWD/$e2e_script_path" ;;
+esac
+e2e_script_dir="$(cd "${e2e_script_path%/*}" && pwd -P)"
 # shellcheck source=tests/common.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
+. "$e2e_script_dir/common.sh"
 
 browser_image="${E2E_BROWSER_IMAGE:-chromedp/headless-shell:latest}"
 run_id="$(__random_suffix)"
@@ -37,6 +43,7 @@ keep_artifacts=0
 # ShellCheck does not follow the EXIT trap when deciding whether functions run.
 # shellcheck disable=SC2329
 __cleanup() {
+  trap - EXIT INT TERM
   __docker rm -f "$runner_name" >/dev/null 2>&1 || true
   __docker rm -f "$browser_name" >/dev/null 2>&1 || true
   __docker network rm "$network_name" >/dev/null 2>&1 || true
@@ -44,15 +51,20 @@ __cleanup() {
     if [ "$keep_artifacts" = "1" ]; then
       printf 'artifacts kept at: %s\n' "$temp_dir"
     else
-      rm -rf -- "$temp_dir"
+      if [ -d "$temp_dir" ]; then rm -r -- "$temp_dir"; fi
     fi
   fi
-  if [ -n "${bin_dir:-}" ] && [ -d "$bin_dir" ] &&
-    [[ "$bin_dir" == "${TMPDIR:-/tmp}/$project_org/${project_name}-binaries-"* ]]; then
-    rm -rf -- "$bin_dir"
-  fi
 }
-trap __cleanup EXIT
+# ShellCheck does not follow the signal traps when deciding whether functions run.
+# shellcheck disable=SC2329
+__signal_cleanup() {
+  local exit_code="$1"
+  __cleanup
+  exit "$exit_code"
+}
+trap __cleanup EXIT INT TERM
+trap '__signal_cleanup 130' INT
+trap '__signal_cleanup 143' TERM
 
 if ! __have_cmd docker; then
   printf 'docker is required for the browser e2e suite\n' >&2

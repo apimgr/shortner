@@ -36,7 +36,8 @@ loaded.
 Invalid individual values are logged as warnings and replaced with their
 defaults. A drop-in or secrets file that cannot be parsed is ignored and its
 last valid configuration remains active; when no prior valid version exists,
-the built-in defaults apply. Configuration errors never prevent startup.
+the built-in defaults apply. Validation warnings identify the setting, winning
+source file, and line number. Configuration errors never prevent startup.
 
 A second class of warning is informational: the value is kept, but you are
 told it may not do what you expect. For example, an HSTS `max_age_seconds`
@@ -144,14 +145,25 @@ server:
   address: "[::]"
   port: "8090"
   daemonize: false
+  pidfile: true
   baseurl: "/"
   api_version: "v1"
 ```
 
 `server.port` accepts one port or an HTTP,HTTPS pair such as `"80,443"`.
+`server.baseurl` prefixes every route, including the API, server pages, static
+assets, and generated links. Use lowercase letters, digits, `_`, and `-` in
+each path segment; repeated and trailing slashes are normalized. The default
+`/` serves from the root. A trusted reverse proxy can supply
+`X-Forwarded-Prefix`, `X-Forwarded-Path`, or `X-Script-Name`; these take
+precedence over the configured prefix. Changing `server.baseurl` reloads the
+route prefix while requests already in progress finish normally.
 The operator token is generated into `secrets.yml`, not `server.yml`.
 `server.daemonize` is a startup-only setting for manual starts; `--daemon`
 overrides it, and service-managed or container starts remain in the foreground.
+`server.pidfile` defaults to `true` and controls the server's own PID-file
+check and lifecycle outside containers. Containers and Windows skip PID files
+regardless of this setting; `server.pidfile: false` also skips them on hosts.
 In dual-port mode the first listener serves HTTP (including ACME HTTP-01
 challenges) and the second serves HTTPS; the startup banner prints both
 URLs. A single port of `443` enables TLS automatically. With a single

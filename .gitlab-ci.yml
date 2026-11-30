@@ -4,6 +4,7 @@
 variables:
   PROJECT_NAME: "shortner"
   PROJECT_ORG: "apimgr"
+  INTERNAL_NAME: "shortner"
   CGO_ENABLED: "0"
   GOOS: linux
   GOARCH: amd64
@@ -25,10 +26,21 @@ stages:
 
 .go-build-template: &go-build
   image: $BUILD_IMAGE
+  cache:
+    key: "shortner-go-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .ci-tmp/apimgr/shortner/go/mod/
+      - .ci-tmp/apimgr/shortner/go/build/
   before_script:
     # NOTE: all tooling (git, bash, govulncheck, cyclonedx-gomod, etc.) is pre-installed
     # in casjaysdev/go:latest — never `apk add` or `go install` inside a CI job.
     - export VERSION="${CI_COMMIT_TAG#v}"
+    - export TMPDIR="$CI_PROJECT_DIR/.ci-tmp"
+    - export PROJECT_TMP_DIR="$TMPDIR/$PROJECT_ORG/$INTERNAL_NAME"
+    - export GO_CACHE="$PROJECT_TMP_DIR/go/mod"
+    - export GO_BUILD="$PROJECT_TMP_DIR/go/build"
+    - mkdir -p "$GO_CACHE" "$GO_BUILD" "$PROJECT_TMP_DIR/go/bin" "$PROJECT_TMP_DIR/go/release" "$PROJECT_TMP_DIR/runs"
+    - export GOMODCACHE="$GO_CACHE" GOCACHE="$GO_BUILD"
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - export BUILD_EPOCH="$(date -u +%s)"
     - export BUILD_DATE="$(date -u -d @${BUILD_EPOCH} +"%Y-%m-%dT%H:%M:%SZ")"
@@ -41,6 +53,9 @@ stages:
         export OFFICIAL_SITE="${OFFICIAL_SITE:-}"
       fi
     - export LDFLAGS="-s -w -X 'github.com/apimgr/shortner/src/common/version.Version=${VERSION}' -X 'github.com/apimgr/shortner/src/common/version.CommitID=${COMMIT_ID}' -X 'github.com/apimgr/shortner/src/common/version.BuildEpoch=${BUILD_EPOCH}' -X 'github.com/apimgr/shortner/src/common/version.OfficialSite=${OFFICIAL_SITE}'"
+  after_script:
+    - if [ -d "$CI_PROJECT_DIR/.ci-tmp/$PROJECT_ORG/$INTERNAL_NAME/runs" ]; then rm -r -- "$CI_PROJECT_DIR/.ci-tmp/$PROJECT_ORG/$INTERNAL_NAME/runs"; fi
+    - for output in "$CI_PROJECT_DIR/.ci-tmp/$PROJECT_ORG/$INTERNAL_NAME/go/bin" "$CI_PROJECT_DIR/.ci-tmp/$PROJECT_ORG/$INTERNAL_NAME/go/release"; do if [ -d "$output" ]; then rm -r -- "$output"; fi; done
 
 # =============================================================================
 # CI JOBS (the jobs of ci.yml: lint and the security jobs)
@@ -53,6 +68,7 @@ lint:
   script:
     - go vet ./...
     - staticcheck ./...
+    - bash scripts/verify-licenses.sh
   rules:
     - if: $CI_PIPELINE_SOURCE != "schedule"
 
@@ -77,9 +93,9 @@ workflow-policy:
   image: $BUILD_IMAGE
   script:
     - |
-      bad=$(grep -RnE '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+      bad=$(grep -RnE -- '^[[:space:]]*uses:' .github/ .gitea/ .forgejo/ 2>/dev/null | grep -vE -- '@[0-9a-f]{40}([[:space:]]|$)' || true)
       if [ -n "$bad" ]; then echo "unpinned actions found:"; echo "$bad"; exit 1; fi
-      unsafe=$(grep -RnE '^[[:space:]]*pull_request_target:' .github/ .gitea/ .forgejo/ 2>/dev/null || true)
+      unsafe=$(grep -RnE -- '^[[:space:]]*pull_request_target:' .github/ .gitea/ .forgejo/ 2>/dev/null || true)
       if [ -n "$unsafe" ]; then echo "unsafe pull_request_target trigger found:"; echo "$unsafe"; exit 1; fi
 
 vuln-scan:
@@ -272,14 +288,15 @@ test:
   <<: *go-build
   stage: test
   script:
-    - mkdir -p "/tmp/${CI_PROJECT_NAMESPACE}"
-    - COVDIR=$(mktemp -d "/tmp/${CI_PROJECT_NAMESPACE}/${CI_PROJECT_NAME}-XXXXXX")
+    - COVDIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/${INTERNAL_NAME}-XXXXXX")
+    - trap 'if [ -d "$COVDIR" ]; then rm -r -- "$COVDIR"; fi' EXIT
     - mkdir -p "$COVDIR/data"
-    - go test -v -cover ./... -args -test.gocoverdir="$COVDIR/data"
+    - go run ./src/api-spec-check
+    - TMPDIR="$COVDIR" go test -v -cover ./... -args -test.gocoverdir="$COVDIR/data"
     - go tool covdata textfmt -i="$COVDIR/data" -o="$COVDIR/coverage.out"
     - PCT=$(go tool cover -func="$COVDIR/coverage.out" | awk '/^total:/ {gsub("%","",$3); print int($3)}')
     - if [ "$PCT" -lt 60 ]; then echo "coverage ${PCT}% is below the 60% threshold"; exit 1; fi
-    - rm -rf -- "$COVDIR"
+    - if [ -d "$COVDIR" ]; then rm -r -- "$COVDIR"; fi
   rules:
     - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+\.\d+/
     - if: $CI_COMMIT_BRANCH == "main"

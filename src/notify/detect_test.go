@@ -185,7 +185,7 @@ func TestNotifierStartupNoSMTPStaysDisabled(t *testing.T) {
 	probe = func(config.SMTP) error { return errors.New("refused") }
 	defer func() { probe = prev }()
 
-	n := New(Options{Email: config.EmailNotifications{Enabled: true}})
+	n := New(Options{Email: config.EmailNotifications{}})
 	res := n.Startup("example.com")
 
 	// AI.md PART 17: "If all fail → email features disabled (not an error)".

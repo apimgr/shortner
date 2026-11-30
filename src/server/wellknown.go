@@ -403,9 +403,7 @@ func (wd *wellKnownDeps) capabilities() []string {
 		"Resolve a slug to its destination (expired links return 410 Gone)",
 		"Per-link click analytics with anonymized visitor IPs",
 	}
-	if cfg.Server.GeoIP.Enabled {
-		caps = append(caps, "Approximate country/region on click analytics (GeoIP)")
-	}
+	caps = append(caps, "Approximate country/region on click analytics (GeoIP)")
 	if cfg.Server.TLS.Enabled {
 		caps = append(caps, "HTTPS with automatic certificate management")
 	}

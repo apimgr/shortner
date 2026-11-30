@@ -19,6 +19,7 @@ import (
 
 // Link is the read-only public link representation exposed by GraphQL.
 type Link struct {
+	ID             int64   `json:"-"`
 	ShortCode      string  `json:"shortCode"`
 	ShortURL       string  `json:"shortURL"`
 	DestinationURL string  `json:"destinationURL"`
@@ -95,7 +96,8 @@ func Handler(resolve ResolverFactory) http.Handler {
 		}
 		if r.Method != http.MethodPost && r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET, POST")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			lang := i18n.LangFromRequest(r, i18n.CookieName, i18n.DefaultLanguage)
+			http.Error(w, i18n.Translate(lang, "errors.method_not_allowed"), http.StatusMethodNotAllowed)
 			return
 		}
 		var req request

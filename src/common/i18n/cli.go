@@ -14,8 +14,11 @@ import (
 // config means "keep looking", and any unsupported value silently falls
 // back to English rather than erroring.
 func CLILanguage(flagLang, configLang string) string {
-	if code := validate(flagLang); code != "" {
-		return code
+	if strings.TrimSpace(flagLang) != "" {
+		if code := validate(flagLang); code != "" {
+			return code
+		}
+		return DefaultLanguage
 	}
 	if strings.ToLower(strings.TrimSpace(configLang)) != "auto" {
 		if code := validate(configLang); code != "" {

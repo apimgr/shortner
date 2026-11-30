@@ -41,7 +41,6 @@ func readyNotifier(t *testing.T, recipients ...string) *Notifier {
 	t.Helper()
 	n := New(Options{
 		Email: config.EmailNotifications{
-			Enabled: true,
 			SMTP:    config.SMTP{Host: "127.0.0.1", Port: 25},
 			ReplyTo: "ops@example.com",
 		},
@@ -84,7 +83,6 @@ func TestSendGates(t *testing.T) {
 	tests := []struct {
 		name       string
 		ready      bool
-		enabled    bool
 		host       string
 		recipients []string
 		events     config.EmailEvents
@@ -94,29 +92,24 @@ func TestSendGates(t *testing.T) {
 		{
 			name: "no SMTP host means nothing is ever sent",
 			// AI.md PART 17 "SMTP Requirement": no queue, no retry.
-			ready: true, enabled: true, host: "",
-			recipients: []string{"ops@example.com"}, event: EventTest,
-		},
-		{
-			name:  "disabled email sends nothing",
-			ready: true, enabled: false, host: "127.0.0.1",
+			ready: true, host: "",
 			recipients: []string{"ops@example.com"}, event: EventTest,
 		},
 		{
 			name:  "no recipients sends nothing",
-			ready: true, enabled: true, host: "127.0.0.1",
+			ready: true, host: "127.0.0.1",
 			recipients: nil, event: EventTest,
 		},
 		{
 			name:  "a disabled event sends nothing",
-			ready: true, enabled: true, host: "127.0.0.1",
+			ready: true, host: "127.0.0.1",
 			recipients: []string{"ops@example.com"},
 			events:     config.EmailEvents{SecurityAlert: false},
 			event:      EventSecurityAlert,
 		},
 		{
 			name:  "an enabled event sends",
-			ready: true, enabled: true, host: "127.0.0.1",
+			ready: true, host: "127.0.0.1",
 			recipients: []string{"ops@example.com"},
 			events:     config.EmailEvents{SecurityAlert: true},
 			event:      EventSecurityAlert,
@@ -124,7 +117,7 @@ func TestSendGates(t *testing.T) {
 		},
 		{
 			name:  "the test event is never gated by the switch",
-			ready: true, enabled: true, host: "127.0.0.1",
+			ready: true, host: "127.0.0.1",
 			recipients: []string{"ops@example.com"},
 			event:      EventTest,
 			wantSent:   true,
@@ -138,9 +131,8 @@ func TestSendGates(t *testing.T) {
 
 			n := New(Options{
 				Email: config.EmailNotifications{
-					Enabled: tc.enabled,
-					SMTP:    config.SMTP{Host: tc.host, Port: 25},
-					Events:  tc.events,
+					SMTP:   config.SMTP{Host: tc.host, Port: 25},
+					Events: tc.events,
 				},
 				AppName:    "shortner",
 				FQDN:       "example.com",
@@ -219,9 +211,8 @@ func TestSendRawUsesConfiguredSender(t *testing.T) {
 
 			n := New(Options{
 				Email: config.EmailNotifications{
-					Enabled: true,
-					SMTP:    config.SMTP{Host: "127.0.0.1", Port: 25},
-					From:    config.EmailFrom{Name: tc.fromName, Email: tc.fromEmail},
+					SMTP: config.SMTP{Host: "127.0.0.1", Port: 25},
+					From: config.EmailFrom{Name: tc.fromName, Email: tc.fromEmail},
 				},
 				AppName: tc.appName,
 				FQDN:    tc.fqdn,

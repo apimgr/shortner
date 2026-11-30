@@ -110,7 +110,7 @@ func runDataMaintenance(binaryName string, p paths.Paths, args []string) (exitCo
 	return runDataDelete(binaryName, p, cfg, h, tok.OwnerID, yes)
 }
 func dataUsage(binaryName string) int {
-	fmt.Fprintf(os.Stderr, "%s: usage: --maintenance data export|delete --owner <prefix> [--output FILE|--yes]\n", binaryName)
+	fmt.Fprintln(os.Stderr, cliTF("cli.data.usage", map[string]string{"binary_name": binaryName}))
 	return 2
 }
 func runDataExport(binaryName string, p paths.Paths, cfg *config.Config, h db.Handle, ownerID, output string) int {
@@ -191,7 +191,7 @@ func runDataExport(binaryName string, p paths.Paths, cfg *config.Config, h db.Ha
 	if err := writeMaintenanceAuditDetails(p, "compliance.data_export_completed", auditOwnerID, "success", map[string]any{"request_id": requestID, "file_size": len(data)}); err != nil {
 		return maintenanceError(binaryName, err)
 	}
-	fmt.Printf("Data export written to %s\n", output)
+	fmt.Println(cliTF("cli.data.export_written", map[string]string{"path": output}))
 	return 0
 }
 func ownerLinks(ctx context.Context, h db.Handle, ownerID string, cfg *config.Config) (out []exportResource, resultErr error) {
@@ -253,9 +253,9 @@ func runDataDelete(binaryName string, p paths.Paths, cfg *config.Config, h db.Ha
 		return maintenanceError(binaryName, err)
 	}
 	if !yes {
-		answer, err := promptLine("Type owner ID to confirm deletion: ")
+		answer, err := promptLine(cliT("cli.prompt.owner_id_delete"))
 		if err != nil || strings.TrimSpace(answer) != ownerID {
-			fmt.Fprintln(os.Stderr, "Deletion cancelled.")
+			fmt.Fprintln(os.Stderr, cliT("cli.data.delete_cancelled"))
 			return 1
 		}
 	}
@@ -295,7 +295,7 @@ func runDataDelete(binaryName string, p paths.Paths, cfg *config.Config, h db.Ha
 	if err := writeMaintenanceAuditDetails(p, "compliance.data_deletion_completed", auditOwnerID, "success", map[string]any{"request_id": requestID, "deleted_count": deletedCount, "anonymized_count": anonymizedCount}); err != nil {
 		return maintenanceError(binaryName, err)
 	}
-	fmt.Printf("Deleted %d items; anonymized %d retained items.\n", deletedCount, anonymizedCount)
+	fmt.Println(cliTF("cli.data.delete_done", map[string]string{"deleted": fmt.Sprint(deletedCount), "anonymized": fmt.Sprint(anonymizedCount)}))
 	return 0
 }
 
@@ -340,14 +340,14 @@ func runComplianceReport(binaryName string, p paths.Paths) (exitCode int) {
 		standards = []string{"none"}
 	}
 	r := cfg.Server.Backup.Retention
-	fmt.Printf("Enabled standards: %s\nCompliance mode: %t\nAudit retention: %d years\nPrivacy retention: %s\nBackup retention: max=%d weekly=%d monthly=%d yearly=%d max_total_size=%s\n", strings.Join(standards, ", "), cfg.Server.Compliance.Enabled, cfg.Server.Compliance.AuditRetentionYears(), cfg.Server.Privacy.Retention.Period, r.MaxBackups, r.KeepWeekly, r.KeepMonthly, r.KeepYearly, r.MaxTotalSize)
-	fmt.Printf("Owners: %d\nResources: %d\nActive tokens: %d\nOpen security reports: %d\n", owners, resources, active, reports)
+	fmt.Println(cliTF("cli.data.compliance_settings", map[string]string{"standards": strings.Join(standards, ", "), "enabled": fmt.Sprint(cfg.Server.Compliance.Enabled), "audit_years": fmt.Sprint(cfg.Server.Compliance.AuditRetentionYears()), "privacy_period": cfg.Server.Privacy.Retention.Period, "backup_max": fmt.Sprint(r.MaxBackups), "weekly": fmt.Sprint(r.KeepWeekly), "monthly": fmt.Sprint(r.KeepMonthly), "yearly": fmt.Sprint(r.KeepYearly), "max_size": r.MaxTotalSize}))
+	fmt.Println(cliTF("cli.data.compliance_counts", map[string]string{"owners": fmt.Sprint(owners), "resources": fmt.Sprint(resources), "tokens": fmt.Sprint(active), "reports": fmt.Sprint(reports)}))
 	if backup.Valid {
-		fmt.Printf("Last backup: %s\n", time.Unix(backup.Int64, 0).UTC().Format(time.RFC3339))
+		fmt.Println(cliTF("cli.data.last_backup", map[string]string{"time": time.Unix(backup.Int64, 0).UTC().Format(time.RFC3339)}))
 	} else {
-		fmt.Println("Last backup: never")
+		fmt.Println(cliT("cli.data.last_backup_never"))
 	}
-	fmt.Printf("Compliance events (last 30 days): %d\n", countComplianceEvents(p.Logs, time.Now().UTC().Add(-30*24*time.Hour)))
+	fmt.Println(cliTF("cli.data.compliance_events", map[string]string{"count": fmt.Sprint(countComplianceEvents(p.Logs, time.Now().UTC().Add(-30*24*time.Hour)))}))
 	return 0
 }
 

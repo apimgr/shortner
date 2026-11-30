@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,7 +19,7 @@ func TestTorControlRoutesLoopbackOnlyAndInternal(t *testing.T) {
 	dirs := tor.Dirs{Config: t.TempDir(), Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), config.DefaultTor(), dirs, nil, nil)
 	router := chi.NewRouter()
-	registerTorControlRoutes(router, manager, config.DefaultTor(), dirs)
+	registerTorControlRoutes(router, manager, newBrandingStateStore(config.Default("/db")), dirs)
 
 	remote := httptest.NewRequest(http.MethodGet, "/server/tor/status", nil)
 	remote.RemoteAddr = "192.0.2.4:52300"
@@ -50,7 +52,7 @@ func TestTorControlRoutesRejectMethodMismatchAndUnknownJSON(t *testing.T) {
 	dirs := tor.Dirs{Config: t.TempDir(), Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), config.DefaultTor(), dirs, nil, nil)
 	router := chi.NewRouter()
-	registerTorControlRoutes(router, manager, config.DefaultTor(), dirs)
+	registerTorControlRoutes(router, manager, newBrandingStateStore(config.Default("/db")), dirs)
 
 	method := httptest.NewRequest(http.MethodDelete, "/server/tor/status", nil)
 	method.RemoteAddr = "127.0.0.1:52300"
@@ -68,4 +70,83 @@ func TestTorControlRoutesRejectMethodMismatchAndUnknownJSON(t *testing.T) {
 	if unknownResult.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d, want 400: %s", unknownResult.Code, unknownResult.Body.String())
 	}
+}
+
+func TestTorControlValidationIncludesWinningConfigLocation(t *testing.T) {
+	configDir := t.TempDir()
+	configPath := filepath.Join(configDir, "server.yml")
+	if err := os.WriteFile(configPath, []byte("server:\n  tor:\n    max_circuits: 10\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(configDir, "server.db")
+	cfg, err := config.Load(configPath, dbPath)
+	if err != nil {
+		t.Fatalf("config.Load() error = %v", err)
+	}
+	dirs := tor.Dirs{Config: configDir, Data: t.TempDir(), Log: t.TempDir()}
+	manager := tor.NewManager(context.Background(), cfg.Server.Tor, dirs, nil, nil)
+	state := newBrandingStateStore(cfg)
+	router := chi.NewRouter()
+	registerTorControlRoutes(router, manager, state, dirs)
+	server := &Server{brandingState: state}
+
+	validate := func() []struct {
+		Field   string `json:"field"`
+		File    string `json:"file"`
+		Line    string `json:"line"`
+		Message string `json:"message"`
+	} {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, "/server/tor/validate", nil)
+		request.RemoteAddr = "127.0.0.1:52300"
+		result := httptest.NewRecorder()
+		router.ServeHTTP(result, request)
+		if result.Code != http.StatusOK {
+			t.Fatalf("validation status = %d, want 200: %s", result.Code, result.Body.String())
+		}
+		var envelope struct {
+			Data struct {
+				Errors []struct {
+					Field   string `json:"field"`
+					File    string `json:"file"`
+					Line    string `json:"line"`
+					Message string `json:"message"`
+				} `json:"errors"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(result.Body.Bytes(), &envelope); err != nil {
+			t.Fatalf("validation response JSON: %v", err)
+		}
+		return envelope.Data.Errors
+	}
+
+	for _, validationError := range validate() {
+		if validationError.Field == "server.tor.max_circuits" {
+			t.Fatal("valid startup config unexpectedly reported max_circuits invalid")
+		}
+	}
+	dropDir := filepath.Join(configDir, "yaml.d")
+	if err := os.Mkdir(dropDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dropPath := filepath.Join(dropDir, "80-tor.yml")
+	if err := os.WriteFile(dropPath, []byte("server:\n  tor:\n    max_circuits: 129\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := config.Load(configPath, dbPath)
+	if err != nil {
+		t.Fatalf("reloaded config.Load() error = %v", err)
+	}
+	server.applyReloadedConfig(updated)
+
+	for _, validationError := range validate() {
+		if validationError.Field != "server.tor.max_circuits" {
+			continue
+		}
+		if validationError.File != "80-tor.yml" || validationError.Line != "3" {
+			t.Fatalf("reloaded validation source = %s:%s, want 80-tor.yml:3", validationError.File, validationError.Line)
+		}
+		return
+	}
+	t.Fatal("validation response omitted the reloaded max_circuits warning")
 }

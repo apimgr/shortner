@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2940"/>
+      <stop offset="1" stop-color="#050b18"/>
+    </linearGradient>
+    <linearGradient id="c-face" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c9fbff"/>
+      <stop offset="0.28" stop-color="#00e5ff"/>
+      <stop offset="0.68" stop-color="#2583ff"/>
+      <stop offset="1" stop-color="#183fc4"/>
+    </linearGradient>
+    <linearGradient id="cube-left" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#d7fcff"/>
+      <stop offset="1" stop-color="#18b9e9"/>
+    </linearGradient>
+    <linearGradient id="cube-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4a9dff"/>
+      <stop offset="1" stop-color="#253cc2"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#00dfff" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#00dfff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <circle cx="512" cy="512" r="450" fill="url(#glow)"/>
+  <circle cx="512" cy="512" r="424" fill="none" stroke="#1b5b88" stroke-width="8" opacity="0.7"/>
+  <circle cx="512" cy="512" r="390" fill="none" stroke="#37dfff" stroke-width="3" opacity="0.55"/>
+  <circle cx="512" cy="512" r="356" fill="none" stroke="#435b8d" stroke-width="5" stroke-dasharray="4 24" opacity="0.8"/>
+  <path d="M170 512h54m576 0h54M512 170v54m0 576v54" stroke="#58e8ff" stroke-width="8" stroke-linecap="round" opacity="0.8"/>
+  <circle cx="170" cy="512" r="12" fill="#b4faff"/>
+  <circle cx="854" cy="512" r="12" fill="#b4faff"/>
+  <circle cx="512" cy="170" r="12" fill="#b4faff"/>
+  <circle cx="512" cy="854" r="12" fill="#b4faff"/>
+  <path d="M740 230 510 100 280 230 280 794 510 924 740 794 740 628 610 702 510 760 410 702 410 322 510 264 610 322 740 396Z" fill="#00c9f2" opacity="0.55" filter="url(#soft-glow)"/>
+  <path d="M740 230 510 100 280 230 280 794 510 924 740 794 740 628 610 702 510 760 410 702 410 322 510 264 610 322 740 396Z" fill="url(#c-face)" stroke="#c7fbff" stroke-width="12" stroke-linejoin="round"/>
+  <path d="m510 100 230 130-130 76-100-58-100 58-130-76z" fill="#e1fdff" opacity="0.34"/>
+  <path d="m280 230 130 76v396l-130 92z" fill="#061c50" opacity="0.32"/>
+  <path d="m740 628-130 74-100 58v164l230-130z" fill="#142e9c" opacity="0.48"/>
+  <path d="m510 390 112 65-112 65-112-65z" fill="url(#cube-left)" stroke="#e3fcff" stroke-width="8" stroke-linejoin="round"/>
+  <path d="m398 455 112 65v133l-112-65z" fill="#13bfe7" stroke="#a9f5ff" stroke-width="8" stroke-linejoin="round"/>
+  <path d="m622 455-112 65v133l112-65z" fill="url(#cube-right)" stroke="#a8d7ff" stroke-width="8" stroke-linejoin="round"/>
+  <path d="m510 520v133" stroke="#e3fcff" stroke-width="7" opacity="0.9"/>
+  <path d="m160 280 42-42m620 0 42 42m-704 464 42 42m620 0 42-42" stroke="#7e72ff" stroke-width="7" stroke-linecap="round" opacity="0.85"/>
+</svg>

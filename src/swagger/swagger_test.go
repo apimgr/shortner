@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/apimgr/shortner/src/routecontract"
 )
 
 func TestEmbeddedDocumentMatchesRouteGenerator(t *testing.T) {
@@ -15,7 +17,7 @@ func TestEmbeddedDocumentMatchesRouteGenerator(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(embeddedDocument, generated) {
-		t.Fatal("embedded OpenAPI document is stale; run go generate ./src/swagger")
+		t.Fatal("embedded OpenAPI document is stale; review generated API candidates before promotion")
 	}
 }
 
@@ -65,6 +67,9 @@ func TestDocumentIncludesRegisteredAliasesAndContractDetails(t *testing.T) {
 			t.Errorf("OpenAPI document missing %s %s", method, path)
 		}
 	}
+	if _, ok := document.Paths["/healthz"]; ok {
+		t.Error("frontend health alias must not be advertised in OpenAPI")
+	}
 	if _, ok := document.Paths["/api/{api_version}/server/metrics/grafana"]; ok {
 		t.Error("internal metrics endpoint must not be advertised in OpenAPI")
 	}
@@ -81,6 +86,11 @@ func TestDocumentIncludesRegisteredAliasesAndContractDetails(t *testing.T) {
 	graphqlParams, ok := graphqlGet["parameters"].([]any)
 	if !ok || len(graphqlParams) != 4 {
 		t.Fatalf("GraphQL GET parameters = %v, want one path and three query parameters", graphqlGet["parameters"])
+	}
+	graphqlAliasGet := document.Paths["/api/graphql"]["get"]
+	graphqlAliasParams, ok := graphqlAliasGet["parameters"].([]any)
+	if !ok || len(graphqlAliasParams) != 3 {
+		t.Fatalf("GraphQL alias GET parameters = %v, want three query parameters", graphqlAliasGet["parameters"])
 	}
 	if _, hasBody := graphqlGet["requestBody"]; hasBody {
 		t.Error("GraphQL GET must use query parameters, not a request body")
@@ -187,6 +197,33 @@ func TestDocumentIncludesRegisteredAliasesAndContractDetails(t *testing.T) {
 	}
 	if _, ok := reportResponses["201"]; ok {
 		t.Fatal("report endpoint must not document 201")
+	}
+}
+
+func TestMountConditionIsGeneratedAndFiltersServedDocument(t *testing.T) {
+	registry := routecontract.New()
+	if err := registry.Add(routecontract.Route{
+		Method: "GET", Path: "/api/v1/optional", OperationID: "getOptional",
+		Summary: "Optional route", Listed: true, MountCondition: "server.optional.enabled",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	generated, err := DocumentWithRegistry(registry, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(generated, &document); err != nil {
+		t.Fatal(err)
+	}
+	paths := document["paths"].(map[string]any)
+	operation := paths["/api/v1/optional"].(map[string]any)["get"].(map[string]any)
+	if operation["x-mounted-when"] != "server.optional.enabled" {
+		t.Fatalf("x-mounted-when = %v", operation["x-mounted-when"])
+	}
+	filterUnmountedOperations(document, registry, func(string) bool { return false })
+	if _, exists := paths["/api/v1/optional"]; exists {
+		t.Fatal("disabled operation remained in served document")
 	}
 }
 

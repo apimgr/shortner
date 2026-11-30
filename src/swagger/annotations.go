@@ -44,14 +44,15 @@ func RouteAnnotationsForRegistry(registry *routecontract.Registry, languages ...
 func RouteRegistry() *routecontract.Registry {
 	registry := routecontract.New()
 	routes := []Route{
+		{Path: "/api/{api_version}/homepage", Method: "get", Summary: "Get homepage data", OperationID: "getHomepage", Response: routecontract.ModelRef{Name: "HomepageResponse", ContentType: "application/json"}},
 		{Path: "/healthz", Method: "get", Summary: "Health status", OperationID: "getRootHealth", Response: routecontract.ModelRef{Name: "Health", ContentType: "application/json"}},
 		{Path: "/api/healthz", Method: "get", Summary: "Health status", OperationID: "getAPIHealth", Response: routecontract.ModelRef{Name: "Health", ContentType: "application/json"}},
+		{Path: "/api/{api_version}", Method: "get", Summary: "API discovery document", OperationID: "getVersionedAPIRoot", Response: routecontract.ModelRef{Name: "CLIAutodiscover", ContentType: "application/json"}},
 		{Path: "/api/autodiscover", Method: "get", Summary: "Discover compatible CLI binaries and minimum version", OperationID: "getCLIAutodiscover", Response: routecontract.ModelRef{Name: "CLIAutodiscover", ContentType: "application/json"}},
-		{Path: "/api/autodiscover", Method: "head", Summary: "Check CLI autodiscovery metadata", OperationID: "headCLIAutodiscover", Response: routecontract.ModelRef{ContentType: ""}},
 		{Path: "/api/swagger", Method: "get", Summary: "OpenAPI specification (current-version alias)", OperationID: "getOpenAPIAlias", Response: routecontract.ModelRef{Name: "OpenAPIDocument", ContentType: "application/json"}},
 		{Path: "/api/graphql", Method: "post", Summary: "Execute a read-only GraphQL query (current-version alias)", OperationID: "executeGraphQLAlias", Request: routecontract.ModelRef{Name: "GraphQLRequest", ContentType: "application/json"}, Response: routecontract.ModelRef{Name: "GraphQLResponse", ContentType: "application/json"}, Message: "OK", Example: map[string]any{"query": "{ links(limit: 10, offset: 0) { shortCode shortURL destinationURL } getAPIHealth }"}},
+		{Path: "/api/graphql", Method: "get", Summary: "Execute a read-only GraphQL query (current-version alias)", OperationID: "executeGraphQLAliasGet", Response: routecontract.ModelRef{Name: "GraphQLResponse", ContentType: "application/json"}, Message: "OK"},
 		{Path: "/cli/binaries/{name}", Method: "get", Summary: "Download a CLI binary", OperationID: "downloadCLIBinary", Response: routecontract.ModelRef{ContentType: "application/octet-stream"}},
-		{Path: "/cli/binaries/{name}", Method: "head", Summary: "Check CLI binary metadata", OperationID: "headCLIBinary", Response: routecontract.ModelRef{ContentType: ""}},
 		{Path: "/api/{api_version}/server/healthz", Method: "get", Summary: "Health status", OperationID: "getHealth", Response: routecontract.ModelRef{Name: "Health", ContentType: "application/json"}},
 		{Path: "/api/{api_version}/server/about", Method: "get", Summary: "About page content", OperationID: "getAboutPage", Response: routecontract.ModelRef{Name: "APIEnvelope", ContentType: "application/json"}},
 		{Path: "/api/{api_version}/server/privacy", Method: "get", Summary: "Privacy page content", OperationID: "getPrivacyPage", Response: routecontract.ModelRef{Name: "APIEnvelope", ContentType: "application/json"}},
@@ -116,7 +117,7 @@ func RouteRegistry() *routecontract.Registry {
 			routes[i].Internal = true
 			routes[i].Auth = routecontract.AuthService
 		}
-		if routes[i].OperationID == "downloadCLIBinary" || routes[i].OperationID == "headCLIBinary" {
+		if routes[i].OperationID == "downloadCLIBinary" {
 			routes[i].Binary = "application/octet-stream"
 		}
 		if routes[i].Response == nil {
@@ -133,7 +134,8 @@ func RouteRegistry() *routecontract.Registry {
 				}
 			}
 		}
-		routes[i].Listed = !routes[i].Internal && routes[i].Auth != routecontract.AuthOperator && routes[i].Auth != routecontract.AuthService
+		isAPI := strings.HasPrefix(routes[i].Path, "/api/") || strings.HasPrefix(routes[i].Path, "/cli/") || routes[i].Path == "/mcp"
+		routes[i].Listed = isAPI && !routes[i].Internal && routes[i].Auth != routecontract.AuthOperator && routes[i].Auth != routecontract.AuthService
 		if err := registry.Add(routes[i]); err != nil {
 			panic(err)
 		}
@@ -143,11 +145,13 @@ func RouteRegistry() *routecontract.Registry {
 
 func summaryCategory(id string) string {
 	switch id {
+	case "getHomepage":
+		return "homepage"
 	case "getRootHealth", "getAPIHealth", "getHealth":
 		return "health"
-	case "getCLIAutodiscover", "headCLIAutodiscover":
+	case "getCLIAutodiscover", "getVersionedAPIRoot":
 		return "cli_discovery"
-	case "downloadCLIBinary", "headCLIBinary":
+	case "downloadCLIBinary":
 		return "cli_download"
 	case "getAboutPage":
 		return "about"
@@ -165,7 +169,7 @@ func summaryCategory(id string) string {
 		return "mcp"
 	case "getOpenAPI", "getOpenAPIAlias":
 		return "openapi"
-	case "executeGraphQL", "executeGraphQLAlias", "executeGraphQLGet":
+	case "executeGraphQL", "executeGraphQLAlias", "executeGraphQLAliasGet", "executeGraphQLGet":
 		return "graphql"
 	case "getPreferences":
 		return "preferences_read"
@@ -230,9 +234,12 @@ func reportContentTypes() []string {
 // IsReadPathInRegistry reports whether path is a documented read-only API
 // route in the supplied registry.
 func IsReadPathInRegistry(registry *routecontract.Registry, path string) bool {
+	if path == "/api/graphql" || path == "/api/swagger" || path == "/api/mcp" {
+		return false
+	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	for _, route := range RouteAnnotationsForRegistry(registry) {
-		if route.Method != "get" || route.Internal || route.OperationID == "importSyncedPreferences" || strings.HasPrefix(route.Path, "/cli/") {
+		if route.Method != "get" || route.Internal || route.OperationID == "importSyncedPreferences" || strings.HasPrefix(route.Path, "/cli/") || route.OperationID == "executeGraphQLAliasGet" || route.OperationID == "executeGraphQLGet" {
 			continue
 		}
 		routeParts := strings.Split(strings.Trim(route.Path, "/"), "/")

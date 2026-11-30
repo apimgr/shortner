@@ -45,6 +45,7 @@ const (
 	CodeServerError          Code = "SERVER_ERROR"
 	CodeMaintenance          Code = "MAINTENANCE"
 	CodeGone                 Code = "GONE"
+	CodeContentTooLarge      Code = "CONTENT_TOO_LARGE"
 )
 
 // defaultMessages holds the canonical human-readable message per code, per
@@ -66,6 +67,7 @@ var defaultMessages = map[Code]string{
 	CodeServerError:          "Internal server error",
 	CodeMaintenance:          "Service unavailable",
 	CodeGone:                 "Resource is no longer available",
+	CodeContentTooLarge:      "Request body exceeds the maximum allowed size",
 }
 
 // DefaultMessage returns the canonical human-readable message for code, or
@@ -177,6 +179,8 @@ func MapCodeToHTTPStatus(code Code) int {
 		return http.StatusMethodNotAllowed
 	case CodeGone:
 		return http.StatusGone
+	case CodeContentTooLarge:
+		return http.StatusRequestEntityTooLarge
 	case CodeConflict:
 		return http.StatusConflict
 	case CodeRateLimited:

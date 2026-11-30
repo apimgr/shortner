@@ -36,6 +36,8 @@ const (
 	InternalName = "shortner"
 )
 
+var errNoServerConfigured = errors.New("no server configured")
+
 // Exit codes from AI.md PART 32 "Exit Codes".
 const (
 	ExitOK           = 0
@@ -75,10 +77,10 @@ type runner struct {
 func Run(args []string, streams IO, binaryName string) int {
 	flags, err := ParseFlags(args)
 	if err != nil {
-		if _, err := fmt.Fprintf(streams.Err, "%s: %v\n", binaryName, err); err != nil {
+		if _, err := fmt.Fprintln(streams.Err, i18n.TranslateFormat(i18n.CLILanguage("", ""), "cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()})); err != nil {
 			return ExitError
 		}
-		if _, err := fmt.Fprintf(streams.Err, "Run '%s --help' for usage.\n", binaryName); err != nil {
+		if _, err := fmt.Fprintln(streams.Err, i18n.TranslateFormat(i18n.CLILanguage("", ""), "cli.run_help", map[string]string{"project_name": binaryName})); err != nil {
 			return ExitError
 		}
 		return ExitUsage
@@ -100,7 +102,7 @@ func Run(args []string, streams IO, binaryName string) int {
 		if serverURL := versionServerURL(flags); serverURL != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			client := api.New(api.Options{BaseURL: serverURL, APIVersion: defaultAPIPrefix, UserAgent: UserAgent(), Timeout: time.Second})
+			client := api.New(api.Options{BaseURL: serverURL, APIVersion: defaultAPIPrefix, UserAgent: UserAgent(), Language: i18n.CLILanguage(flags.Lang, ""), Timeout: time.Second})
 			if server, err := client.Autodiscover(ctx); err == nil && server.Version != "" {
 				if err := printVersionServer(streams.Out, streams.Err, lang, serverURL, server.Version); err != nil {
 					return ExitError
@@ -111,10 +113,10 @@ func Run(args []string, streams IO, binaryName string) int {
 	}
 	if flags.ShellSet {
 		command, shellArg := shellArgs(flags)
-		return runShell(streams.Out, streams.Err, binaryName, command, shellArg)
+		return runShell(streams.Out, streams.Err, binaryName, command, shellArg, lang)
 	}
 
-	r := &runner{io: streams, binaryName: binaryName, flags: flags}
+	r := &runner{io: streams, binaryName: binaryName, flags: flags, lang: lang}
 	if code := r.loadConfig(); code != ExitOK {
 		return code
 	}
@@ -156,7 +158,7 @@ func shellArgs(flags Flags) (command, shellArg string) {
 func (r *runner) loadConfig() int {
 	p := paths.Resolve(InternalOrg, InternalName, r.flags.Config)
 	if err := p.EnsureDirs(); err != nil {
-		if _, err := fmt.Fprintf(r.io.Err, "%s: cannot create client directories: %v\n", r.binaryName, err); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 			return ExitError
 		}
 		return ExitConfig
@@ -164,7 +166,7 @@ func (r *runner) loadConfig() int {
 
 	cfg, err := clientconfig.Load(p.ConfigFile)
 	if err != nil {
-		if _, err := fmt.Fprintf(r.io.Err, "%s: %v\n", r.binaryName, err); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 			return ExitError
 		}
 		return ExitConfig
@@ -176,7 +178,7 @@ func (r *runner) loadConfig() int {
 	// zero configuration, per AI.md PART 32.
 	if _, statErr := os.Stat(p.ConfigFile); os.IsNotExist(statErr) {
 		if saveErr := cfg.Save(); saveErr != nil {
-			if _, err := fmt.Fprintf(r.io.Err, "%s: cannot write %s: %v\n", r.binaryName, p.ConfigFile, saveErr); err != nil {
+			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": saveErr.Error()})); err != nil {
 				return ExitError
 			}
 			return ExitConfig
@@ -189,7 +191,7 @@ func (r *runner) loadConfig() int {
 	if r.flags.Server != "" {
 		value, save, warn := clientconfig.SaveIfEmptyOrInvalid(persistedCfg.Server.Primary, r.flags.Server, clientconfig.ValidateServerURL)
 		if warn {
-			if _, err := fmt.Fprintf(r.io.Err, "%s: invalid --server value %q, keeping current configuration\n", r.binaryName, r.flags.Server); err != nil {
+			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.invalid_server_flag", map[string]string{"binary": r.binaryName, "server": r.flags.Server})); err != nil {
 				return ExitError
 			}
 		}
@@ -204,7 +206,7 @@ func (r *runner) loadConfig() int {
 	if r.flags.Token != "" {
 		value, save, warn := clientconfig.SaveIfEmptyOrInvalid(persistedCfg.Auth.Token, r.flags.Token, clientconfig.ValidateToken)
 		if warn {
-			if _, err := fmt.Fprintf(r.io.Err, "%s: invalid --token value, keeping current configuration\n", r.binaryName); err != nil {
+			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.invalid_token_flag", map[string]string{"binary": r.binaryName})); err != nil {
 				return ExitError
 			}
 		}
@@ -221,7 +223,7 @@ func (r *runner) loadConfig() int {
 	}
 	if r.flags.Output != "" {
 		if !clientconfig.ValidateOutputFormat(r.flags.Output) {
-			if _, err := fmt.Fprintf(r.io.Err, "%s: invalid --output value %q (want table, json, yaml, plain, or csv)\n", r.binaryName, r.flags.Output); err != nil {
+			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.invalid_output_flag", map[string]string{"binary": r.binaryName, "value": r.flags.Output})); err != nil {
 				return ExitError
 			}
 			return ExitUsage
@@ -243,7 +245,7 @@ func (r *runner) loadConfig() int {
 
 	if persist {
 		if err := persistedCfg.Save(); err != nil {
-			if _, err := fmt.Fprintf(r.io.Err, "%s: cannot save %s: %v\n", r.binaryName, cfg.Path(), err); err != nil {
+			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 				return ExitError
 			}
 		}
@@ -251,7 +253,7 @@ func (r *runner) loadConfig() int {
 
 	forceColor, err := color.ParseFlag(cfg.Output.Color)
 	if err != nil {
-		if _, err := fmt.Fprintf(r.io.Err, "%s: %v\n", r.binaryName, err); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 			return ExitError
 		}
 		return ExitUsage
@@ -262,11 +264,13 @@ func (r *runner) loadConfig() int {
 	r.debug = cfg.Debug
 	r.lang = i18n.CLILanguage(r.flags.Lang, cfg.Defaults.Lang)
 	r.printer = NewPrinter(r.io.Out, r.io.Err, cfg.Output.Format, color.Enabled(forceColor), cfg.Output.Quiet)
+	r.printer.SetLanguage(r.lang)
 	r.client = api.New(api.Options{
 		BaseURL:    cfg.Server.Primary,
 		APIVersion: cfg.Server.APIVersion,
 		UserAgent:  UserAgent(),
 		Token:      cfg.ResolveToken(),
+		Language:   r.lang,
 		Timeout:    parseDuration(cfg.Server.Timeout, 30*time.Second),
 		Retry:      cfg.Server.Retry,
 		RetryDelay: parseDuration(cfg.Server.RetryDelay, time.Second),
@@ -341,7 +345,7 @@ func (r *runner) dispatch() int {
 		if len(r.flags.Args) == 1 && looksLikeSlug(command) {
 			return r.runGet(ctx, r.flags.Args)
 		}
-		if _, err := fmt.Fprintf(r.io.Err, "%s: unknown command %q (run '%s --help')\n", r.binaryName, command, r.binaryName); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.unknown_command", map[string]string{"binary": r.binaryName, "command": command})); err != nil {
 			return ExitError
 		}
 		return ExitUsage
@@ -363,10 +367,10 @@ func (r *runner) runInteractive(ctx context.Context) int {
 	mode := r.displayMode()
 	switch mode {
 	case "plain":
-		if _, err := fmt.Fprintf(r.io.Err, "%s: no command given and no terminal attached\n", r.binaryName); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.no_command_terminal", map[string]string{"binary": r.binaryName})); err != nil {
 			return ExitError
 		}
-		if _, err := fmt.Fprintf(r.io.Err, "Run '%s --help' for usage.\n", r.binaryName); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.run_help", map[string]string{"project_name": r.binaryName})); err != nil {
 			return ExitError
 		}
 		return ExitUsage
@@ -450,9 +454,10 @@ func (r *runner) runSetup(ctx context.Context) int {
 		CurrentToken:  r.cfg.Auth.Token,
 		UserAgent:     UserAgent(),
 		APIVersion:    r.cfg.Server.APIVersion,
+		Language:      i18n.CLILanguage(r.flags.Lang, r.cfg.Defaults.Lang),
 	})
 	if err != nil {
-		if _, err := fmt.Fprintf(r.io.Err, "%s: %v\n", r.binaryName, err); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 			return ExitError
 		}
 		return ExitConfig
@@ -461,7 +466,7 @@ func (r *runner) runSetup(ctx context.Context) int {
 	r.cfg.Server.Primary = result.Server
 	r.cfg.Auth.Token = result.Token
 	if err := r.cfg.Save(); err != nil {
-		if _, err := fmt.Fprintf(r.io.Err, "%s: cannot save %s: %v\n", r.binaryName, r.cfg.Path(), err); err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 			return ExitError
 		}
 		return ExitConfig
@@ -471,11 +476,12 @@ func (r *runner) runSetup(ctx context.Context) int {
 		APIVersion: r.cfg.Server.APIVersion,
 		UserAgent:  UserAgent(),
 		Token:      r.cfg.ResolveToken(),
+		Language:   r.lang,
 		Timeout:    parseDuration(r.cfg.Server.Timeout, 30*time.Second),
 		Retry:      r.cfg.Server.Retry,
 		RetryDelay: parseDuration(r.cfg.Server.RetryDelay, time.Second),
 	})
-	r.printer.Message("Configuration saved to %s", r.cfg.Path())
+	r.printer.Message("%s", i18n.TranslateFormat(r.lang, "client.config_saved", map[string]string{"path": r.cfg.Path()}))
 	return ExitOK
 }
 
@@ -484,7 +490,11 @@ func (r *runner) fail(err error) int {
 	if err == nil {
 		return ExitOK
 	}
-	r.printer.Error("%v", err)
+	if errors.Is(err, errNoServerConfigured) {
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.no_server_configured_command", map[string]string{"binary": r.binaryName}))
+		return ExitConfig
+	}
+	r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.error", map[string]string{"error": err.Error()}))
 	switch {
 	case errors.Is(err, api.ErrNotFound):
 		return ExitNotFound
@@ -494,8 +504,6 @@ func (r *runner) fail(err error) int {
 		return ExitConnection
 	case strings.Contains(err.Error(), "connect to "):
 		return ExitConnection
-	case strings.Contains(err.Error(), "no server configured"):
-		return ExitConfig
 	default:
 		return ExitError
 	}
@@ -506,7 +514,7 @@ func (r *runner) requireServer() error {
 	if clientconfig.ValidateServerURL(r.client.BaseURL()) {
 		return nil
 	}
-	return fmt.Errorf("no server configured: run '%s setup' or pass --server URL", r.binaryName)
+	return errNoServerConfigured
 }
 
 // looksLikeURL reports whether an argument is a destination URL rather than

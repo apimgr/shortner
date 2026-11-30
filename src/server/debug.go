@@ -53,10 +53,10 @@ func registerDebugRoutes(r chi.Router, deps *deps, scheduler SchedulerReporter, 
 		debug.Get("/pprof/symbol", httppprof.Symbol)
 		debug.Post("/pprof/symbol", httppprof.Symbol)
 		debug.Get("/pprof/trace", httppprof.Trace)
-		debug.Get("/pprof/cmdline", func(w http.ResponseWriter, _ *http.Request) {
+		debug.Get("/pprof/cmdline", func(w http.ResponseWriter, r *http.Request) {
 			binary, err := os.Executable()
 			if err != nil {
-				http.Error(w, "binary name unavailable", http.StatusInternalServerError)
+				http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 				return
 			}
 			_, _ = w.Write([]byte(filepath.Base(binary) + "\n"))
@@ -89,7 +89,7 @@ func registerDebugRoutes(r chi.Router, deps *deps, scheduler SchedulerReporter, 
 			n := runtime.Stack(stacks, true)
 			_, _ = fmt.Fprintf(w, "goroutines=%s\n%s", strconv.Itoa(runtime.NumGoroutine()), stacks[:n])
 		})
-		debug.Get("/config", func(w http.ResponseWriter, _ *http.Request) {
+		debug.Get("/config", func(w http.ResponseWriter, r *http.Request) {
 			cfg := deps.currentConfig()
 			if cfg == nil {
 				writeDebugJSON(w, map[string]any{"available": false})
@@ -97,12 +97,12 @@ func registerDebugRoutes(r chi.Router, deps *deps, scheduler SchedulerReporter, 
 			}
 			body, err := json.Marshal(cfg)
 			if err != nil {
-				http.Error(w, "configuration unavailable", http.StatusInternalServerError)
+				http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 				return
 			}
 			var value any
 			if json.Unmarshal(body, &value) != nil {
-				http.Error(w, "configuration unavailable", http.StatusInternalServerError)
+				http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 				return
 			}
 			writeDebugJSON(w, redactDebugConfig(value))

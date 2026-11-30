@@ -36,7 +36,9 @@ func (d *deps) languageMiddleware(next http.Handler) http.Handler {
 				http.Redirect(w, r, location, http.StatusSeeOther)
 				return
 			}
-			i18n.SetLanguageCookie(w, r, i18n.CookieName, chosen, i18n.CookieMaxAge, requestIsHTTPS(preferenceRequest(r, d.resolver)))
+			if !requestWasHEAD(r) {
+				i18n.SetLanguageCookie(w, r, i18n.CookieName, chosen, i18n.CookieMaxAge, requestIsHTTPS(preferenceRequest(r, d.resolver)))
+			}
 			lang = chosen
 		} else {
 			detected := i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
@@ -112,6 +114,10 @@ func tf(r *http.Request, key string, args map[string]string) string {
 // AI.md PART 30 "Template Usage": {{t .Base.Lang "key"}},
 // {{tf .Base.Lang "key" "token" value}}, and {{tp .Base.Lang "key" count}}.
 var templateFuncs = map[string]any{
+	"path": func(value string) string { return normalizeURLPath(value) },
+	"asset": func(value, stamp string) string {
+		return assetWithBaseURL("/", value, stamp)
+	},
 	"nextTheme": func(current string) string {
 		switch current {
 		case "dark":
@@ -131,13 +137,6 @@ var templateFuncs = map[string]any{
 		default:
 			return "container-md"
 		}
-	},
-	"asset": func(path, stamp string) string {
-		separator := "?"
-		if strings.Contains(path, "?") {
-			separator = "&"
-		}
-		return path + separator + "v=" + url.QueryEscape(stamp)
 	},
 	"t": func(lang, key string) string {
 		return i18n.Translate(lang, key)
@@ -163,6 +162,27 @@ var templateFuncs = map[string]any{
 		}
 		return strings.ReplaceAll(key, "_", " ")
 	},
+}
+
+func basePath(base, value string) string {
+	base, ok := normalizeBaseURL(base)
+	if !ok {
+		base = "/"
+	}
+	value = normalizeURLPath(value)
+	if base == "/" {
+		return value
+	}
+	return base + value
+}
+
+func assetWithBaseURL(base, value, stamp string) string {
+	path := basePath(base, value)
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	return path + separator + "v=" + url.QueryEscape(stamp)
 }
 
 // localesHandler serves the embedded locale files at /locales/{lang}.json,

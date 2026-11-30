@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/pgp"
@@ -123,7 +124,14 @@ func (fd *frontendDeps) notifyResearcherSecurityReport(sender securityReportSend
 	}
 	statusURL := fd.resolver.BuildURL(r, "/server/security/report/"+trackingID) + "?token=" + url.QueryEscape(statusToken)
 
-	body := fmt.Sprintf("Tracking ID: %s\nStatus URL: %s\n", trackingID, statusURL)
+	lang := resolveResearcherLanguage(fd.cfg.Server.I18N, r)
+	subject := i18n.TranslateFormat(lang, "email.security_report_ack.subject", map[string]string{
+		"tracking_id": trackingID,
+	})
+	body := i18n.TranslateFormat(lang, "email.security_report_ack.body", map[string]string{
+		"tracking_id": trackingID,
+		"status_url":  statusURL,
+	})
 	if f.ResearcherGPG != "" {
 		recipients, err := pgp.ParsePublic(f.ResearcherGPG)
 		if err != nil {
@@ -136,6 +144,5 @@ func (fd *frontendDeps) notifyResearcherSecurityReport(sender securityReportSend
 		body = message
 	}
 
-	return sender.SendRaw([]string{to},
-		fmt.Sprintf("Security report received - %s", trackingID), body) == nil
+	return sender.SendRaw([]string{to}, subject, body) == nil
 }

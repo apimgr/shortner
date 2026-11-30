@@ -1,6 +1,7 @@
 package service
 
 import (
+	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
@@ -202,9 +203,13 @@ func TestCreateServiceAccountLinux(t *testing.T) {
 	}
 
 	var commands []string
+	dataDirExistedAtAccountCreation := false
 	original := run
 	t.Cleanup(func() { run = original })
 	run = func(name string, args ...string) error {
+		if name == "groupadd" || name == "addgroup" || name == "useradd" || name == "adduser" {
+			dataDirExistedAtAccountCreation = fileExists(p.DataDir)
+		}
 		commands = append(commands, name+" "+strings.Join(args, " "))
 		return nil
 	}
@@ -225,7 +230,8 @@ func TestCreateServiceAccountLinux(t *testing.T) {
 	for _, want := range []string{
 		"groupadd --system --gid",
 		"useradd --system --uid",
-		"--home-dir " + p.ConfigDir,
+		"--home-dir " + p.DataDir,
+		"--no-create-home",
 		"--shell ",
 		p.InternalName,
 	} {
@@ -233,12 +239,166 @@ func TestCreateServiceAccountLinux(t *testing.T) {
 			t.Errorf("commands %q missing %q", joined, want)
 		}
 	}
-	// The home directory must exist before useradd runs.
-	if !fileExists(p.ConfigDir) {
-		t.Error("the home directory was not created")
+	if dataDirExistedAtAccountCreation {
+		t.Error("the account creation command ran after creating its home directory")
+	}
+	if !fileExists(p.DataDir) {
+		t.Error("the data directory was not created after account creation")
 	}
 	if !ownsServiceAccount(p) {
 		t.Error("the ownership marker was not written")
+	}
+}
+
+func TestLinuxAccountCommands(t *testing.T) {
+	const (
+		name  = "shortner"
+		home  = "/var/lib/apimgr/shortner"
+		shell = "/sbin/nologin"
+		gecos = "shortner service account"
+	)
+
+	tests := []struct {
+		name       string
+		available  map[string]bool
+		wantFirst  string
+		wantSecond string
+		wantErr    bool
+	}{
+		{
+			name:       "shadow account tools take precedence",
+			available:  map[string]bool{"groupadd": true, "useradd": true, "addgroup": true, "adduser": true},
+			wantFirst:  "groupadd --system --gid 899 shortner",
+			wantSecond: "useradd --system --uid 899 --gid 899 --home-dir /var/lib/apimgr/shortner --no-create-home --shell /sbin/nologin --comment shortner service account shortner",
+		},
+		{
+			name:       "BusyBox account tools are used without shadow",
+			available:  map[string]bool{"addgroup": true, "adduser": true},
+			wantFirst:  "addgroup -S -g 899 shortner",
+			wantSecond: "adduser -S -D -H -u 899 -G shortner -h /var/lib/apimgr/shortner -s /sbin/nologin -g shortner service account shortner",
+		},
+		{
+			name:      "unsupported account tools fail",
+			available: map[string]bool{},
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			commands, err := linuxAccountCommands(name, 899, home, shell, gecos, func(command string) (string, error) {
+				if tt.available[command] {
+					return "/usr/sbin/" + command, nil
+				}
+				return "", exec.ErrNotFound
+			})
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error when no supported account tools are available")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("linuxAccountCommands: %v", err)
+			}
+			gotFirst := strings.Join(commands[0], " ")
+			gotSecond := strings.Join(commands[1], " ")
+			if gotFirst != tt.wantFirst {
+				t.Errorf("first command = %q, want %q", gotFirst, tt.wantFirst)
+			}
+			if gotSecond != tt.wantSecond {
+				t.Errorf("second command = %q, want %q", gotSecond, tt.wantSecond)
+			}
+		})
+	}
+}
+
+func TestLinuxAccountRemovalCommands(t *testing.T) {
+	tests := []struct {
+		name      string
+		available map[string]bool
+		want      []string
+		wantErr   bool
+	}{
+		{
+			name:      "shadow account tools take precedence",
+			available: map[string]bool{"userdel": true, "groupdel": true, "deluser": true, "delgroup": true},
+			want:      []string{"userdel shortner", "groupdel shortner"},
+		},
+		{
+			name:      "BusyBox account tools are used without shadow",
+			available: map[string]bool{"deluser": true, "delgroup": true},
+			want:      []string{"deluser shortner", "delgroup shortner"},
+		},
+		{
+			name:      "unsupported account tools fail",
+			available: map[string]bool{},
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			commands, err := linuxAccountRemovalCommands("shortner", func(command string) (string, error) {
+				if tt.available[command] {
+					return "/usr/sbin/" + command, nil
+				}
+				return "", exec.ErrNotFound
+			})
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected an error when no supported account removal tools are available")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("linuxAccountRemovalCommands: %v", err)
+			}
+			got := make([]string, len(commands))
+			for index, command := range commands {
+				got[index] = strings.Join(command, " ")
+			}
+			if strings.Join(got, "\n") != strings.Join(tt.want, "\n") {
+				t.Errorf("commands = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRemoveLinuxServiceAccountBusyBoxGroupRemovedWithUser(t *testing.T) {
+	groupPresent := true
+	var called []string
+	commands := [][]string{{"deluser", "shortner"}, {"delgroup", "shortner"}}
+	err := removeLinuxServiceAccount("shortner", commands, func(string) bool {
+		return groupPresent
+	}, func(command string, args ...string) error {
+		called = append(called, command+" "+strings.Join(args, " "))
+		if command == "deluser" {
+			groupPresent = false
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("removeLinuxServiceAccount: %v", err)
+	}
+	if got, want := strings.Join(called, "\n"), "deluser shortner"; got != want {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+}
+
+func TestRemoveLinuxServiceAccountToleratesAlreadyRemovedBusyBoxGroup(t *testing.T) {
+	var called []string
+	err := removeLinuxServiceAccount("shortner", [][]string{{"deluser", "shortner"}, {"delgroup", "shortner"}}, func(string) bool {
+		return false
+	}, func(command string, args ...string) error {
+		called = append(called, command+" "+strings.Join(args, " "))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("removeLinuxServiceAccount: %v", err)
+	}
+	if got, want := strings.Join(called, "\n"), "deluser shortner"; got != want {
+		t.Errorf("commands = %q, want %q", got, want)
 	}
 }
 

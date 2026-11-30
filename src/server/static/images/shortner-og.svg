@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101e36"/>
+      <stop offset="0.56" stop-color="#071326"/>
+      <stop offset="1" stop-color="#030812"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e0fdff"/>
+      <stop offset="0.32" stop-color="#00dffb"/>
+      <stop offset="0.7" stop-color="#3288ff"/>
+      <stop offset="1" stop-color="#243abd"/>
+    </linearGradient>
+    <linearGradient id="cube-left" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#e0fdff"/>
+      <stop offset="1" stop-color="#12bde9"/>
+    </linearGradient>
+    <linearGradient id="cube-right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4d9fff"/>
+      <stop offset="1" stop-color="#263fc4"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop offset="0" stop-color="#00dfff" stop-opacity="0.23"/>
+      <stop offset="1" stop-color="#00dfff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#background)"/>
+  <ellipse cx="315" cy="315" rx="300" ry="300" fill="url(#halo)"/>
+  <g fill="none" stroke="#16749b" stroke-width="2" opacity="0.45">
+    <path d="M0 132h88l34 34h68M0 500h70l28-28h89M1200 112h-78l-34 34h-77M1200 524h-90l-35-35h-70"/>
+    <path d="M0 188h42m-42 254h54m1146-310h-46m46 248h-53"/>
+  </g>
+  <g fill="#72edff">
+    <circle cx="190" cy="166" r="5"/><circle cx="187" cy="472" r="5"/>
+    <circle cx="1011" cy="146" r="5"/><circle cx="1005" cy="489" r="5"/>
+  </g>
+  <circle cx="315" cy="315" r="224" fill="#071326" stroke="#1e5c89" stroke-width="8"/>
+  <circle cx="315" cy="315" r="202" fill="none" stroke="#48dfff" stroke-width="3" opacity="0.72"/>
+  <circle cx="315" cy="315" r="179" fill="none" stroke="#53658e" stroke-width="4" stroke-dasharray="4 18"/>
+  <path d="M430 186 315 121 200 186 200 444 315 509 430 444 430 361 365 398 315 427 265 398 265 232 315 203 365 232 430 269Z" fill="url(#mark)" stroke="#d1fbff" stroke-width="7" stroke-linejoin="round"/>
+  <path d="m315 121 115 65-65 38-50-29-50 29-65-38z" fill="#e4fdff" opacity="0.34"/>
+  <path d="m200 186 65 46v166l-65 46z" fill="#061c50" opacity="0.3"/>
+  <path d="m430 361-65 37-50 29v82l115-65z" fill="#132f9e" opacity="0.5"/>
+  <path d="m315 266 56 32-56 33-56-33z" fill="url(#cube-left)" stroke="#e1fcff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="m259 298 56 33v67l-56-33z" fill="#12bfe7" stroke="#aaf5ff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="m371 298-56 33v67l56-33z" fill="url(#cube-right)" stroke="#acd9ff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M610 188h450" stroke="#00dffb" stroke-width="3" opacity="0.75"/>
+  <text x="610" y="250" fill="#c5fbff" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="39" font-weight="600" letter-spacing="5">CasjaysDev</text>
+  <text x="604" y="354" fill="#f4fbff" font-family="Open Sans, DejaVu Sans, sans-serif" font-size="82" font-weight="700" letter-spacing="2">Shortner</text>
+  <path d="M610 397h198" stroke="#7e72ff" stroke-width="5" stroke-linecap="round"/>
+  <g fill="#b3f6ff">
+    <circle cx="610" cy="188" r="5"/><circle cx="1060" cy="188" r="5"/>
+  </g>
+</svg>

@@ -20,12 +20,12 @@ import (
 
 func runSecretMaintenance(binaryName string, p paths.Paths, args []string) int {
 	if len(args) != 2 || args[0] != "rotate" {
-		fmt.Fprintf(os.Stderr, "Usage: %s --maintenance secret rotate {installation_secret|encryption_key}\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.secret.usage", map[string]string{"binary_name": binaryName}))
 		return 2
 	}
 	name := args[1]
 	if name != db.SecretInstallation && name != "encryption_key" {
-		fmt.Fprintf(os.Stderr, "%s: secret %q cannot be manually rotated\n", binaryName, name)
+		fmt.Fprintln(os.Stderr, cliTF("cli.secret.not_rotatable", map[string]string{"binary_name": binaryName, "name": name}))
 		return 2
 	}
 	for _, dir := range []string{p.DB, p.Logs} {
@@ -40,21 +40,21 @@ func runSecretMaintenance(binaryName string, p paths.Paths, args []string) int {
 	if err := authorizeMaintenance(binaryName, cfg.Server.Token); err != nil {
 		return maintenanceError(binaryName, err)
 	}
-	answer, err := promptLine("Type ROTATE " + name + " to confirm: ")
+	answer, err := promptLine(cliTF("cli.prompt.rotate_secret", map[string]string{"name": name}))
 	if err != nil || strings.TrimSpace(answer) != "ROTATE "+name {
-		fmt.Fprintln(os.Stderr, "Secret rotation cancelled.")
+		fmt.Fprintln(os.Stderr, cliT("cli.secret.cancelled"))
 		return 1
 	}
 	sqlDB, err := db.Open(filepath.Join(p.DB, "server.db"), db.DefaultPool(), nil)
 	if err != nil {
 		return maintenanceError(binaryName, err)
 	}
-	defer sqlDB.Close()
+	defer func() { reportCleanupError(binaryName, "close maintenance database", sqlDB.Close()) }()
 	audit, err := applog.NewAuditLogger(filepath.Join(p.Logs, "audit.log"))
 	if err != nil {
 		return maintenanceError(binaryName, err)
 	}
-	defer audit.Close()
+	defer func() { reportCleanupError(binaryName, "close audit log", audit.Close()) }()
 	if name == db.SecretInstallation {
 		err = rotateInstallationSecret(sqlDB, p.Config, audit)
 	} else {
@@ -63,7 +63,7 @@ func runSecretMaintenance(binaryName string, p paths.Paths, args []string) int {
 	if err != nil {
 		return maintenanceError(binaryName, err)
 	}
-	fmt.Printf("Secret %s rotated successfully. Restart the server to apply it.\n", name)
+	fmt.Println(cliTF("cli.secret.rotated", map[string]string{"name": name}))
 	return 0
 }
 
@@ -161,6 +161,6 @@ func restoreInstallationSecret(ctx context.Context, sqlDB db.Handle, oldSecret s
 }
 
 func maintenanceError(binaryName string, err error) int {
-	fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+	fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 	return 1
 }

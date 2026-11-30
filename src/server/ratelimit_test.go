@@ -67,6 +67,19 @@ func TestRateLimiterBlocksOverLimit(t *testing.T) {
 	}
 }
 
+func TestRateLimiterSetConfigAppliesWithoutResettingCounters(t *testing.T) {
+	rl := NewRateLimiter(testRateLimitConfig())
+	if allowed, _ := rl.Allow("192.0.2.44", rlRead); !allowed {
+		t.Fatal("initial request should be allowed")
+	}
+	updated := testRateLimitConfig()
+	updated.Read.Requests = 1
+	rl.SetConfig(updated)
+	if allowed, _ := rl.Allow("192.0.2.44", rlRead); allowed {
+		t.Fatal("request exceeded the reloaded rate limit")
+	}
+}
+
 func TestWeightedRateLimitCountsDeniedAttemptsAndWeightsPreviousWindow(t *testing.T) {
 	counters := map[string]weightedCounter{}
 	start := time.Unix(120, 0)

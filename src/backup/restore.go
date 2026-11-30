@@ -117,10 +117,11 @@ type RestoreOptions struct {
 	// Password is required when Path names an encrypted archive.
 	Password string
 
-	ConfigFile string
-	DBPath     string
-	ConfigDir  string
-	DataDir    string
+	ConfigFile    string
+	DBPath        string
+	ConfigDir     string
+	DataDir       string
+	PreserveToken string
 
 	AppVersion string
 	Limits     ArchiveLimits
@@ -216,6 +217,11 @@ func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
 	if err := rewriteExternalTLSPaths(stage, opts.ConfigDir); err != nil {
 		return nil, err
 	}
+	if opts.PreserveToken != "" {
+		if err := preserveRestoredOperatorToken(stage, opts.PreserveToken); err != nil {
+			return nil, err
+		}
+	}
 
 	var names []string
 	deletedSet := make(map[string]bool, len(manifest.Deleted))
@@ -277,6 +283,48 @@ func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
 	}
 
 	return &RestoreResult{Manifest: *manifest, Warnings: warnings, Restored: restored}, nil
+}
+
+func preserveRestoredOperatorToken(stage, token string) error {
+	pathname := filepath.Join(stage, "secrets.yml")
+	data, err := os.ReadFile(pathname)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	if err == nil {
+		var document yaml.Node
+		if err := yaml.Unmarshal(data, &document); err != nil {
+			return fmt.Errorf("backup: parse restored secrets.yml")
+		}
+		if len(document.Content) > 0 && document.Content[0].Kind == yaml.MappingNode {
+			root = document.Content[0]
+		}
+	}
+	server := yamlMapValue(root, "server")
+	if server == nil {
+		server = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "server"}, server)
+	}
+	setYAMLMapValue(server, "token", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: token})
+	var output strings.Builder
+	if err := yaml.NewEncoder(&output).Encode(root); err != nil {
+		return err
+	}
+	if err := os.WriteFile(pathname, []byte(output.String()), 0o600); err != nil {
+		return fmt.Errorf("backup: preserve target operator token")
+	}
+	return nil
+}
+
+func setYAMLMapValue(mapping *yaml.Node, key string, value *yaml.Node) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			mapping.Content[i+1] = value
+			return
+		}
+	}
+	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
 }
 
 func rewriteExternalTLSPaths(stage, configDir string) error {

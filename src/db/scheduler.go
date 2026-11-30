@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -55,7 +56,7 @@ func GetSchedulerTask(ctx context.Context, sqlDB Handle, id string) (*SchedulerT
 }
 
 // ListSchedulerTasks returns every task's persisted state, ordered by id.
-func ListSchedulerTasks(ctx context.Context, sqlDB Handle) ([]SchedulerTask, error) {
+func ListSchedulerTasks(ctx context.Context, sqlDB Handle) (tasks []SchedulerTask, resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -65,9 +66,12 @@ func ListSchedulerTasks(ctx context.Context, sqlDB Handle) ([]SchedulerTask, err
 	if err != nil {
 		return nil, HandleQueryError(err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, HandleQueryError(err))
+		}
+	}()
 
-	var tasks []SchedulerTask
 	for rows.Next() {
 		t, err := scanSchedulerTask(rows)
 		if err != nil {
@@ -186,7 +190,7 @@ func RecordSchedulerRun(ctx context.Context, sqlDB Handle, id string, startedAt,
 
 // SchedulerHistory returns the most recent runs of task id, newest first,
 // capped at limit rows.
-func SchedulerHistory(ctx context.Context, sqlDB Handle, id string, limit int) ([]SchedulerHistoryEntry, error) {
+func SchedulerHistory(ctx context.Context, sqlDB Handle, id string, limit int) (out []SchedulerHistoryEntry, resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -196,9 +200,12 @@ func SchedulerHistory(ctx context.Context, sqlDB Handle, id string, limit int) (
 	if err != nil {
 		return nil, HandleQueryError(err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			resultErr = errors.Join(resultErr, HandleQueryError(err))
+		}
+	}()
 
-	var out []SchedulerHistoryEntry
 	for rows.Next() {
 		var e SchedulerHistoryEntry
 		var startedAt int64

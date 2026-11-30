@@ -169,7 +169,7 @@ drop-ins split larger configurations. Key flags (see `shortner --help`):
 | `--config` | path to `server.yml` |
 | `--address` | bind address (default `[::]`, dual-stack; `0.0.0.0` is IPv4-only) |
 | `--port` | bind port |
-| `--baseurl` | public base URL used for generated short links |
+| `--baseurl` | URL path prefix for every server route (default `/`) |
 | `--mode` | `production` (default) or `development` |
 | `--debug` | verbose debug output |
 
@@ -236,7 +236,7 @@ the local machine).
 | Target | Description |
 |--------|-------------|
 | `make build` | build debug binaries for all 8 target platforms |
-| `make test` | run lint, vulnerability, coverage, and basic binary checks |
+| `make test` | run lint, vulnerability, coverage, and basic binary checks; `make test INCUS_TESTS=1` selects only the Incus suite |
 | `make release` | build production binaries, source archive, and checksums without publishing |
 | `make docker` | build the local-platform Docker image without pushing |
 | `make clean` | remove build artifacts |

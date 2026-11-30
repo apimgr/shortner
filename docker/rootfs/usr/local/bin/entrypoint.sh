@@ -18,23 +18,23 @@ export DATA_DIR="${DATA_DIR:-/data/${APP_NAME}}"
 # Track background PIDs for cleanup
 declare -a PIDS=()
 
-log() { echo "[entrypoint] $(date '+%Y-%m-%dT%H:%M:%S%z') $*"; }
+__log() { echo "[entrypoint] $(date '+%Y-%m-%dT%H:%M:%S%z') $*"; }
 
 # Signal handling for graceful shutdown
-cleanup() {
-    log "Shutdown signal received..."
-    for ((i=${#PIDS[@]}-1; i>=0; i--)); do
-        kill -TERM "${PIDS[i]}" 2>/dev/null || true
-    done
-    wait
-    exit 0
+__cleanup() {
+  __log "Shutdown signal received..."
+  for ((i = ${#PIDS[@]} - 1; i >= 0; i--)); do
+    kill -TERM "${PIDS[i]}" 2>/dev/null || true
+  done
+  wait
+  exit 0
 }
-trap cleanup SIGTERM SIGINT SIGQUIT
+trap __cleanup SIGTERM SIGINT SIGQUIT
 
 # =============================================================================
 # Start main application
 # =============================================================================
-log "Starting ${APP_NAME}..."
+__log "Starting ${APP_NAME}..."
 
 # Build flags from environment. Keep the address quoted so [::] is not glob-expanded.
 FLAGS=(--port "${PORT:-80}")

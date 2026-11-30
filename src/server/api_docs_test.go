@@ -126,6 +126,8 @@ func TestGraphQLPageListsSchemaFieldsAndFormControls(t *testing.T) {
 		"/api/v1/server/graphql",
 		"getAPIHealth",
 		"linkStats",
+		"type Query {",
+		"scalar JSON",
 		"REST-backed fields return JSON scalar values",
 	} {
 		if !strings.Contains(body, want) {

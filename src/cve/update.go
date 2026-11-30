@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/apimgr/shortner/src/health"
 )
 
 const (
@@ -28,9 +30,11 @@ const (
 	maxWindow        = 120 * 24 * time.Hour
 	maxResponseBytes = 128 << 20
 	trivyLayerType   = "application/vnd.aquasec.trivy.db.layer.v1.tar+gzip"
+	maxDatasetAge    = 72 * time.Hour
 )
 
 var trivyHTTPClient = &http.Client{Timeout: 5 * time.Minute}
+var nvdPageTimeout = 5 * time.Minute
 
 // Options describes the database paths and sources from the AI.md data area.
 type Options struct {
@@ -45,12 +49,99 @@ type Options struct {
 // committed independently so a failure never replaces its previous copy.
 func Update(ctx context.Context, options Options) error {
 	if err := updateNVD(ctx, options); err != nil {
-		return err
+		if options.SecurityDir == "" {
+			return err
+		}
+		return errors.Join(err, setDatasetUpdateFailure(filepath.Join(options.SecurityDir, "cve"), true))
+	}
+	if options.SecurityDir != "" {
+		if err := setDatasetUpdateFailure(filepath.Join(options.SecurityDir, "cve"), false); err != nil {
+			return fmt.Errorf("cve: clear NVD update failure marker: %w", err)
+		}
 	}
 	if options.TrivyEnabled {
 		if err := updateTrivy(ctx, options); err != nil {
+			if options.SecurityDir == "" {
+				return err
+			}
+			return errors.Join(err, setDatasetUpdateFailure(filepath.Join(options.SecurityDir, "trivy"), true))
+		}
+		if err := setDatasetUpdateFailure(filepath.Join(options.SecurityDir, "trivy"), false); err != nil {
+			return fmt.Errorf("cve: clear Trivy update failure marker: %w", err)
+		}
+	}
+	return nil
+}
+
+// DatasetStatus reports whether one downloaded security dataset is usable and
+// fresh enough for health reporting.
+func DatasetStatus(securityDir, name string) string {
+	var dir, dataPath, marker string
+	switch name {
+	case "cve_nvd":
+		dir = filepath.Join(securityDir, "cve")
+		dataPath = filepath.Join(dir, "nvd.json")
+		marker = filepath.Join(dir, ".last_updated")
+	case "trivy_db":
+		dir = filepath.Join(securityDir, "trivy")
+		dataPath = filepath.Join(dir, "trivy.db")
+		marker = filepath.Join(dir, ".last_updated")
+	default:
+		return "error"
+	}
+	if securityDir == "" {
+		return "error"
+	}
+	if name == "cve_nvd" {
+		records := make(map[string]json.RawMessage)
+		if err := loadNVD(dataPath, records); err != nil || len(records) == 0 {
+			return "error"
+		}
+	} else {
+		info, err := os.Stat(dataPath)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return "error"
+		}
+		if _, err := readTrivyMetadata(filepath.Join(dir, "metadata.json")); err != nil {
+			return "error"
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".update_failed")); err == nil {
+		return "degraded"
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "degraded"
+	}
+	updated, err := readLastUpdated(marker)
+	if err != nil || updated.After(time.Now().Add(time.Minute)) {
+		return "error"
+	}
+	if time.Since(updated) > maxDatasetAge {
+		return "degraded"
+	}
+	return "ok"
+}
+
+// RegisterHealth adds the configured CVE datasets to the shared registry.
+func RegisterHealth(registry *health.Registry, securityDir string, trivyEnabled bool) {
+	if registry == nil || securityDir == "" {
+		return
+	}
+	registry.Register("cve_nvd", false, func() string { return DatasetStatus(securityDir, "cve_nvd") })
+	if trivyEnabled {
+		registry.Register("trivy_db", false, func() string { return DatasetStatus(securityDir, "trivy_db") })
+	}
+}
+
+func setDatasetUpdateFailure(dir string, failed bool) error {
+	marker := filepath.Join(dir, ".update_failed")
+	if failed {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
+		return os.WriteFile(marker, []byte("failed\n"), 0o600)
+	}
+	if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
@@ -117,7 +208,7 @@ func updateNVD(ctx context.Context, options Options) error {
 	now := time.Now().UTC().Truncate(time.Second)
 	windows := nvdWindows(previousAt, now)
 	limiter := newRequestLimiter(options.APIKey != "")
-	client := &http.Client{Timeout: 2 * time.Minute}
+	client := &http.Client{}
 	for _, window := range windows {
 		if err := fetchNVDWindow(ctx, client, limiter, source, options.APIKey, window, data); err != nil {
 			return err
@@ -165,32 +256,9 @@ func fetchNVDWindow(ctx context.Context, client *http.Client, limiter *requestLi
 			query.Set("lastModEndDate", nvdDate(window.to))
 		}
 		requestURL.RawQuery = query.Encode()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)
+		page, err := fetchNVDPage(ctx, client, requestURL.String(), apiKey)
 		if err != nil {
-			return fmt.Errorf("cve: create NVD request: %w", err)
-		}
-		if apiKey != "" {
-			req.Header.Set("apiKey", apiKey)
-		}
-		req.Header.Set("User-Agent", "shortner-security-data/1")
-		resp, err := client.Do(req)
-		if err != nil {
-			return fmt.Errorf("cve: NVD request: %w", err)
-		}
-		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-			return errors.Join(fmt.Errorf("cve: NVD rate limited (HTTP %d); retry on the next scheduled run", resp.StatusCode), resp.Body.Close())
-		}
-		if resp.StatusCode != http.StatusOK {
-			return errors.Join(fmt.Errorf("cve: NVD returned HTTP %d", resp.StatusCode), resp.Body.Close())
-		}
-		var page nvdPage
-		readErr := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&page)
-		closeErr := resp.Body.Close()
-		if readErr != nil {
-			return fmt.Errorf("cve: decode NVD page: %w", readErr)
-		}
-		if closeErr != nil {
-			return fmt.Errorf("cve: close NVD response: %w", closeErr)
+			return err
 		}
 		for _, vulnerability := range page.Vulnerabilities {
 			var record cveRecord
@@ -205,6 +273,39 @@ func fetchNVDWindow(ctx context.Context, client *http.Client, limiter *requestLi
 			return nil
 		}
 	}
+}
+
+func fetchNVDPage(ctx context.Context, client *http.Client, requestURL, apiKey string) (nvdPage, error) {
+	pageCtx, cancel := context.WithTimeout(ctx, nvdPageTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(pageCtx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return nvdPage{}, fmt.Errorf("cve: create NVD request: %w", err)
+	}
+	if apiKey != "" {
+		req.Header.Set("apiKey", apiKey)
+	}
+	req.Header.Set("User-Agent", "shortner-security-data/1")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nvdPage{}, fmt.Errorf("cve: NVD request: %w", err)
+	}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return nvdPage{}, errors.Join(fmt.Errorf("cve: NVD rate limited (HTTP %d); retry on the next scheduled run", resp.StatusCode), resp.Body.Close())
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nvdPage{}, errors.Join(fmt.Errorf("cve: NVD returned HTTP %d", resp.StatusCode), resp.Body.Close())
+	}
+	var page nvdPage
+	readErr := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&page)
+	closeErr := resp.Body.Close()
+	if readErr != nil {
+		return nvdPage{}, fmt.Errorf("cve: decode NVD page: %w", readErr)
+	}
+	if closeErr != nil {
+		return nvdPage{}, fmt.Errorf("cve: close NVD response: %w", closeErr)
+	}
+	return page, nil
 }
 
 func nvdDate(value time.Time) string {

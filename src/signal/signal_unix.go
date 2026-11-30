@@ -45,7 +45,7 @@ func Start() {
 				log.Printf("received %v, starting graceful shutdown", sig)
 				runShutdownHooks()
 				log.Println("Graceful shutdown complete")
-				os.Exit(0)
+				os.Exit(shutdownExitCode())
 			}
 		}
 	}()

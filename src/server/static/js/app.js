@@ -473,8 +473,10 @@
         break;
     }
 
-    if (el.hasAttribute("data-copy")) {
-      var value = el.getAttribute("data-copy");
+    if (el.hasAttribute("data-copy") || el.hasAttribute("data-copy-visible-token")) {
+      var visibleToken = el.hasAttribute("data-copy-visible-token");
+      var tokenCode = visibleToken ? el.parentElement.querySelector(".copy-value") : null;
+      var value = visibleToken && tokenCode ? tokenCode.textContent.trim() : el.getAttribute("data-copy");
       copyToClipboard(value).then(function () {
         var copied = t("a11y.copied_to_clipboard", "Copied to clipboard");
         showToast(copied, "success");

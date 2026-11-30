@@ -17,7 +17,7 @@ import (
 // Windows cannot delete or overwrite a running executable, so the running
 // binary is renamed to .old, the new one is moved into its place, and the
 // .old file is scheduled for deletion on the next reboot.
-func replaceBinary(currentPath, newBinaryPath string) error {
+func replaceBinary(currentPath, newBinaryPath, outputLang string) error {
 	oldPath := currentPath + ".old"
 
 	// A leftover .old from a previous update would block the rename.
@@ -44,7 +44,7 @@ func replaceBinary(currentPath, newBinaryPath string) error {
 		return fmt.Errorf("updater: prepare old binary cleanup path: %w", err)
 	}
 	if err := windows.MoveFileEx(oldPathPtr, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT); err != nil {
-		fmt.Fprintf(os.Stderr, "shortner: WARNING: update installed, but remove %s after restart; automatic cleanup could not be scheduled: %v\n", oldPath, err)
+		fmt.Fprintln(os.Stderr, windowsCleanupWarningText(repoName, oldPath, err.Error(), outputLang))
 	}
 
 	return nil

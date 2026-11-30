@@ -220,16 +220,33 @@ func IncrementClickCount(ctx context.Context, sqlDB Handle, id int64) error {
 // IDEA.md "Endpoints": "List all created links (public, paginated)." limit
 // and offset are the caller's responsibility to validate/clamp.
 func ListLinks(ctx context.Context, sqlDB Handle, limit, offset int) (links []Link, total int64, resultErr error) {
+	return ListLinksExcludingIDs(ctx, sqlDB, limit, offset, nil)
+}
+
+// ListLinksExcludingIDs returns the public page and count after excluding
+// operator-restricted immutable link IDs.
+func ListLinksExcludingIDs(ctx context.Context, sqlDB Handle, limit, offset int, excluded []int64) (links []Link, total int64, resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	where := ""
+	args := make([]any, 0, len(excluded)+2)
+	if len(excluded) > 0 {
+		marks := make([]string, len(excluded))
+		for index, id := range excluded {
+			marks[index] = "?"
+			args = append(args, id)
+		}
+		where = " WHERE id NOT IN (" + strings.Join(marks, ",") + ")"
+	}
 
-	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM links`).Scan(&total); err != nil {
+	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM links`+where, args...).Scan(&total); err != nil {
 		return nil, 0, HandleQueryError(err)
 	}
 
+	args = append(args, limit, offset)
 	rows, err := sqlDB.QueryContext(ctx,
 		`SELECT id, short_code, destination_url, created_at, expires_at, click_count, owner_id
-		 FROM links ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, limit, offset)
+		 FROM links`+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, 0, HandleQueryError(err)
 	}

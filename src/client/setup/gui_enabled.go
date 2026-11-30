@@ -14,6 +14,7 @@ func runGUISetup(ctx context.Context, opts Options) (Result, error) {
 		CurrentToken:  opts.CurrentToken,
 		UserAgent:     opts.UserAgent,
 		APIVersion:    opts.APIVersion,
+		Language:      opts.Language,
 	})
 	if err != nil {
 		if err == gui.ErrSetupCancelled {

@@ -123,7 +123,11 @@ func (a *AuditLogger) SetRotationPolicy(rotate, keep string, compress bool) erro
 
 // NewAuditLogger opens the append-only log and verifies its active hash chain.
 func NewAuditLogger(path string) (*AuditLogger, error) {
-	logger, err := Open(path, LevelInfo)
+	return NewAuditLoggerWithMode(path, 0o600)
+}
+
+func NewAuditLoggerWithMode(path string, mode os.FileMode) (*AuditLogger, error) {
+	logger, err := OpenWithMode(path, LevelInfo, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -299,13 +303,13 @@ func (a *AuditLogger) RotateIfDue(now time.Time) error {
 		archive = fmt.Sprintf("%s.%s", archive, now.UTC().Format("150405.000000000"))
 	}
 	if err := os.Rename(l.path, archive); err != nil {
-		l.file, _ = os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+		l.file, _ = os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, l.fileMode)
 		return fmt.Errorf("applog: archive %s: %w", l.path, err)
 	}
-	active, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+	active, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, l.fileMode)
 	if err != nil {
 		_ = os.Rename(archive, l.path)
-		l.file, _ = os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, logFilePerm)
+		l.file, _ = os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, l.fileMode)
 		return fmt.Errorf("applog: reopen %s: %w", l.path, err)
 	}
 	l.file = active
@@ -432,7 +436,7 @@ func (a *AuditLogger) writeLocked(e Entry, mirror bool) error {
 	}
 	a.prev = hashLine(line)
 	a.line++
-	file, err := os.OpenFile(a.path, os.O_WRONLY|os.O_APPEND, logFilePerm)
+	file, err := os.OpenFile(a.path, os.O_WRONLY|os.O_APPEND, a.logger.fileMode)
 	if err != nil {
 		return fmt.Errorf("applog: open audit log for sync: %w", err)
 	}

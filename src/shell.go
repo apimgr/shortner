@@ -17,20 +17,6 @@ var shellFlags = []string{
 	"--status", "--service", "--maintenance", "--update",
 }
 
-// shellHelp is the --shell --help text.
-const shellHelp = `Usage: %s --shell {completions,init,help} [SHELL]
-
-Shell integration.
-
-Commands:
-  completions [SHELL]    Print shell completion script
-  init [SHELL]            Print the snippet to 'eval' for enabling
-                           completions in the current shell session
-  help                     Show this help
-
-SHELL is one of: bash, zsh, fish. Auto-detected from $SHELL if omitted.
-`
-
 // detectShell returns the basename of $SHELL, or "" if unset/unknown.
 func detectShell() string {
 	return filepath.Base(os.Getenv("SHELL"))
@@ -41,7 +27,7 @@ func detectShell() string {
 func runShell(binaryName, command, shellArg string) int {
 	switch command {
 	case "", "help", "--help", "-h":
-		fmt.Printf(shellHelp, binaryName)
+		fmt.Println(cliTF("cli.shell.help", map[string]string{"binary_name": binaryName}))
 		return 0
 	case "completions", "init":
 		shellName := shellArg
@@ -50,13 +36,13 @@ func runShell(binaryName, command, shellArg string) int {
 		}
 		script, err := completionScript(binaryName, shellName)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 		fmt.Print(script)
 		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown --shell command %q (run '%s --shell help')\n", binaryName, command, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.shell.unknown_command", map[string]string{"binary_name": binaryName, "command": command}))
 		return 1
 	}
 }
@@ -73,9 +59,9 @@ func completionScript(binaryName, shellName string) (string, error) {
 	case "fish":
 		return fishCompletion(binaryName), nil
 	case "":
-		return "", fmt.Errorf("could not detect shell from $SHELL; pass one explicitly (bash, zsh, fish)")
+		return "", fmt.Errorf("%s", cliT("cli.shell.not_detected"))
 	default:
-		return "", fmt.Errorf("unsupported shell %q (want bash, zsh, or fish)", shellName)
+		return "", fmt.Errorf("%s", cliTF("cli.shell.unsupported", map[string]string{"shell": shellName}))
 	}
 }
 

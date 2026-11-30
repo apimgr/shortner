@@ -13,9 +13,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -419,6 +421,7 @@ var createStatements = []string{
 		credit_pref TEXT NOT NULL DEFAULT 'no',
 		credit_name TEXT,
 		researcher_comment TEXT NOT NULL DEFAULT '',
+		researcher_language TEXT NOT NULL DEFAULT 'en',
 		disclosure_date TEXT,
 		cve_requested INTEGER NOT NULL DEFAULT 0,
 		token_hash TEXT NOT NULL DEFAULT '',
@@ -482,6 +485,7 @@ var schemaUpdates = []string{
 	`ALTER TABLE security_reports ADD COLUMN credit_pref TEXT NOT NULL DEFAULT 'no'`,
 	`ALTER TABLE security_reports ADD COLUMN credit_name TEXT`,
 	`ALTER TABLE security_reports ADD COLUMN researcher_comment TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE security_reports ADD COLUMN researcher_language TEXT NOT NULL DEFAULT 'en'`,
 	`ALTER TABLE security_reports ADD COLUMN disclosure_date TEXT`,
 	`ALTER TABLE security_reports ADD COLUMN cve_requested INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE security_reports ADD COLUMN token_hash TEXT NOT NULL DEFAULT ''`,
@@ -495,38 +499,52 @@ var schemaUpdates = []string{
 	`ALTER TABLE api_tokens ADD COLUMN token_last4 TEXT NOT NULL DEFAULT ''`,
 }
 
+var schemaMigrationDegraded atomic.Bool
+
+// SchemaMigrationDegraded reports whether a required schema migration failed
+// during this process lifetime.
+func SchemaMigrationDegraded() bool { return schemaMigrationDegraded.Load() }
+
+func markSchemaMigrationDegraded(statement string, err error) {
+	schemaMigrationDegraded.Store(true)
+	log.Printf("ERROR database schema migration failed; continuing in degraded maintenance mode: statement=%q error=%v", statement, err)
+}
+
 // EnsureSchema creates tables and applies schema updates. Safe to run on
 // every startup (idempotent), per AI.md PART 10 "EnsureSchema".
 func EnsureSchema(ctx context.Context, sqlDB Handle) error {
 	if err := migrateLegacyOwnerSchema(ctx, sqlDB); err != nil {
-		return err
+		markSchemaMigrationDegraded("legacy owner schema", err)
 	}
 	for _, stmt := range createStatements {
 		if _, err := sqlDB.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("db: create table: %w", err)
+			markSchemaMigrationDegraded(stmt, err)
 		}
 	}
 	if err := ensureTokenPublicIDs(ctx, sqlDB); err != nil {
-		return err
+		markSchemaMigrationDegraded("ensure token public IDs", err)
 	}
 	for _, stmt := range schemaUpdates {
 		if _, err := sqlDB.ExecContext(ctx, stmt); err != nil && !isColumnExistsError(err) {
-			return fmt.Errorf("db: schema update: %w", err)
+			markSchemaMigrationDegraded(stmt, err)
 		}
 	}
 	if err := migrateSecurityReportIDWindow(ctx, sqlDB); err != nil {
-		return err
+		markSchemaMigrationDegraded("security_reports id_window migration", err)
+		return nil
 	}
 	if columnExists(ctx, sqlDB, "security_reports", "sealed") {
 		if err := migrateLegacySecurityReportBodies(ctx, sqlDB); err != nil {
-			return err
+			markSchemaMigrationDegraded("security_reports legacy body migration", err)
+			return nil
 		}
 		if _, err := sqlDB.ExecContext(ctx, `ALTER TABLE security_reports DROP COLUMN sealed`); err != nil {
-			return fmt.Errorf("db: remove legacy security report body column: %w", err)
+			markSchemaMigrationDegraded(`ALTER TABLE security_reports DROP COLUMN sealed`, err)
+			return nil
 		}
 	}
 	if _, err := sqlDB.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(status, created_at)`); err != nil {
-		return fmt.Errorf("db: create security report status index: %w", err)
+		markSchemaMigrationDegraded(`CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(status, created_at)`, err)
 	}
 	return nil
 }

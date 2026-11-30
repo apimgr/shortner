@@ -86,6 +86,9 @@ func TestNotifySecurityReportSendsOneMaintainerNoticeAndMinimalAcknowledgment(t 
 	if !reflect.DeepEqual(ack.to, []string{"researcher@example.test"}) {
 		t.Errorf("acknowledgment recipients = %v", ack.to)
 	}
+	if ack.subject != "Security report received - sec_0123456789abcdef" {
+		t.Errorf("acknowledgment subject = %q", ack.subject)
+	}
 	if !strings.Contains(ack.body, "Tracking ID: sec_0123456789abcdef\n") ||
 		!strings.Contains(ack.body, "Status URL: https://example.test/server/security/report/sec_0123456789abcdef?token=f1a4d882\n") {
 		t.Errorf("acknowledgment lacks tracking ID or status URL: %q", ack.body)

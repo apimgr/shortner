@@ -86,6 +86,9 @@ func TestTokenRestoreRevealAndPrimaryOnlyAPI(t *testing.T) {
 	if revealPageResponse.Code != http.StatusOK || !strings.Contains(revealPageResponse.Body.String(), primaryRaw) {
 		t.Fatalf("one-use reveal page did not show primary token: %d, %s", revealPageResponse.Code, revealPageResponse.Body.String())
 	}
+	if strings.Contains(revealPageResponse.Body.String(), "data-copy=\""+primaryRaw+"\"") {
+		t.Fatal("revealed token was copied into an HTML attribute")
+	}
 	clearedView := false
 	for _, cookie := range revealPageResponse.Result().Cookies() {
 		clearedView = clearedView || (cookie.Name == tokenViewCookieName && cookie.MaxAge <= 0)
@@ -313,14 +316,72 @@ func TestPrimaryRevokeRequiresLastFourAndClearsOwnerCookies(t *testing.T) {
 	}
 }
 
-func TestTokenCardMarksHashOnlyLegacyMetadataUnavailable(t *testing.T) {
+func TestHeadTokenPageDoesNotRefreshCookieOrConsumeReveal(t *testing.T) {
+	fd, ld := testFrontendDeps(t)
+	fd.resolver = NewProxyResolver(nil)
+	ownerID, err := db.CreateOwner(context.Background(), ld.sqlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, primary, err := db.CreatePrimaryToken(context.Background(), ld.sqlDB, ownerID, ld.tokenKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revealRequest := httptest.NewRequest(http.MethodPost, "/server/preferences/token/reveal", nil)
+	revealRequest.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: raw})
+	revealResponse := httptest.NewRecorder()
+	fd.tokenPrimaryRevealHandler(revealResponse, revealRequest)
+	var viewCookie *http.Cookie
+	for _, cookie := range revealResponse.Result().Cookies() {
+		if cookie.Name == tokenViewCookieName {
+			viewCookie = cookie
+		}
+	}
+	if viewCookie == nil {
+		t.Fatal("explicit reveal did not issue a view cookie")
+	}
+	before, err := db.GetTokenByID(context.Background(), ld.sqlDB, primary.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := headMethodMiddleware(http.HandlerFunc(fd.tokenPageHandler))
+	headRequest := httptest.NewRequest(http.MethodHead, "/server/preferences/tokens", nil)
+	headRequest.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: raw})
+	headRequest.AddCookie(viewCookie)
+	headResponse := httptest.NewRecorder()
+	handler.ServeHTTP(headResponse, headRequest)
+	if headResponse.Code != http.StatusOK || headResponse.Body.Len() != 0 {
+		t.Fatalf("HEAD token page = %d body %q, want 200 and empty", headResponse.Code, headResponse.Body.String())
+	}
+	if len(headResponse.Header().Values("Set-Cookie")) != 0 {
+		t.Fatalf("HEAD token page refreshed cookies: %q", headResponse.Header().Values("Set-Cookie"))
+	}
+	stored, err := db.GetTokenByID(context.Background(), ld.sqlDB, primary.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if (stored.LastUsedAt == nil) != (before.LastUsedAt == nil) || (stored.LastUsedAt != nil && !stored.LastUsedAt.Equal(*before.LastUsedAt)) {
+		t.Errorf("HEAD token page changed last_used_at from %v to %v", before.LastUsedAt, stored.LastUsedAt)
+	}
+
+	getRequest := httptest.NewRequest(http.MethodGet, "/server/preferences/tokens", nil)
+	getRequest.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: raw})
+	getRequest.AddCookie(viewCookie)
+	getResponse := httptest.NewRecorder()
+	fd.tokenPageHandler(getResponse, getRequest)
+	if getResponse.Code != http.StatusOK || !strings.Contains(getResponse.Body.String(), raw) {
+		t.Fatalf("GET after HEAD did not consume and show the pending reveal: %d, %s", getResponse.Code, getResponse.Body.String())
+	}
+}
+
+func TestTokenCardDoesNotDecryptOrdinaryPageMetadata(t *testing.T) {
 	card := tokenCardFor(&db.APIToken{TokenPrefix: "own_abcdefgh", TokenEnc: "", TokenLast4: ""}, "", nil)
 	if card.Last4Available || card.RevealAvailable || card.Masked != "own_••••••••••••••••••••••••" {
 		t.Fatalf("hash-only token card falsely advertises recoverable data: %+v", card)
 	}
 	card = tokenCardFor(&db.APIToken{TokenPrefix: "own_abcdefgh", TokenHash: "expected-hash", TokenEnc: "not-valid-ciphertext", TokenLast4: ""}, "", make([]byte, 32))
-	if card.RevealAvailable || card.Last4Available {
-		t.Fatalf("unrecoverable token metadata was advertised as available: %+v", card)
+	if !card.RevealAvailable || card.Last4Available {
+		t.Fatalf("ordinary token card did not trust nonempty encrypted metadata without decrypting it: %+v", card)
 	}
 	encoded, err := json.Marshal(card)
 	if err != nil {

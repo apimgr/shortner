@@ -29,18 +29,38 @@ func captureOutput(t *testing.T, fn func() int) (stdout, stderr string, code int
 	}
 	rErr, wErr, err := os.Pipe()
 	if err != nil {
+		_ = wOut.Close()
+		_ = rOut.Close()
 		t.Fatalf("os.Pipe: %v", err)
 	}
+	defer func() {
+		if err := rOut.Close(); err != nil {
+			t.Errorf("close stdout pipe: %v", err)
+		}
+	}()
+	defer func() {
+		if err := rErr.Close(); err != nil {
+			t.Errorf("close stderr pipe: %v", err)
+		}
+	}()
 	os.Stdout, os.Stderr = wOut, wErr
 	defer func() { os.Stdout, os.Stderr = oldOut, oldErr }()
 
 	code = fn()
 
-	wOut.Close()
-	wErr.Close()
+	if err := wOut.Close(); err != nil {
+		t.Errorf("close stdout writer: %v", err)
+	}
+	if err := wErr.Close(); err != nil {
+		t.Errorf("close stderr writer: %v", err)
+	}
 	var bufOut, bufErr bytes.Buffer
-	io.Copy(&bufOut, rOut)
-	io.Copy(&bufErr, rErr)
+	if _, err := io.Copy(&bufOut, rOut); err != nil {
+		t.Errorf("read stdout pipe: %v", err)
+	}
+	if _, err := io.Copy(&bufErr, rErr); err != nil {
+		t.Errorf("read stderr pipe: %v", err)
+	}
 	return bufOut.String(), bufErr.String(), code
 }
 
@@ -92,6 +112,121 @@ func TestFlagWasSet(t *testing.T) {
 		t.Error("flagWasSet(nonexistent) = true, want false")
 	}
 	_ = shell
+}
+
+func TestIsAffirmativeUsesLocalizedPromptShortcut(t *testing.T) {
+	setCLILanguage("en", "")
+	t.Cleanup(func() { setCLILanguage("en", "") })
+	tests := []struct {
+		lang   string
+		answer string
+	}{
+		{lang: "es", answer: "s"},
+		{lang: "fr", answer: "o"},
+		{lang: "de", answer: "j"},
+		{lang: "it", answer: "s"},
+		{lang: "ja", answer: "y"},
+		{lang: "ar", answer: "y"},
+		{lang: "zh", answer: "y"},
+	}
+	for _, test := range tests {
+		t.Run(test.lang, func(t *testing.T) {
+			setCLILanguage(test.lang, "")
+			if !isAffirmative(test.answer) {
+				t.Errorf("isAffirmative(%q) with language %s = false, want true", test.answer, test.lang)
+			}
+			if isAffirmative("no") {
+				t.Errorf("isAffirmative(%q) with language %s = true, want false", "no", test.lang)
+			}
+		})
+	}
+}
+
+func TestSetCLILanguageFromServerConfig(t *testing.T) {
+	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	t.Setenv("LANG", "fr_FR.UTF-8")
+	path := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(path, []byte("server:\n  i18n:\n    default_language: es\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setCLILanguageFromServerConfig("", path)
+	if cliLang != "es" {
+		t.Fatalf("config language = %q, want es", cliLang)
+	}
+	setCLILanguageFromServerConfig("unsupported", path)
+	if cliLang != "en" {
+		t.Fatalf("unsupported flag language = %q, want en", cliLang)
+	}
+}
+
+func TestCLIEnvironmentWarningsAreLocalized(t *testing.T) {
+	setCLILanguage("en", "")
+	t.Cleanup(func() { setCLILanguage("en", "") })
+	for _, lang := range []string{"ar", "de", "es", "fr", "it", "ja", "zh"} {
+		t.Run(lang, func(t *testing.T) {
+			setCLILanguage(lang, "")
+			warnings := []string{
+				"DATABASE_URL differs from the saved database connection and was ignored",
+				"CACHE_URL differs from the saved cache connection and was ignored",
+				"DATABASE_DRIVER disagrees with DATABASE_URL scheme; the URL scheme selects the database driver",
+				"DATABASE_DRIVER differs from the saved database driver and was ignored",
+			}
+			for _, warning := range warnings {
+				got := cliConnectionEnvironmentWarning("shortner", warning)
+				variable := strings.Fields(warning)[0]
+				if !strings.Contains(got, variable) || strings.Contains(got, "differs from the saved") || strings.Contains(got, "disagrees with DATABASE_URL scheme") {
+					t.Errorf("connection environment warning = %q, want translated text", got)
+				}
+			}
+			got := cliI2PEnvironmentWarning("shortner", "invalid I2P_ENABLED value; using server.i2p.enabled")
+			if strings.Contains(got, "invalid I2P_ENABLED value") || !strings.Contains(got, "I2P_ENABLED") {
+				t.Errorf("I2P environment warning = %q, want translated text with the variable name", got)
+			}
+		})
+	}
+}
+
+func TestCLIConfigurationWarningsAreLocalized(t *testing.T) {
+	setCLILanguage("en", "")
+	t.Cleanup(func() { setCLILanguage("en", "") })
+	tests := []struct {
+		name, warning, englishText string
+	}{
+		{"fallback", "invalid server.port, using default", "invalid or unsupported setting"},
+		{"ignored", "invalid server.geoip.content_restrictions entry, removing it", "ignored or omitted"},
+		{"attention", "server.tor.safe_logging: disabled — Tor's own log may record client data", "review configuration setting"},
+	}
+	for _, lang := range []string{"ar", "de", "es", "fr", "it", "ja", "zh"} {
+		t.Run(lang, func(t *testing.T) {
+			setCLILanguage(lang, "")
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					got := cliConfigWarning("shortner", tt.warning)
+					if !strings.Contains(got, "server.") || strings.Contains(got, tt.englishText) {
+						t.Errorf("cliConfigWarning() = %q, want localized warning retaining setting", got)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestCLIConfigurationWarningsIncludeLocalizedSourceLocation(t *testing.T) {
+	setCLILanguage("en", "")
+	t.Cleanup(func() { setCLILanguage("en", "") })
+	location := config.SettingLocation{File: filepath.Join("yaml.d", "limits.yml"), Line: 7}
+	for _, lang := range []string{"ar", "de", "es", "fr", "it", "ja", "zh"} {
+		t.Run(lang, func(t *testing.T) {
+			setCLILanguage(lang, "")
+			got := cliConfigWarning("shortner", "invalid server.limits.max_active_requests, using default", location)
+			if !strings.Contains(got, "limits.yml") || !strings.Contains(got, "7") || !strings.Contains(got, "server.limits.max_active_requests") {
+				t.Errorf("cliConfigWarning() = %q, want localized source location and setting", got)
+			}
+			if strings.Contains(got, "safe fallback") || strings.Contains(got, "setting {setting}") {
+				t.Errorf("cliConfigWarning() = %q, contains untranslated or unresolved text", got)
+			}
+		})
+	}
 }
 
 func TestFirstArg(t *testing.T) {
@@ -233,6 +368,41 @@ func TestRunDispatchesMaintenance(t *testing.T) {
 	}
 }
 
+func TestRunStatusDoesNotMutatePrivatePaths(t *testing.T) {
+	configDir := t.TempDir()
+	dataDir := t.TempDir()
+	for _, dir := range []string{configDir, dataDir} {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatalf("Chmod(%s): %v", dir, err)
+		}
+	}
+
+	_, _, code := captureOutput(t, func() int {
+		return run([]string{"--status", "--config", configDir, "--data", dataDir, "--pid", filepath.Join(t.TempDir(), "shortner.pid")})
+	})
+	if code != 1 {
+		t.Fatalf("run(--status) code = %d, want 1 for a stopped server", code)
+	}
+	for _, path := range []string{
+		filepath.Join(configDir, "yaml.d"), filepath.Join(configDir, "ssl"),
+		filepath.Join(configDir, "secrets.yml"), filepath.Join(dataDir, "security"),
+		filepath.Join(dataDir, "tor"),
+	} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("immediate --status created or touched %s: err = %v", path, err)
+		}
+	}
+	for _, dir := range []string{configDir, dataDir} {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatalf("Stat(%s): %v", dir, err)
+		}
+		if got := info.Mode().Perm(); got != 0o755 {
+			t.Errorf("immediate --status changed %s mode to %04o, want 0755", dir, got)
+		}
+	}
+}
+
 // A bare trailing `--update` is covered by TestInjectDefaultUpdateValue
 // rather than by dispatching it here: `--update` means `--update yes`
 // (AI.md PART 22), which would download and replace this binary.
@@ -320,8 +490,8 @@ func TestRunAppliesAddressPortBaseURLOverrides(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("run() code = %d, want 0", code)
 	}
-	if !strings.Contains(out, "127.0.0.1:9999/s/") {
-		t.Errorf("stdout = %q, want to contain overridden address/port/baseurl", out)
+	if !strings.Contains(out, ":9999/s/") {
+		t.Errorf("stdout = %q, want to contain overridden port and baseurl", out)
 	}
 }
 

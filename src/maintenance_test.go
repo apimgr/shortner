@@ -74,7 +74,11 @@ func TestRunTokenMaintenanceListsMaskedAndRevokes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sqlDB.Close()
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Errorf("close test database: %v", err)
+		}
+	})
 	all, err := db.ListAllTokens(context.Background(), sqlDB)
 	if err != nil {
 		t.Fatal(err)
@@ -347,8 +351,12 @@ func TestArgAt(t *testing.T) {
 }
 
 func TestMaintenanceHelpListsImplementedCommands(t *testing.T) {
+	out, _, code := captureOutput(t, func() int { return runMaintenance("shortner", "--help", maintenanceOptions{}) })
+	if code != 0 {
+		t.Fatalf("help code = %d, want 0", code)
+	}
 	for _, cmd := range []string{"backup", "restore", "update", "mode", "setup", "pgp", "security", "secret", "token", "data", "compliance"} {
-		if !strings.Contains(maintenanceHelp, cmd) {
+		if !strings.Contains(out, cmd) {
 			t.Errorf("maintenance help missing implemented command %q", cmd)
 		}
 	}

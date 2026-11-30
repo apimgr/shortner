@@ -43,7 +43,7 @@ func TestTier2NoJavaScript(t *testing.T) {
 		{"/server/preferences/tokens", []string{`action="/server/preferences/token/restore"`, `name="token"`, "</html>"}},
 		{"/server/preferences/sync", []string{"name=\"code\"", "action=\"/server/preferences/sync\"", "type=\"submit\""}},
 		{"/server/docs/swagger", []string{"GET /api/{api_version}/links", `id="openapi-document"`}},
-		{"/server/docs/graphql", []string{"linkStats", `name="variables"`, `name="operationName"`, `id="graphql-schema"`, `"__schema"`}},
+		{"/server/docs/graphql", []string{"linkStats", `name="variables"`, `name="operationName"`, `id="graphql-schema"`, "type Query {", "type Link {"}},
 		{"/tier2notfound", []string{`class="page-title"`, "Not found", "</html>"}},
 	}
 

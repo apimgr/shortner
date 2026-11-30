@@ -14,7 +14,7 @@ import (
 // "Click: id, link_id, timestamp, ip (anonymized ...), user_agent,
 // referrer, country/region (GeoIP ...)." Country/Region are populated by
 // the caller from a GeoIP lookup on the raw IP (AI.md PART 19); they are
-// empty when GeoIP is disabled or the lookup found nothing.
+// empty when the GeoIP lookup found nothing.
 type Click struct {
 	ID        int64
 	LinkID    int64
@@ -35,7 +35,7 @@ type Click struct {
 // RecordClick. country
 // and region come from a GeoIP lookup the caller already performed on the
 // raw (pre-anonymization) IP, per AI.md PART 19 — pass "" for both when
-// GeoIP is disabled or the lookup found nothing.
+// the GeoIP lookup found nothing.
 func RecordClick(ctx context.Context, sqlDB Handle, linkID int64, rawIP, userAgent, referrer, country, region string) (*Click, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

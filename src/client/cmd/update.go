@@ -8,14 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/apimgr/shortner/src/client/api"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/version"
 )
 
@@ -44,13 +47,13 @@ func (r *runner) runUpdate(ctx context.Context) int {
 
 	switch action {
 	case "help", "--help", "-h":
-		fmt.Fprintf(r.io.Out, "Usage: %s --update {check|yes}\n\n", r.binaryName)
-		fmt.Fprintln(r.io.Out, "  check    Report whether a newer client is published")
-		fmt.Fprintln(r.io.Out, "  yes      Download, verify, and install the newer client")
+		if _, err := fmt.Fprintln(r.io.Out, i18n.TranslateFormat(r.lang, "client.update.help", map[string]string{"binary": r.binaryName})); err != nil {
+			return ExitError
+		}
 		return ExitOK
 	case "check", "yes":
 	default:
-		r.printer.Error("unknown --update command %q (want check or yes)", action)
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.update.unknown", map[string]string{"action": action}))
 		return ExitUsage
 	}
 
@@ -61,7 +64,7 @@ func (r *runner) runUpdate(ctx context.Context) int {
 	doc, err := r.fetchAutodiscover(ctx, true)
 	if err != nil {
 		if errors.Is(err, api.ErrNotFound) {
-			r.printer.Message("This server does not publish client updates.")
+			r.printer.Message(i18n.Translate(r.lang, "client.update.unavailable"))
 			return ExitOK
 		}
 		return r.fail(err)
@@ -69,17 +72,17 @@ func (r *runner) runUpdate(ctx context.Context) int {
 
 	entry, ok := doc.CLIVersions[platformKey()]
 	if !ok {
-		r.printer.Message("No client build published for %s.", platformKey())
+		r.printer.Message(i18n.TranslateFormat(r.lang, "client.update.no_build", map[string]string{"platform": platformKey()}))
 		return ExitOK
 	}
 
 	if compareVersions(version.Version, entry.Version) >= 0 {
-		r.printer.Message("%s %s is up to date.", r.binaryName, version.Version)
+		r.printer.Message(i18n.TranslateFormat(r.lang, "client.update.current", map[string]string{"binary": r.binaryName, "version": version.Version}))
 		return ExitOK
 	}
 
 	if action == "check" {
-		r.printer.Message("Update available: %s -> %s (run '%s --update yes')", version.Version, entry.Version, r.binaryName)
+		r.printer.Message(i18n.TranslateFormat(r.lang, "client.update.available", map[string]string{"current": version.Version, "latest": entry.Version, "binary": r.binaryName}))
 		return ExitOK
 	}
 
@@ -101,7 +104,7 @@ func (r *runner) installUpdate(ctx context.Context, entry api.CLIVersion) error 
 		return err
 	}
 	if err := checkWritable(currentPath); err != nil {
-		return fmt.Errorf("you do not have permission to update %s; ask your admin or move the binary to a writable path", currentPath)
+		return fmt.Errorf("%s", i18n.TranslateFormat(r.lang, "client.update.permission", map[string]string{"path": currentPath}))
 	}
 
 	tmpRoot := filepath.Join(os.TempDir(), "apimgr")
@@ -122,7 +125,7 @@ func (r *runner) installUpdate(ctx context.Context, entry api.CLIVersion) error 
 		return err
 	}
 
-	r.printer.Message("Downloading %s %s ...", ProjectName+"-cli", entry.Version)
+	r.printer.Message(i18n.TranslateFormat(r.lang, "client.update.downloading", map[string]string{"binary": ProjectName + "-cli", "version": entry.Version}))
 	if _, err := r.client.DownloadCLIBinary(ctx, ProjectName, platformKey(), file); err != nil {
 		_ = file.Close()
 		return err
@@ -138,7 +141,7 @@ func (r *runner) installUpdate(ctx context.Context, entry api.CLIVersion) error 
 	if err := replaceBinary(currentPath, tmpPath); err != nil {
 		return err
 	}
-	r.printer.Message("Updated %s to %s", r.binaryName, entry.Version)
+	r.printer.Message(i18n.TranslateFormat(r.lang, "client.update.updated", map[string]string{"binary": r.binaryName, "version": entry.Version}))
 
 	return reexec(currentPath)
 }
@@ -276,7 +279,7 @@ func (r *runner) updateGate(ctx context.Context) bool {
 	}
 
 	if doc.CLIMinVersion != "" && compareVersions(version.Version, doc.CLIMinVersion) < 0 {
-		r.printer.Error("this CLI is too old; the server requires %s — run '%s --update yes' to upgrade.", doc.CLIMinVersion, r.binaryName)
+		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.update.too_old", map[string]string{"minimum": doc.CLIMinVersion, "binary": r.binaryName}))
 		return false
 	}
 
@@ -284,55 +287,163 @@ func (r *runner) updateGate(ctx context.Context) bool {
 	if ok && compareVersions(version.Version, entry.Version) < 0 {
 		if r.cfg.Update.Auto {
 			if err := r.installUpdate(ctx, entry); err != nil {
-				r.printer.Warn("automatic update failed: %v", err)
+				r.printer.Warn("%s", i18n.TranslateFormat(r.lang, "client.update.auto_failed", map[string]string{"error": err.Error()}))
 			}
 			return true
 		}
-		r.printer.Warn("update available: %s -> %s (run '%s --update yes')", version.Version, entry.Version, r.binaryName)
+		r.printer.Warn("%s", i18n.TranslateFormat(r.lang, "client.update.available", map[string]string{"current": version.Version, "latest": entry.Version, "binary": r.binaryName}))
 	}
 	return true
 }
 
-// compareVersions compares two dotted version strings, ignoring a leading
-// "v" and any pre-release suffix. It returns -1, 0, or 1. A version that
-// does not parse sorts as equal so a devel build never triggers an update.
+var (
+	stableVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
+	betaVersionPattern   = regexp.MustCompile(`^[0-9]{14}-beta$`)
+	develVersionPattern  = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
+)
+
+// compareVersions applies AI.md PART 32's format-aware CLI version rules.
+// Incomparable formats and different devel commits require the published CLI.
 func compareVersions(a, b string) int {
-	if a == b {
+	formatA, formatB := versionFormat(a), versionFormat(b)
+	if formatA == "" || formatA != formatB {
+		return -1
+	}
+	switch formatA {
+	case "devel":
+		if strings.EqualFold(a, b) {
+			return 0
+		}
+		return -1
+	case "beta":
+		if a < b {
+			return -1
+		}
+		if a > b {
+			return 1
+		}
+		return 0
+	case "stable":
+		return compareSemVer(a, b)
+	default:
+		return -1
+	}
+}
+
+func versionFormat(value string) string {
+	if betaVersionPattern.MatchString(value) {
+		if _, err := time.Parse("20060102150405-beta", value); err == nil {
+			return "beta"
+		}
+	}
+	if semverIsValid(value) {
+		return "stable"
+	}
+	if develVersionPattern.MatchString(value) {
+		return "devel"
+	}
+	return ""
+}
+
+func versionParts(value string) ([3]int, bool) {
+	var parts [3]int
+	match := stableVersionPattern.FindStringSubmatch(value)
+	if match == nil {
+		return parts, false
+	}
+	for i := range parts {
+		part, err := strconv.Atoi(match[i+1])
+		if err != nil {
+			return [3]int{}, false
+		}
+		parts[i] = part
+	}
+	return parts, true
+}
+
+func semverIsValid(value string) bool {
+	parts := stableVersionPattern.FindStringSubmatch(value)
+	if parts == nil {
+		return false
+	}
+	for _, core := range parts[1:4] {
+		if _, ok := new(big.Int).SetString(core, 10); !ok {
+			return false
+		}
+	}
+	if parts[4] != "" {
+		for _, identifier := range strings.Split(parts[4], ".") {
+			if decimalIdentifier(identifier) && len(identifier) > 1 && identifier[0] == '0' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func compareSemVer(a, b string) int {
+	ma, mb := stableVersionPattern.FindStringSubmatch(a), stableVersionPattern.FindStringSubmatch(b)
+	for i := 1; i <= 3; i++ {
+		na, _ := new(big.Int).SetString(ma[i], 10)
+		nb, _ := new(big.Int).SetString(mb[i], 10)
+		if cmp := na.Cmp(nb); cmp < 0 {
+			return -1
+		} else if cmp > 0 {
+			return 1
+		}
+	}
+	pa, pb := ma[4], mb[4]
+	if pa == pb {
 		return 0
 	}
-	aParts, aOK := versionParts(a)
-	bParts, bOK := versionParts(b)
-	if !aOK || !bOK {
-		return 0
+	if pa == "" {
+		return 1
 	}
-	for i := 0; i < 3; i++ {
-		if aParts[i] != bParts[i] {
-			if aParts[i] < bParts[i] {
+	if pb == "" {
+		return -1
+	}
+	ia, ib := strings.Split(pa, "."), strings.Split(pb, ".")
+	for i := 0; i < len(ia) && i < len(ib); i++ {
+		if ia[i] == ib[i] {
+			continue
+		}
+		na, nb := decimalIdentifier(ia[i]), decimalIdentifier(ib[i])
+		if na && nb {
+			va, _ := new(big.Int).SetString(ia[i], 10)
+			vb, _ := new(big.Int).SetString(ib[i], 10)
+			if va.Cmp(vb) < 0 {
 				return -1
 			}
 			return 1
 		}
+		if na {
+			return -1
+		}
+		if nb {
+			return 1
+		}
+		if ia[i] < ib[i] {
+			return -1
+		}
+		return 1
+	}
+	if len(ia) < len(ib) {
+		return -1
+	}
+	if len(ia) > len(ib) {
+		return 1
 	}
 	return 0
 }
 
-// versionParts splits a version into major, minor, and patch numbers.
-func versionParts(value string) ([3]int, bool) {
-	var parts [3]int
-	trimmed := strings.TrimPrefix(strings.TrimSpace(value), "v")
-	if idx := strings.IndexAny(trimmed, "-+"); idx >= 0 {
-		trimmed = trimmed[:idx]
+func decimalIdentifier(value string) bool {
+	if value == "" {
+		return false
 	}
-	fields := strings.Split(trimmed, ".")
-	if len(fields) == 0 || fields[0] == "" {
-		return parts, false
-	}
-	for i := 0; i < 3 && i < len(fields); i++ {
-		number, err := strconv.Atoi(fields[i])
-		if err != nil {
-			return parts, false
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			return false
 		}
-		parts[i] = number
 	}
-	return parts, true
+	return true
 }

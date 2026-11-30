@@ -17,12 +17,20 @@ func TestReadCacheSyncIsRemoteAuthoritative(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer remote.Close()
+	t.Cleanup(func() {
+		if err := remote.Close(); err != nil {
+			t.Errorf("closing remote store: %v", err)
+		}
+	})
 	local, err := OpenSQLite(filepath.Join(t.TempDir(), "cache.db"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer local.Close()
+	t.Cleanup(func() {
+		if err := local.Close(); err != nil {
+			t.Errorf("closing local store: %v", err)
+		}
+	})
 	if err := EnsureSchema(ctx, remote); err != nil {
 		t.Fatal(err)
 	}
@@ -54,12 +62,20 @@ func TestReadCacheExcludesSecretsAndAuditsAndSyncsChangedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer remote.Close()
+	t.Cleanup(func() {
+		if err := remote.Close(); err != nil {
+			t.Errorf("closing remote store: %v", err)
+		}
+	})
 	local, err := OpenSQLite(filepath.Join(t.TempDir(), "cache.db"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer local.Close()
+	t.Cleanup(func() {
+		if err := local.Close(); err != nil {
+			t.Errorf("closing local store: %v", err)
+		}
+	})
 	for _, store := range []*Store{remote, local} {
 		if err := EnsureSchema(ctx, store); err != nil {
 			t.Fatal(err)
@@ -123,12 +139,20 @@ func TestRemoteWriteQueuesCacheRefreshAndBypassesDirtyCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer remote.Close()
+	t.Cleanup(func() {
+		if err := remote.Close(); err != nil {
+			t.Errorf("closing remote store: %v", err)
+		}
+	})
 	local, err := OpenSQLite(filepath.Join(t.TempDir(), "cache.db"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer local.Close()
+	t.Cleanup(func() {
+		if err := local.Close(); err != nil {
+			t.Errorf("closing local store: %v", err)
+		}
+	})
 	for _, store := range []*Store{remote, local} {
 		if err := EnsureSchema(ctx, store); err != nil {
 			t.Fatal(err)
@@ -185,12 +209,20 @@ func TestOfflineModeControlsStaleReadFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer local.Close()
+	t.Cleanup(func() {
+		if err := local.Close(); err != nil {
+			t.Errorf("closing local store: %v", err)
+		}
+	})
 	remote, err := OpenSQLite(filepath.Join(t.TempDir(), "remote.db"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer remote.Close()
+	t.Cleanup(func() {
+		if err := remote.Close(); err != nil {
+			t.Errorf("closing remote store: %v", err)
+		}
+	})
 	for _, offlineMode := range []bool{false, true} {
 		c := &readCache{db: local.r, maxAge: time.Minute, offlineMode: offlineMode}
 		c.lastSync.Store(time.Now().UnixNano())
@@ -361,7 +393,11 @@ func TestOpenWithCacheFallsBackReadOnlyWhenOfflineModeEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("closing store: %v", err)
+		}
+	})
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)

@@ -1,14 +1,17 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"html"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -18,7 +21,7 @@ const serverConfigHeader = "# This node only: listen, identity, database, cache,
 var nodeServerKeys = map[string]bool{
 	"port": true, "address": true, "fqdn": true, "mode": true, "api_version": true,
 	"baseurl": true, "pidfile": true, "daemonize": true,
-	"debug": true, "database": true, "cache": true, "ssl": true, "trusted_proxies": true, "cluster": true,
+	"debug": true, "database": true, "cache": true, "ssl": true, "trusted_proxies": true, "cluster": true, "schedule": true,
 }
 
 var serverAreaKeys = map[string]string{
@@ -63,15 +66,14 @@ func MigrateAreaFiles(path string) error {
 			i += 2
 			continue
 		}
-		if dropInDefinesServerKey(filepath.Dir(path), key.Value) {
-			i += 2
-			continue
-		}
 		area := serverAreaKeys[key.Value]
 		if area == "" {
 			area = "app"
 		}
-		appendNodeMap(serverArea(areas[area]), key, value)
+		moved, ok := cloneAreaValueWithoutDropInOverrides(filepath.Dir(path), value, []string{"server", key.Value})
+		if ok {
+			appendNodeMap(serverArea(areas[area]), key, moved)
+		}
 		movedAny = true
 		server.Content = append(server.Content[:i], server.Content[i+2:]...)
 	}
@@ -233,7 +235,24 @@ func migrationConfigFiles(path string) ([]string, error) {
 	return files, nil
 }
 
-func dropInDefinesServerKey(configDir, key string) bool {
+func cloneAreaValueWithoutDropInOverrides(configDir string, value *yaml.Node, path []string) (*yaml.Node, bool) {
+	if value.Kind == yaml.MappingNode && len(value.Content) > 0 {
+		filtered := &yaml.Node{Kind: yaml.MappingNode, Tag: value.Tag, Style: value.Style}
+		for index := 0; index+1 < len(value.Content); index += 2 {
+			child, ok := cloneAreaValueWithoutDropInOverrides(configDir, value.Content[index+1], append(append([]string(nil), path...), value.Content[index].Value))
+			if ok {
+				filtered.Content = append(filtered.Content, cloneYAMLNode(value.Content[index]), child)
+			}
+		}
+		return filtered, len(filtered.Content) > 0
+	}
+	if dropInDefinesServerPath(configDir, strings.Join(path, ".")) {
+		return nil, false
+	}
+	return cloneYAMLNode(value), true
+}
+
+func dropInDefinesServerPath(configDir, path string) bool {
 	entries, err := os.ReadDir(filepath.Join(configDir, "yaml.d"))
 	if err != nil {
 		return false
@@ -250,7 +269,7 @@ func dropInDefinesServerKey(configDir, key string) bool {
 		if err != nil {
 			continue
 		}
-		if server := yamlMapValue(doc.Content[0], "server"); server != nil && yamlMapValue(server, key) != nil {
+		if yamlPathValue(doc.Content[0], path) != nil {
 			return true
 		}
 	}
@@ -266,7 +285,6 @@ func migrateLegacyConfig(root *yaml.Node) bool {
 		{"server.logging.access_format", "server.logs.access.format"},
 		{"server.logging.level", "server.logs.level"},
 		{"server.logging", "server.logs"},
-		{"server.schedule", "server.scheduler"},
 		{"server.web.cookie_consent.message", "server.privacy.consent.message"},
 		{"server.web.cookie_consent.policy_url", "server.privacy.consent.policy.url"},
 		{"server.web", "web"},
@@ -331,11 +349,10 @@ func migrateLegacyConfig(root *yaml.Node) bool {
 		"web.honor_dnt", "web.robots.ai_bots", "server.web.cookie_consent.enabled",
 		"server.admin.path", "server.admin.password", "server.admin.token", "server.admin.username", "server.admin.two_factor",
 		"server.seo.enabled", "server.seo.sitemap.enabled", "server.seo.feed.enabled", "server.seo.opengraph.description",
-		"server.ssl.letsencrypt.credentials_encrypted", "server.ssl.letsencrypt.validated_at", "server.ssl.letsencrypt.domain", "server.ssl.letsencrypt.domains",
-		"server.ssl.dns01",
+		"server.ssl.letsencrypt.validated_at", "server.ssl.letsencrypt.domain", "server.ssl.letsencrypt.domains",
 		"server.i18n.auto_detect", "server.i18n.rtl_languages", "server.i18n.show_selector", "server.i18n.translations_dir",
 		"server.i18n.enabled", "server.i18n.fallback_language", "server.i18n.cookie_name", "server.i18n.cookie_max_age",
-		"server.geoip.dir", "server.geoip.databases", "server.geoip.country_mode", "server.database.sqlite",
+		"server.geoip.enabled", "server.geoip.dir", "server.geoip.databases", "server.geoip.country_mode", "server.database.sqlite",
 		"server.metrics.endpoint", "server.notifications.email_enabled", "server.notifications.webhook_enabled",
 	} {
 		if removeYAMLPath(root, oldPath) {
@@ -345,7 +362,81 @@ func migrateLegacyConfig(root *yaml.Node) bool {
 	if normalizeLegacyScheduler(root) {
 		changed = true
 	}
+	if migrateLegacySchedules(root) {
+		changed = true
+	}
 	return changed
+}
+
+func migrateLegacySchedules(root *yaml.Node) bool {
+	legacy := yamlPathValue(root, "server.schedule")
+	if legacy == nil || legacy.Kind != yaml.MappingNode {
+		return false
+	}
+	known := Default("").Server.Scheduler.Tasks
+	changed := false
+	warned := false
+	for index := 0; index+1 < len(legacy.Content); {
+		key, value := legacy.Content[index], legacy.Content[index+1]
+		if _, ok := known[key.Value]; !ok || value.Kind != yaml.ScalarNode || value.Tag != "!!str" || !validLegacySchedule(value.Value) {
+			warned = true
+			index += 2
+			continue
+		}
+		destination := "server.scheduler.tasks." + key.Value + ".schedule"
+		if yamlPathValue(root, destination) == nil {
+			insertYAMLPath(root, strings.Split(destination, "."), value)
+		}
+		legacy.Content = append(legacy.Content[:index], legacy.Content[index+2:]...)
+		changed = true
+	}
+	if warned {
+		log.Printf("config: warning: unknown or malformed server.schedule task entries were retained in server.yml.bak")
+	}
+	if len(legacy.Content) == 0 {
+		removeYAMLPath(root, "server.schedule")
+	}
+	return changed || warned
+}
+
+func validLegacySchedule(value string) bool {
+	switch value {
+	case "@hourly", "@daily", "@weekly", "@monthly":
+		return true
+	}
+	if strings.HasPrefix(value, "@every ") {
+		interval, err := time.ParseDuration(strings.TrimSpace(strings.TrimPrefix(value, "@every ")))
+		return err == nil && interval > 0
+	}
+	fields := strings.Fields(value)
+	if len(fields) != 5 {
+		return false
+	}
+	limits := [][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 6}}
+	for index, field := range fields {
+		for _, item := range strings.Split(field, ",") {
+			base, step, hasStep := strings.Cut(item, "/")
+			if hasStep {
+				stepValue, err := strconv.Atoi(step)
+				if err != nil || stepValue < 1 || base == "" {
+					return false
+				}
+			}
+			if base == "*" {
+				continue
+			}
+			low, high := base, base
+			if strings.Contains(base, "-") {
+				low, high, _ = strings.Cut(base, "-")
+			}
+			lo, errLo := strconv.Atoi(low)
+			hi, errHi := strconv.Atoi(high)
+			if errLo != nil || errHi != nil || lo < limits[index][0] || hi > limits[index][1] || lo > hi {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func migrateLegacyDatabase(root *yaml.Node) bool {
@@ -566,6 +657,7 @@ func MigrateSecretsFiles(path string) error {
 		}
 		files = append(files, filepath.Join(dropDir, name))
 	}
+	sort.Strings(files[1:])
 	var sources []secretSource
 	extracted := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	for _, sourcePath := range files {
@@ -605,14 +697,22 @@ func MigrateSecretsFiles(path string) error {
 	if err != nil {
 		return err
 	}
+	for _, source := range sources {
+		current, readErr := os.ReadFile(source.path)
+		if readErr != nil || !bytes.Equal(current, source.original) {
+			return fmt.Errorf("config: source changed during credential migration; retained %s", filepath.Base(source.path))
+		}
+		if err := writeAtomic(source.path+".bak", source.original, 0o600); err != nil {
+			return err
+		}
+	}
 	if err := writeAtomic(secretsPath, secretBytes, 0o600); err != nil {
 		return err
 	}
 	for _, source := range sources {
-		if source.path == path {
-			if err := writeAtomic(path+".bak", source.original, 0o600); err != nil {
-				return err
-			}
+		current, readErr := os.ReadFile(source.path)
+		if readErr != nil || !bytes.Equal(current, source.original) {
+			return fmt.Errorf("config: source changed during credential migration; retained %s", filepath.Base(source.path))
 		}
 		remaining, err := encodeYAML(source.document)
 		if err != nil {

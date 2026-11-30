@@ -14,7 +14,7 @@ import (
 // Unix allows renaming over a running executable: the old image stays
 // mapped in memory until the process exits, and the new one takes over on
 // the next start.
-func replaceBinary(currentPath, newBinaryPath string) error {
+func replaceBinary(currentPath, newBinaryPath, _ string) error {
 	info, err := os.Stat(currentPath)
 	if err != nil {
 		return fmt.Errorf("updater: stat current binary: %w", err)

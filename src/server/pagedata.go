@@ -62,6 +62,7 @@ type PageData struct {
 	CurrentYear            int
 	Theme                  string
 	CurrentPath            string
+	BaseURL                string
 	CSRFToken              string
 	CSRFCookieName         string
 	OwnerTokenCookieExists bool
@@ -210,7 +211,9 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 		robots = "noindex,nofollow"
 	}
 	ogImage := configuredBrandAssetURL(r, resolver, seoConfig.OGImage, "/branding/og-image", overlay, false)
-	if ogImage != "" {
+	if ogImage == "" {
+		ogImage = resolver.BuildURL(r, "/static/images/shortner-og.png") + "?v=" + url.QueryEscape(assetStamp(fd.version, fd.commitID))
+	} else {
 		ogImage += "?size=1200x630"
 	}
 	logoURL := configuredBrandAssetURL(r, resolver, brandConfig.Logo, "/branding/logo", overlay, false)
@@ -284,6 +287,7 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 		CurrentYear:            i18n.TimeInRequestZone(r, time.Now()).Year(),
 		Theme:                  requestThemeDefault(r, settings.Theme),
 		CurrentPath:            currentPath,
+		BaseURL:                resolver.ResolveBaseURL(r),
 		CSRFToken:              csrfToken,
 		CSRFCookieName:         cookieName,
 		OwnerTokenCookieExists: ownerTokenCookiePresent(r),
@@ -305,12 +309,12 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 
 		HasConsentCookie:             hasConsentCookie(r),
 		ConsentRequired:              r.URL.Query().Get("consent_required") == "1",
-		ConsentMessage:               defaultString(cfg.Server.Privacy.GetConsentMessage(), i18n.Translate(lang, "cookie_consent.message")),
+		ConsentMessage:               defaultString(cfg.Server.Privacy.GetConsentMessage(), i18n.Translate(lang, "privacy.consent.message")),
 		ConsentPolicyURL:             cfg.Server.Privacy.Consent.Policy.URL,
-		ConsentPolicyText:            defaultString(cfg.Server.Privacy.Consent.Policy.Text, i18n.Translate(lang, "privacy.title")),
-		ConsentPreferencesText:       defaultString(cfg.Server.Privacy.Consent.PreferencesText, i18n.Translate(lang, "cookie_consent.manage_preferences")),
-		ConsentDeclineLabel:          defaultString(cfg.Server.Privacy.Consent.Buttons.Decline, i18n.Translate(lang, "cookie_consent.decline")),
-		ConsentAcceptLabel:           defaultString(cfg.Server.Privacy.Consent.Buttons.Accept, i18n.Translate(lang, "cookie_consent.accept")),
+		ConsentPolicyText:            defaultString(cfg.Server.Privacy.Consent.Policy.Text, i18n.Translate(lang, "privacy.consent.policy_label")),
+		ConsentPreferencesText:       defaultString(cfg.Server.Privacy.Consent.PreferencesText, i18n.Translate(lang, "privacy.consent.preferences")),
+		ConsentDeclineLabel:          defaultString(cfg.Server.Privacy.Consent.Buttons.Decline, i18n.Translate(lang, "privacy.consent.decline")),
+		ConsentAcceptLabel:           defaultString(cfg.Server.Privacy.Consent.Buttons.Accept, i18n.Translate(lang, "privacy.consent.accept")),
 		CookieEssentialDescription:   defaultString(cfg.Server.Privacy.Cookies.Essential.Description, i18n.Translate(lang, "cookie_consent.essential_description")),
 		CookiePreferencesDescription: defaultString(cfg.Server.Privacy.Cookies.Preferences.Description, i18n.Translate(lang, "cookie_consent.preference_description")),
 		CookieAnalyticsDescription:   defaultString(cfg.Server.Privacy.Cookies.Analytics.Description, i18n.Translate(lang, "cookie_consent.analytics_description")),

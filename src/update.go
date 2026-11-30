@@ -25,33 +25,14 @@ const updateCheckTimeout = 15 * time.Minute
 // updateHelp is the --update --help text, matching AI.md PART 22 "Update
 // Help Output". The trailing "Current:" block is filled in by
 // printUpdateHelp.
-const updateHelp = `Update management:
-
-check                                 - Check for available updates
-                                        Compares current version with latest release
-
-yes                                   - Download and install update
-                                        Downloads latest release, replaces binary, restarts
-
-branch <name>                         - Switch update branch
-  stable                              - Stable releases (default)
-  beta                                - Beta/preview releases
-  devel                               - Development builds
-
-Examples:
-  %[1]s --update check
-  %[1]s --update yes
-  %[1]s --update branch beta
-
-Current:
-`
-
 // The updater entry points are indirected through package variables so
 // tests can drive the check/install flows without a network call or a real
 // binary replacement.
 var (
 	checkUpdate   = updater.CheckForUpdate
-	installUpdate = updater.DoUpdate
+	installUpdate = func(ctx context.Context, release *updater.Release, dataDir, currentVersion string) error {
+		return updater.DoUpdateWithRollback(ctx, release, dataDir, currentVersion, cliLang)
+	}
 	restartServer = updater.RestartService
 )
 
@@ -70,8 +51,14 @@ func runUpdate(binaryName string, p paths.Paths, command, arg string) int {
 		return runUpdateInstall(binaryName, p)
 	case "branch":
 		return runUpdateBranch(binaryName, p, arg)
+	case "rollback":
+		if err := updater.Rollback(p.Data); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
+		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "%s: unknown --update command %q (run '%s --update --help')\n", binaryName, command, binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.update.unknown", map[string]string{"binary_name": binaryName, "command": command}))
 		return 1
 	}
 }
@@ -88,18 +75,17 @@ func loadUpdateConfig(p paths.Paths) (*config.Config, error) {
 // `--update check` and the update_check task — help output never makes a
 // network call of its own, so it still works offline.
 func printUpdateHelp(binaryName string, p paths.Paths) {
-	fmt.Printf(updateHelp, binaryName)
+	fmt.Println(cliTF("cli.update.help", map[string]string{"binary_name": binaryName}))
 
 	branch := updater.BranchStable
 	if cfg, err := loadUpdateConfig(p); err == nil && cfg.Server.Update.Branch != "" {
 		branch = cfg.Server.Update.Branch
 	}
-	fmt.Printf("  Version:  %s\n", version.String())
-	fmt.Printf("  Branch:   %s\n", branch)
+	fmt.Println(cliTF("cli.update.current", map[string]string{"version": version.String(), "branch": branch}))
 
 	state := updater.LoadState(updater.StatePath(p.Data))
 	if state.AvailableVersion != "" && state.AvailableVersion != version.String() {
-		fmt.Printf("  Latest:   %s\n", state.AvailableVersion)
+		fmt.Println(cliTF("cli.update.latest", map[string]string{"version": state.AvailableVersion}))
 	}
 }
 
@@ -148,61 +134,64 @@ func recordUpdateState(p paths.Paths, branch string, release *updater.Release) {
 func runUpdateCheck(binaryName string, p paths.Paths) int {
 	release, branch, err := checkForUpdate(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	recordUpdateState(p, branch, release)
 
-	fmt.Printf("Current version: %s\n", version.String())
-	fmt.Printf("Update channel:  %s\n", branch)
+	fmt.Println(cliTF("cli.update.check_current", map[string]string{"version": version.String(), "branch": branch}))
 	if release == nil {
-		fmt.Println("No updates available (already current).")
+		fmt.Println(cliT("cli.update.none"))
 		return 0
 	}
-	fmt.Printf("Update available: %s\n", release.Version())
-	fmt.Printf("Run '%s --update yes' to install it.\n", binaryName)
+	fmt.Println(cliTF("cli.update.available", map[string]string{"version": release.Version()}))
+	fmt.Println(cliTF("cli.update.install_hint", map[string]string{"binary_name": binaryName}))
 	return 0
 }
 
 // runUpdateInstall implements `--update yes`: check, download, verify,
 // replace the binary, and restart the running service.
 func runUpdateInstall(binaryName string, p paths.Paths) int {
+	if err := updater.ManualUpdatePermission(); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
 	release, branch, err := checkForUpdate(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	recordUpdateState(p, branch, release)
 
 	if release == nil {
-		fmt.Printf("%s %s is already current (channel %s).\n", binaryName, version.String(), branch)
+		fmt.Println(cliTF("cli.update.already_current", map[string]string{"binary_name": binaryName, "version": version.String(), "branch": branch}))
 		return 0
 	}
 
-	fmt.Printf("Downloading %s (%s)...\n", release.Version(), updater.BinaryName())
+	fmt.Println(cliTF("cli.update.downloading", map[string]string{"version": release.Version(), "binary": updater.BinaryName()}))
 	ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
 	defer cancel()
-	if err := installUpdate(ctx, release); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+	if err := installUpdate(ctx, release, p.Data, version.String()); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Verified checksum and installed %s.\n", release.Version())
+	fmt.Println(cliTF("cli.update.installed", map[string]string{"version": release.Version()}))
 
 	// The new binary is only live once whatever is running the old one is
 	// restarted. This process is the CLI, not the server, so re-executing
 	// here would just re-run `--update`.
 	running, _, err := pidfile.CheckPIDFile(p.PIDFile)
 	if err != nil || !running {
-		fmt.Println("Start the server to run the new version.")
+		fmt.Println(cliT("cli.update.start_server"))
 		return 0
 	}
-	fmt.Println("Restarting the running service...")
+	fmt.Println(cliT("cli.update.restarting"))
 	if err := restartServer(); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: binary updated but the service restart failed: %v\n", binaryName, err)
-		fmt.Fprintln(os.Stderr, binaryName+": restart the service manually to run the new version")
+		fmt.Fprintln(os.Stderr, cliTF("cli.update.restart_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		fmt.Fprintln(os.Stderr, cliT("cli.update.restart_manual"))
 		return 1
 	}
-	fmt.Println("Service restarted.")
+	fmt.Println(cliT("cli.update.restarted"))
 	return 0
 }
 
@@ -212,25 +201,25 @@ func runUpdateInstall(binaryName string, p paths.Paths) int {
 func runUpdateBranch(binaryName string, p paths.Paths, name string) int {
 	name = updater.NormalizeBranch(name)
 	if name == "" {
-		fmt.Fprintf(os.Stderr, "%s: --update branch requires stable, beta, or devel\n", binaryName)
+		fmt.Fprintln(os.Stderr, cliTF("cli.update.branch_invalid", map[string]string{"binary_name": binaryName}))
 		return 1
 	}
 
 	cfg, err := loadUpdateConfig(p)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
 	if cfg.Server.Update.Branch == name {
-		fmt.Printf("Update branch is already %s.\n", name)
+		fmt.Println(cliTF("cli.update.branch_current", map[string]string{"branch": name}))
 		return 0
 	}
 
 	cfg.Server.Update.Branch = name
 	if err := config.Save(p.ConfigFile, cfg); err != nil {
-		fmt.Fprintln(os.Stderr, binaryName+": "+err.Error())
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Printf("Update branch set to %s (%s).\n", name, filepath.Join(p.Config, "yaml.d", "maintenance.yml"))
+	fmt.Println(cliTF("cli.update.branch_set", map[string]string{"branch": name, "path": filepath.Join(p.Config, "yaml.d", "maintenance.yml")}))
 	return 0
 }

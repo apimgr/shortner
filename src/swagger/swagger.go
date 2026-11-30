@@ -11,19 +11,20 @@ import (
 	"github.com/apimgr/shortner/src/routecontract"
 )
 
-//go:embed openapi.generated.json
+//go:embed openapi.json
 var embeddedDocument []byte
 
 type operation struct {
-	Summary      string                `json:"summary"`
-	Description  string                `json:"description"`
-	XDescription string                `json:"x-description"`
-	OperationID  string                `json:"operationId"`
-	Tags         []string              `json:"tags,omitempty"`
-	Parameters   []any                 `json:"parameters,omitempty"`
-	RequestBody  any                   `json:"requestBody,omitempty"`
-	Security     []map[string][]string `json:"security,omitempty"`
-	Responses    map[string]any        `json:"responses"`
+	Summary        string                `json:"summary"`
+	Description    string                `json:"description"`
+	XDescription   string                `json:"x-description"`
+	OperationID    string                `json:"operationId"`
+	MountCondition string                `json:"x-mounted-when,omitempty"`
+	Tags           []string              `json:"tags,omitempty"`
+	Parameters     []any                 `json:"parameters,omitempty"`
+	RequestBody    any                   `json:"requestBody,omitempty"`
+	Security       []map[string][]string `json:"security,omitempty"`
+	Responses      map[string]any        `json:"responses"`
 }
 
 // Document generates an OpenAPI document for the implemented REST API.
@@ -66,7 +67,7 @@ func DocumentWithRegistry(registry *routecontract.Registry, serverURL string, la
 			}
 		}
 		description := i18n.Translate(lang, "swagger.description.operation")
-		op := operation{Summary: route.Summary, Description: description, XDescription: description, OperationID: route.OperationID, Tags: []string{operationTag(route.Path)}, Responses: responses}
+		op := operation{Summary: route.Summary, Description: description, XDescription: description, OperationID: route.OperationID, MountCondition: route.MountCondition, Tags: []string{operationTag(route.Path)}, Responses: responses}
 		for _, part := range strings.Split(route.Path, "/") {
 			if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
 				name := strings.TrimSuffix(strings.TrimPrefix(part, "{"), "}")
@@ -90,7 +91,7 @@ func DocumentWithRegistry(registry *routecontract.Registry, serverURL string, la
 				map[string]any{"name": "code", "in": "query", "required": false, "description": "Base64url encoded preference set.", "schema": stringSchema()},
 			)
 		}
-		if route.OperationID == "executeGraphQLGet" {
+		if route.OperationID == "executeGraphQLGet" || route.OperationID == "executeGraphQLAliasGet" {
 			op.Parameters = append(op.Parameters,
 				map[string]any{"name": "query", "in": "query", "required": false, "description": "Read-only GraphQL query. Omit it to receive endpoint usage information.", "schema": stringSchema()},
 				map[string]any{"name": "variables", "in": "query", "required": false, "description": "JSON object containing GraphQL variable values.", "schema": stringSchema()},
@@ -138,6 +139,7 @@ func DocumentWithRegistry(registry *routecontract.Registry, serverURL string, la
 				"APIKeyAuth": map[string]string{"type": "apiKey", "in": "header", "name": "X-API-Key", "description": "API token; the server also accepts the documented token headers."},
 			},
 			"schemas": map[string]any{
+				"HomepageResponse":               envelopeSchema(objectSchema(map[string]any{"title": stringSchema(), "description": stringSchema(), "tagline": stringSchema(), "site_name": stringSchema(), "canonical_url": stringSchema()}, "title", "description", "tagline", "site_name", "canonical_url")),
 				"APIError":                       map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": map[string]string{"type": "string"}, "message": map[string]string{"type": "string"}, "details": map[string]any{"type": "object", "additionalProperties": true}}},
 				"APIEnvelope":                    objectSchema(map[string]any{"ok": map[string]string{"type": "boolean"}, "data": map[string]any{}, "error": map[string]string{"type": "string"}, "message": map[string]string{"type": "string"}}, "ok"),
 				"Link":                           objectSchema(map[string]any{"short_code": stringSchema(), "short_url": stringSchema(), "destination_url": stringSchema(), "created_at": dateTimeSchema(), "expires_at": map[string]any{"type": "string", "format": "date-time", "nullable": true}, "click_count": map[string]string{"type": "integer", "format": "int64"}}, "short_code", "short_url", "destination_url", "created_at", "click_count"),
@@ -291,14 +293,20 @@ func Handler(serverURL func(*http.Request) string, title ...func(*http.Request) 
 
 // HandlerWithRegistry serves OpenAPI generated from the supplied registry.
 func HandlerWithRegistry(registry *routecontract.Registry, serverURL func(*http.Request) string, title ...func(*http.Request) string) http.Handler {
+	return HandlerWithRegistryAndMount(registry, serverURL, nil, title...)
+}
+
+// HandlerWithRegistryAndMount serves the committed OpenAPI snapshot after
+// removing operations whose mount conditions are false for this server.
+func HandlerWithRegistryAndMount(registry *routecontract.Registry, serverURL func(*http.Request) string, conditionEnabled func(string) bool, title ...func(*http.Request) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		lang := i18n.LangFromRequest(r, i18n.CookieName, i18n.DefaultLanguage)
-		generated, err := DocumentWithRegistry(registry, serverURL(r), lang)
 		var document map[string]any
-		if err != nil || json.Unmarshal(generated, &document) != nil {
-			http.Error(w, "OpenAPI document unavailable", http.StatusInternalServerError)
+		if err := json.Unmarshal(embeddedDocument, &document); err != nil {
+			lang := i18n.LangFromRequest(r, i18n.CookieName, i18n.DefaultLanguage)
+			http.Error(w, i18n.Translate(lang, "errors.server_error"), http.StatusInternalServerError)
 			return
 		}
+		filterUnmountedOperations(document, registry, conditionEnabled)
 		if len(title) > 0 && title[0] != nil {
 			if info, ok := document["info"].(map[string]any); ok {
 				if siteName := strings.TrimSpace(title[0](r)); siteName != "" {
@@ -309,11 +317,35 @@ func HandlerWithRegistry(registry *routecontract.Registry, serverURL func(*http.
 		document["servers"] = []any{map[string]string{"url": serverURL(r)}}
 		body, err := json.MarshalIndent(document, "", "  ")
 		if err != nil {
-			http.Error(w, "unable to encode OpenAPI document", http.StatusInternalServerError)
+			lang := i18n.LangFromRequest(r, i18n.CookieName, i18n.DefaultLanguage)
+			http.Error(w, i18n.Translate(lang, "errors.server_error"), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(append(body, '\n'))
 	})
+}
+
+func filterUnmountedOperations(document map[string]any, registry *routecontract.Registry, conditionEnabled func(string) bool) {
+	if registry == nil || conditionEnabled == nil {
+		return
+	}
+	paths, ok := document["paths"].(map[string]any)
+	if !ok {
+		return
+	}
+	for _, route := range registry.Snapshot() {
+		if route.MountCondition == "" || conditionEnabled(route.MountCondition) {
+			continue
+		}
+		operations, ok := paths[route.Path].(map[string]any)
+		if !ok {
+			continue
+		}
+		delete(operations, strings.ToLower(route.Method))
+		if len(operations) == 0 {
+			delete(paths, route.Path)
+		}
+	}
 }

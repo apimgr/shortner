@@ -49,12 +49,7 @@ type NotificationsWebUI struct {
 
 // EmailNotifications holds `server.notifications.email`.
 //
-// Enabled is deliberately not an operator toggle: AI.md PART 17 says it
-// "is auto-set based on SMTP availability (no manual toggle)". It is
-// written at startup by the SMTP detection/connection test and is
-// persisted only so `--status` and the startup log can report it.
 type EmailNotifications struct {
-	Enabled bool      `yaml:"enabled"`
 	SMTP    SMTP      `yaml:"smtp"`
 	From    EmailFrom `yaml:"from"`
 	// ReplyTo backs the `{notification_reply_to}` template variable and the
@@ -89,18 +84,21 @@ type EmailFrom struct {
 // marks Optional defaults to false, anything it marks required defaults to
 // true.
 type EmailEvents struct {
-	Startup          bool `yaml:"startup"`
-	Shutdown         bool `yaml:"shutdown"`
-	BackupComplete   bool `yaml:"backup_complete"`
-	BackupFailed     bool `yaml:"backup_failed"`
-	SSLExpiring      bool `yaml:"ssl_expiring"`
-	SSLRenewed       bool `yaml:"ssl_renewed"`
-	SSLRenewalFailed bool `yaml:"ssl_renewal_failed"`
-	SecurityAlert    bool `yaml:"security_alert"`
-	SchedulerError   bool `yaml:"scheduler_error"`
-	UpdateAvailable  bool `yaml:"update_available"`
-	UpdateInstalled  bool `yaml:"update_installed"`
-	DiskLow          bool `yaml:"disk_low"`
+	Startup              bool `yaml:"startup"`
+	Shutdown             bool `yaml:"shutdown"`
+	BackupComplete       bool `yaml:"backup_complete"`
+	BackupFailed         bool `yaml:"backup_failed"`
+	SSLExpiring          bool `yaml:"ssl_expiring"`
+	SSLRenewed           bool `yaml:"ssl_renewed"`
+	SSLRenewalFailed     bool `yaml:"ssl_renewal_failed"`
+	SecurityAlert        bool `yaml:"security_alert"`
+	SchedulerError       bool `yaml:"scheduler_error"`
+	UpdateAvailable      bool `yaml:"update_available"`
+	UpdateInstalled      bool `yaml:"update_installed"`
+	UpdateFailed         bool `yaml:"update_failed"`
+	UpdateStaged         bool `yaml:"update_staged"`
+	MaintenanceRecovered bool `yaml:"maintenance_recovered"`
+	DiskLow              bool `yaml:"disk_low"`
 }
 
 // TLS mode values accepted by `server.notifications.email.smtp.tls`.
@@ -135,17 +133,20 @@ func DefaultNotifications() Notifications {
 				TLS:  SMTPTLSAuto,
 			},
 			Events: EmailEvents{
-				Startup:          false,
-				Shutdown:         false,
-				BackupComplete:   false,
-				BackupFailed:     true,
-				SSLExpiring:      true,
-				SSLRenewed:       false,
-				SSLRenewalFailed: true,
-				SecurityAlert:    true,
-				SchedulerError:   true,
-				UpdateAvailable:  false,
-				UpdateInstalled:  true,
+				Startup:              false,
+				Shutdown:             false,
+				BackupComplete:       false,
+				BackupFailed:         true,
+				SSLExpiring:          true,
+				SSLRenewed:           false,
+				SSLRenewalFailed:     true,
+				SecurityAlert:        true,
+				SchedulerError:       true,
+				UpdateAvailable:      false,
+				UpdateInstalled:      true,
+				UpdateFailed:         true,
+				UpdateStaged:         true,
+				MaintenanceRecovered: false,
 			},
 		},
 		DiskLow:       DiskLowNotification{Enabled: true, ThresholdPercent: 85, CheckInterval: "5m", Repeat: "24h"},

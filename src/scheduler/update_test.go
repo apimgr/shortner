@@ -20,13 +20,13 @@ import (
 // that cares reassigns them afterwards.
 func stubUpdater(t *testing.T, release *updater.Release, checkErr error) {
 	t.Helper()
-	prevCheck, prevDo, prevRestart := checkEligible, doUpdate, restart
+	prevCheck, prevStage, prevExit := checkEligible, stageUpdate, exitForUpdate
 	checkEligible = func(ctx context.Context, current, branch string, epoch int64, deferDays int, now time.Time) (*updater.Release, error) {
 		return release, checkErr
 	}
-	doUpdate = func(ctx context.Context, r *updater.Release) error { return nil }
-	restart = func() error { return nil }
-	t.Cleanup(func() { checkEligible, doUpdate, restart = prevCheck, prevDo, prevRestart })
+	stageUpdate = func(ctx context.Context, r *updater.Release, dataDir string) error { return nil }
+	exitForUpdate = func(int) {}
+	t.Cleanup(func() { checkEligible, stageUpdate, exitForUpdate = prevCheck, prevStage, prevExit })
 }
 
 // newUpdateDeps builds a configured UpdateDeps writing its state and log
@@ -130,7 +130,7 @@ func TestUpdateCheckTaskNoAutoInstallByDefault(t *testing.T) {
 	release := &updater.Release{TagName: "v2.0.0"}
 	stubUpdater(t, release, nil)
 	installed := false
-	doUpdate = func(ctx context.Context, r *updater.Release) error {
+	stageUpdate = func(ctx context.Context, r *updater.Release, dataDir string) error {
 		installed = true
 		return nil
 	}
@@ -147,29 +147,41 @@ func TestUpdateCheckTaskNoAutoInstallByDefault(t *testing.T) {
 func TestUpdateCheckTaskAutoInstall(t *testing.T) {
 	release := &updater.Release{TagName: "v2.0.0"}
 	stubUpdater(t, release, nil)
-	var installedTag string
-	restarted := false
-	doUpdate = func(ctx context.Context, r *updater.Release) error {
-		installedTag = r.TagName
+	var stagedTag string
+	var exitCode int
+	stageUpdate = func(ctx context.Context, r *updater.Release, dataDir string) error {
+		stagedTag = r.TagName
 		return nil
 	}
-	restart = func() error {
-		restarted = true
-		return nil
-	}
+	exitForUpdate = func(code int) { exitCode = code }
 	deps, _, readLog := newUpdateDeps(t, config.Update{Branch: "daily", AutoInstall: true})
+	deps.Update.StartedElevated = true
 
 	if err := updateCheckTask(deps)(context.Background()); err != nil {
 		t.Fatalf("task error = %v", err)
 	}
-	if installedTag != "v2.0.0" {
-		t.Errorf("installed tag = %q, want v2.0.0", installedTag)
+	if stagedTag != "v2.0.0" {
+		t.Errorf("staged tag = %q, want v2.0.0", stagedTag)
 	}
-	if !restarted {
-		t.Error("the service was not restarted after an auto-install")
+	if exitCode != 75 {
+		t.Errorf("restart exit code = %d, want 75", exitCode)
 	}
-	if !strings.Contains(readLog(), "installed v2.0.0") {
-		t.Errorf("log = %q, want the install line", readLog())
+	if !strings.Contains(readLog(), "staged v2.0.0") {
+		t.Errorf("log = %q, want the staging line", readLog())
+	}
+}
+
+func TestUpdateCheckTaskSkipsAutomaticInstallWithoutStartPrivileges(t *testing.T) {
+	release := &updater.Release{TagName: "v2.0.0"}
+	stubUpdater(t, release, nil)
+	installed := false
+	stageUpdate = func(context.Context, *updater.Release, string) error { installed = true; return nil }
+	deps, _, _ := newUpdateDeps(t, config.Update{Branch: "stable", AutoInstall: true})
+	if err := updateCheckTask(deps)(context.Background()); err != nil {
+		t.Fatalf("update task error = %v", err)
+	}
+	if installed {
+		t.Fatal("automatic update replaced a binary without root-started privilege")
 	}
 }
 
@@ -185,8 +197,9 @@ func TestUpdateCheckTaskPropagatesErrors(t *testing.T) {
 	// An install failure must surface too, rather than being swallowed.
 	stubUpdater(t, &updater.Release{TagName: "v2.0.0"}, nil)
 	installErr := errors.New("checksum mismatch")
-	doUpdate = func(ctx context.Context, r *updater.Release) error { return installErr }
+	stageUpdate = func(ctx context.Context, r *updater.Release, dataDir string) error { return installErr }
 	deps, _, _ = newUpdateDeps(t, config.Update{Branch: "stable", AutoInstall: true})
+	deps.Update.StartedElevated = true
 	if err := updateCheckTask(deps)(context.Background()); !errors.Is(err, installErr) {
 		t.Errorf("task error = %v, want %v", err, installErr)
 	}

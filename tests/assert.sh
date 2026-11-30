@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# @@License      : WTFPL
+# @@License      : MIT
 # @@Description  : Assertion and reporting helpers shared by every test script
 #
 # Sourced by tests/common.sh on the host and by tests/suite.sh inside the

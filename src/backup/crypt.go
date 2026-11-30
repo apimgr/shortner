@@ -160,12 +160,16 @@ func ParseEncryptionHeader(sealed []byte) (EncryptionHeader, error) {
 }
 
 // ReadEncryptionHeader reads only the public header bytes from an archive.
-func ReadEncryptionHeader(filename string) (EncryptionHeader, error) {
+func ReadEncryptionHeader(filename string) (header EncryptionHeader, resultErr error) {
 	file, err := os.Open(filename)
 	if err != nil {
 		return EncryptionHeader{}, err
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("backup: close archive header %s: %w", filename, err))
+		}
+	}()
 	data, err := io.ReadAll(io.LimitReader(file, backupHeaderLen+backupBaseMax))
 	if err != nil {
 		return EncryptionHeader{}, err

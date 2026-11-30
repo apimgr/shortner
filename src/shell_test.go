@@ -43,6 +43,30 @@ func TestRunShellUnknownCommand(t *testing.T) {
 	}
 }
 
+func TestRunShellHelpUsesSelectedLanguage(t *testing.T) {
+	setCLILanguage("es", "")
+	t.Cleanup(func() { setCLILanguage("en", "") })
+	out, _, code := captureOutput(t, func() int { return runShell("shortner", "help", "") })
+	if code != 0 {
+		t.Fatalf("runShell(help) code = %d, want 0", code)
+	}
+	if !strings.Contains(out, "Integración con el shell.") {
+		t.Fatalf("help output was not translated: %s", out)
+	}
+}
+
+func TestRunShellUnknownCommandUsesSelectedLanguage(t *testing.T) {
+	setCLILanguage("es", "")
+	t.Cleanup(func() { setCLILanguage("en", "") })
+	_, stderr, code := captureOutput(t, func() int { return runShell("shortner", "unknown", "") })
+	if code != 1 {
+		t.Fatalf("runShell(unknown) code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "comando --shell desconocido") {
+		t.Fatalf("unknown-command output was not translated: %s", stderr)
+	}
+}
+
 func TestRunShellCompletionsExplicitShell(t *testing.T) {
 	tests := []struct {
 		shell string
@@ -96,7 +120,7 @@ func TestCompletionScriptEmptyShellName(t *testing.T) {
 	if err == nil {
 		t.Fatal("completionScript() error = nil, want could-not-detect error")
 	}
-	if !strings.Contains(err.Error(), "could not detect shell") {
+	if !strings.Contains(strings.ToLower(err.Error()), "could not detect a shell") {
 		t.Errorf("error = %q, want could-not-detect message", err.Error())
 	}
 }
@@ -106,7 +130,7 @@ func TestCompletionScriptUnsupportedShell(t *testing.T) {
 	if err == nil {
 		t.Fatal("completionScript() error = nil, want unsupported-shell error")
 	}
-	if !strings.Contains(err.Error(), "unsupported shell") {
+	if !strings.Contains(strings.ToLower(err.Error()), "unsupported shell") {
 		t.Errorf("error = %q, want unsupported shell message", err.Error())
 	}
 }

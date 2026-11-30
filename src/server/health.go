@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -13,14 +14,15 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/apimgr/shortner/src/apperr"
-	"github.com/apimgr/shortner/src/blocklist"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
-	"github.com/apimgr/shortner/src/geoip"
+	"github.com/apimgr/shortner/src/health"
 	"github.com/apimgr/shortner/src/mode"
+	"github.com/shirou/gopsutil/v3/disk"
 )
 
 // HealthResponse is the canonical /server/healthz shape, per AI.md PART 13
@@ -83,7 +85,7 @@ type BuildInfo struct {
 type FeaturesInfo struct {
 	Tor   TorInfo `json:"tor"`
 	I2P   I2PInfo `json:"i2p"`
-	GeoIP bool    `json:"geoip"`
+	GeoIP string  `json:"geoip"`
 }
 
 // TorInfo describes the Tor hidden service, per AI.md PART 13 and
@@ -120,7 +122,11 @@ type ChecksInfo struct {
 }
 
 // DatasetCheck is one dynamically registered dataset health result.
-type DatasetCheck struct{ Key, Status string }
+type DatasetCheck struct {
+	Key      string
+	Status   string
+	Critical bool
+}
 
 // MarshalJSON preserves core/overlay/dataset order required by PART 13.
 func (c ChecksInfo) MarshalJSON() ([]byte, error) {
@@ -205,29 +211,84 @@ type SchedulerReporter interface {
 // healthDeps bundles what the health handler needs to build a
 // HealthResponse.
 type healthDeps struct {
-	sqlDB       db.Handle
-	store       *db.Store
-	cacheStatus func(context.Context) string
-	dataDir     string
-	startTime   time.Time
-	stats       *Stats
-	version     string
-	commit      string
-	buildDate   string
-	// geoip is true when a GeoIP database is loaded (AI.md PART 19).
-	geoip        bool
-	geoipDir     string
-	geoipDBs     config.GeoIPDatabases
-	geoipManager *geoip.Manager
-	blocklists   *blocklist.Manager
+	sqlDB           db.Handle
+	store           *db.Store
+	cacheStatus     func(context.Context) string
+	dataDir         string
+	startTime       time.Time
+	stats           *Stats
+	version         string
+	commit          string
+	buildDate       string
+	datasetRegistry *health.Registry
 	// tor and i2p are nil when that overlay network is not configured at
 	// all, which reads as disabled everywhere in the response.
-	tor       TorReporter
-	i2p       I2PReporter
-	scheduler SchedulerReporter
-	branding  *brandingStateStore
-	torExpose bool
-	i2pExpose bool
+	tor              TorReporter
+	i2p              I2PReporter
+	scheduler        SchedulerReporter
+	branding         *brandingStateStore
+	torExpose        bool
+	i2pExpose        bool
+	healthMu         sync.RWMutex
+	healthCore       healthCoreChecks
+	healthDatasets   []DatasetCheck
+	healthCoreAt     time.Time
+	healthDatasetsAt time.Time
+}
+
+type healthCoreChecks struct {
+	database  string
+	cache     string
+	disk      string
+	scheduler string
+}
+
+const healthDatasetRefreshInterval = time.Minute
+
+func (h *healthDeps) refreshHealthChecks(ctx context.Context, forceDatasets bool) {
+	core := healthCoreChecks{
+		database:  checkDatabase(ctx, h.sqlDB),
+		cache:     h.cacheHealth(ctx),
+		disk:      checkDisk(h.dataDir),
+		scheduler: h.schedulerHealth(),
+	}
+	h.healthMu.Lock()
+	h.healthCore = core
+	h.healthCoreAt = time.Now()
+	if forceDatasets || h.healthDatasetsAt.IsZero() || time.Since(h.healthDatasetsAt) >= healthDatasetRefreshInterval {
+		h.healthDatasets = h.readDatasetChecks()
+		h.healthDatasetsAt = time.Now()
+	}
+	h.healthMu.Unlock()
+}
+
+func (h *healthDeps) refreshDatasetChecks() {
+	checks := h.readDatasetChecks()
+	h.healthMu.Lock()
+	h.healthDatasets = checks
+	h.healthDatasetsAt = time.Now()
+	h.healthMu.Unlock()
+}
+
+func (h *healthDeps) cachedHealthChecks(ctx context.Context) (healthCoreChecks, []DatasetCheck) {
+	h.healthMu.RLock()
+	ready := !h.healthCoreAt.IsZero() && !h.healthDatasetsAt.IsZero()
+	h.healthMu.RUnlock()
+	if !ready {
+		h.refreshHealthChecks(ctx, true)
+	}
+	h.healthMu.RLock()
+	defer h.healthMu.RUnlock()
+	return h.healthCore, append([]DatasetCheck(nil), h.healthDatasets...)
+}
+
+func (h *healthDeps) readDatasetChecks() []DatasetCheck {
+	registered := h.datasetRegistry.Checks()
+	checks := make([]DatasetCheck, 0, len(registered))
+	for _, check := range registered {
+		checks = append(checks, DatasetCheck{Key: check.Key, Status: check.Status(), Critical: check.Critical})
+	}
+	return checks
 }
 
 func (h *healthDeps) cacheHealth(ctx context.Context) string {
@@ -312,33 +373,22 @@ func (h *healthDeps) i2pInfo() (I2PInfo, string) {
 // clearnet site is fully functional without it, and the manager restarts
 // the provider on its own within 30 seconds.
 func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
-	dbStatus := checkDatabase(ctx, h.sqlDB)
-	diskStatus := checkDisk(h.dataDir)
+	coreChecks, datasetChecks := h.cachedHealthChecks(ctx)
+	dbStatus := coreChecks.database
+	diskStatus := coreChecks.disk
 	torInfo, torCheck := h.torInfo()
 	i2pInfo, i2pCheck := h.i2pInfo()
-	var datasetChecks []DatasetCheck
-	if h.blocklists != nil {
-		for _, check := range h.blocklists.OrderedStatus() {
-			datasetChecks = append(datasetChecks, DatasetCheck{Key: "blocklist_" + check.ID, Status: check.Status})
-		}
-	}
-	if h.geoip {
-		for _, dataset := range []struct {
-			name    string
-			enabled bool
-		}{{"asn", h.geoipDBs.ASN}, {"country", h.geoipDBs.Country}, {"city", h.geoipDBs.City}} {
-			if dataset.enabled {
-				status := geoipDatasetStatus(h.geoipDir)
-				if h.geoipManager != nil {
-					status = h.geoipManager.DatasetStatus(dataset.name)
-				}
-				datasetChecks = append(datasetChecks, DatasetCheck{Key: "geoip_" + dataset.name, Status: status})
-			}
-		}
-	}
 
 	status := "healthy"
 	var maintenance *MaintenanceInfo
+	if db.SchemaMigrationDegraded() {
+		status = "maintenance"
+		maintenance = &MaintenanceInfo{
+			Reason:  "database_schema_migration",
+			Message: "A database schema migration could not be completed; operator action is required.",
+			Since:   time.Now().UTC().Format(time.RFC3339),
+		}
+	}
 	if recovery := h.store.RecoveryStatus(); recovery.Offline {
 		status = "maintenance"
 		since := recovery.Since
@@ -371,8 +421,11 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 		if status != "maintenance" {
 			status = "unhealthy"
 		}
-	} else if torCheck == "degraded" || i2pCheck == "degraded" || h.schedulerHealth() != "ok" || h.cacheHealth(ctx) != "ok" || hasUnhealthyDataset(datasetChecks) {
+	} else if status != "maintenance" && (torCheck == "degraded" || i2pCheck == "degraded" || coreChecks.scheduler != "ok" || coreChecks.cache != "ok" || hasDegradedDataset(datasetChecks) || config.DNSMigrationDegraded()) {
 		status = "degraded"
+	}
+	if hasCriticalDatasetError(datasetChecks) && status != "maintenance" {
+		status = "unhealthy"
 	}
 
 	total, last24h, active := h.stats.Snapshot()
@@ -404,13 +457,13 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 		Features: FeaturesInfo{
 			Tor:   torInfo,
 			I2P:   i2pInfo,
-			GeoIP: h.geoip,
+			GeoIP: "active",
 		},
 		Checks: ChecksInfo{
 			Database:  dbStatus,
-			Cache:     h.cacheHealth(ctx),
+			Cache:     coreChecks.cache,
 			Disk:      diskStatus,
-			Scheduler: h.schedulerHealth(),
+			Scheduler: coreChecks.scheduler,
 			Tor:       torCheck,
 			I2P:       i2pCheck,
 			Datasets:  datasetChecks,
@@ -424,11 +477,31 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 	}
 }
 
-func geoipDatasetStatus(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, ".last_updated"))
-	updated, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
-	if err != nil || parseErr != nil || updated.After(time.Now().Add(time.Minute)) {
+func geoipDatasetStatus(dir, name string) string {
+	files := map[string]string{
+		"asn":       "origin-asn.mmdb",
+		"country":   "user-country.mmdb",
+		"city_ipv4": "dbip-city-ipv4.mmdb",
+		"city_ipv6": "dbip-city-ipv6.mmdb",
+	}
+	filename, ok := files[name]
+	if !ok {
 		return "error"
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".update_failed_"+filename)); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return "degraded"
+	}
+	info, err := os.Stat(filepath.Join(dir, filename))
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return "degraded"
+	}
+	data, err := os.ReadFile(filepath.Join(dir, name+".last_updated"))
+	updated, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
+	if errors.Is(err, os.ErrNotExist) {
+		return "degraded"
+	}
+	if err != nil || parseErr != nil || updated.After(time.Now().Add(time.Minute)) {
+		return "degraded"
 	}
 	if time.Since(updated) > 21*24*time.Hour {
 		return "degraded"
@@ -436,9 +509,18 @@ func geoipDatasetStatus(dir string) string {
 	return "ok"
 }
 
-func hasUnhealthyDataset(checks []DatasetCheck) bool {
+func hasDegradedDataset(checks []DatasetCheck) bool {
 	for _, check := range checks {
 		if check.Status != "ok" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCriticalDatasetError(checks []DatasetCheck) bool {
+	for _, check := range checks {
+		if check.Critical && check.Status == "error" {
 			return true
 		}
 	}
@@ -463,7 +545,14 @@ func checkDatabase(ctx context.Context, sqlDB db.Handle) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := sqlDB.PingContext(ctx); err != nil {
+	if probe, ok := sqlDB.(interface{ Probe(context.Context) error }); ok {
+		if err := probe.Probe(ctx); err != nil {
+			return "error"
+		}
+		return "ok"
+	}
+	var result int
+	if err := sqlDB.QueryRowContext(ctx, `SELECT 1`).Scan(&result); err != nil || result != 1 {
 		return "error"
 	}
 	return "ok"
@@ -482,6 +571,10 @@ func checkDisk(dataDir string) string {
 	name := f.Name()
 	_ = f.Close()
 	_ = os.Remove(name)
+	usage, err := disk.Usage(dataDir)
+	if err != nil || usage.Free < 64<<20 {
+		return "error"
+	}
 	return "ok"
 }
 
@@ -585,7 +678,7 @@ func formatHealthText(resp HealthResponse) string {
 		fmt.Fprintf(&b, " provider=%s", resp.Features.I2P.Provider)
 	}
 	b.WriteByte('\n')
-	fmt.Fprintf(&b, "features.geoip: %s\n", enabledDisabled(resp.Features.GeoIP))
+	fmt.Fprintf(&b, "features.geoip: %s\n", resp.Features.GeoIP)
 	fmt.Fprintf(&b, "checks.database: %s\n", resp.Checks.Database)
 	fmt.Fprintf(&b, "checks.cache: %s\n", resp.Checks.Cache)
 	fmt.Fprintf(&b, "checks.disk: %s\n", resp.Checks.Disk)
@@ -630,11 +723,7 @@ func formatHealthFrontendText(resp HealthResponse) string {
 		fmt.Fprintf(&b, " - %s", resp.Features.I2P.Hostname)
 	}
 	b.WriteByte('\n')
-	if resp.Features.GeoIP {
-		b.WriteString("  GeoIP:   enabled\n")
-	} else {
-		b.WriteString("  GeoIP:   disabled\n")
-	}
+	fmt.Fprintf(&b, "  GeoIP:   %s\n", resp.Features.GeoIP)
 	b.WriteString("\nChecks\n")
 	fmt.Fprintf(&b, "  Database:  %s\n  Cache:     %s\n  Disk:      %s\n  Scheduler: %s\n", resp.Checks.Database, resp.Checks.Cache, resp.Checks.Disk, resp.Checks.Scheduler)
 	if resp.Checks.Tor != "" {
@@ -723,13 +812,6 @@ func groupHealthCount(value int64) string {
 		text = text[:index] + "," + text[index:]
 	}
 	return text
-}
-
-func enabledDisabled(enabled bool) string {
-	if enabled {
-		return "enabled"
-	}
-	return "disabled"
 }
 
 func titleHealthStatus(status string) string {

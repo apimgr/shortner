@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -40,7 +41,7 @@ type cliAutodiscoverDocument struct {
 	Onion         string                      `json:"onion,omitempty"`
 	I2P           string                      `json:"i2p,omitempty"`
 	CLIVersions   map[string]cliBinaryVersion `json:"cli_versions"`
-	CLIMinVersion string                      `json:"cli_min_version"`
+	CLIMinVersion string                      `json:"cli_min_version,omitempty"`
 }
 
 type cliUpdateDeps struct {
@@ -51,19 +52,30 @@ type cliUpdateDeps struct {
 	i2p       I2PReporter
 	resolver  *ProxyResolver
 	audit     *applog.AuditLogger
+	minVersionWarning sync.Once
+	warnedArtifacts  sync.Map
 }
 
 func (d *cliUpdateDeps) autodiscoverHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, t(r, "errors.method_not_allowed"), http.StatusMethodNotAllowed)
 		return
 	}
 	doc := cliAutodiscoverDocument{
 		Name:          paths.ProjectName,
 		Version:       d.version,
-		CLIVersions:   map[string]cliBinaryVersion{},
-		CLIMinVersion: d.cfg.Server.Update.CLIMinVersion,
+		CLIVersions:   d.publishedCLIBinaries(),
+	}
+	publishedVersion := ""
+	for _, artifact := range doc.CLIVersions {
+		publishedVersion = artifact.Version
+		break
+	}
+	if minimum, ok := validCLIMinVersion(d.cfg.Server.Update.CLIMinVersion, publishedVersion); ok {
+		doc.CLIMinVersion = minimum
+	} else if strings.TrimSpace(d.cfg.Server.Update.CLIMinVersion) != "" {
+		d.minVersionWarning.Do(func() { log.Printf("config: invalid server.update.cli_min_version; omitting from autodiscover") })
 	}
 	doc.API.CurrentVersion = d.cfg.Server.APIVersion
 	doc.URLs = d.autodiscoverOrigins(r)
@@ -73,25 +85,8 @@ func (d *cliUpdateDeps) autodiscoverHandler(w http.ResponseWriter, r *http.Reque
 	if d.cfg.Server.I2P.Expose && d.i2p != nil {
 		doc.I2P = d.i2p.EepsiteAddress()
 	}
-	for _, targetOS := range []string{"linux", "darwin", "windows", "freebsd"} {
-		for _, targetArch := range []string{"amd64", "arm64"} {
-			key := targetOS + "-" + targetArch
-			name := paths.ProjectName + "-cli-" + key
-			if targetOS == "windows" {
-				name += ".exe"
-			}
-			path := filepath.Join(d.binaryDir, name)
-			sum, ok := hashRegularFile(path)
-			if ok {
-				doc.CLIVersions[key] = cliBinaryVersion{Version: d.version, SHA256: sum}
-			}
-		}
-	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method == http.MethodHead {
-		return
-	}
 	if err := json.NewEncoder(w).Encode(struct {
 		OK   bool                    `json:"ok"`
 		Data cliAutodiscoverDocument `json:"data"`
@@ -99,6 +94,104 @@ func (d *cliUpdateDeps) autodiscoverHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 }
+
+func (d *cliUpdateDeps) publishedCLIBinaries() map[string]cliBinaryVersion {
+	versions := make(map[string]cliBinaryVersion)
+	version := d.publishedCLIVersion()
+	if version == "" {
+		return versions
+	}
+	manifest := readSHA256Manifest(filepath.Join(d.binaryDir, "sha256.txt"))
+	for _, targetOS := range []string{"linux", "darwin", "windows", "freebsd"} {
+		for _, targetArch := range []string{"amd64", "arm64"} {
+			key := targetOS + "-" + targetArch
+			name := paths.ProjectName + "-cli-" + key
+			if targetOS == "windows" {
+				name += ".exe"
+			}
+			sum, exists := manifest[name]
+			actual, ok := hashRegularFile(filepath.Join(d.binaryDir, name))
+			if ok && exists && subtle.ConstantTimeCompare([]byte(sum), []byte(actual)) == 1 {
+				versions[key] = cliBinaryVersion{Version: version, SHA256: actual}
+			} else if ok {
+				if _, warned := d.warnedArtifacts.LoadOrStore(name, struct{}{}); !warned {
+					log.Printf("cli update: checksum mismatch for %s; not publishing", name)
+				}
+			}
+		}
+	}
+	return versions
+}
+
+func (d *cliUpdateDeps) publishedCLIVersion() string {
+	path := filepath.Join(d.binaryDir, "version.txt")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > 128 {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	value := strings.TrimSpace(string(data))
+	if cliVersionFormat(value) == "" {
+		return ""
+	}
+	return value
+}
+
+func readSHA256Manifest(path string) map[string]string {
+	manifest := make(map[string]string)
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > 1<<20 {
+		return manifest
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || len(fields[0]) != sha256.Size*2 || !sha256Digest.MatchString(fields[0]) {
+			continue
+		}
+		name := strings.TrimLeft(fields[1], "* ")
+		if filepath.Base(name) == name && !strings.ContainsAny(name, `/\\`) {
+			manifest[name] = fields[0]
+		}
+	}
+	return manifest
+}
+
+func validCLIMinVersion(minimum, published string) (string, bool) {
+	minimum = strings.TrimSpace(minimum)
+	if minimum == "" {
+		return "", true
+	}
+	format := cliVersionFormat(published)
+	if format == "" || cliVersionFormat(minimum) != format {
+		return "", false
+	}
+	return minimum, true
+}
+
+func cliVersionFormat(value string) string {
+	if stableCLIVersion.MatchString(value) {
+		return "stable"
+	}
+	if betaCLIVersion.MatchString(value) {
+		if _, err := time.Parse("20060102150405", strings.TrimSuffix(value, "-beta")); err == nil {
+			return "beta"
+		}
+	}
+	if develCLIVersion.MatchString(value) {
+		return "devel"
+	}
+	return ""
+}
+
+var (
+	stableCLIVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	betaCLIVersion   = regexp.MustCompile(`^[0-9]{14}-beta$`)
+	develCLIVersion  = regexp.MustCompile(`^[a-f0-9]{7,40}$`)
+	sha256Digest     = regexp.MustCompile(`^[a-f0-9]{64}$`)
+)
 
 func (d *cliUpdateDeps) autodiscoverOrigins(r *http.Request) []string {
 	if d.resolver == nil {
@@ -133,16 +226,16 @@ func (d *cliUpdateDeps) autodiscoverOrigins(r *http.Request) []string {
 }
 
 func (d *cliUpdateDeps) binaryHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, t(r, "errors.method_not_allowed"), http.StatusMethodNotAllowed)
 		return
 	}
 	if d.cfg != nil && d.cfg.CLI.BinaryDownload.RequireAuth {
 		provided := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(d.cfg.Server.Token)) != 1 {
 			d.auditRejectedCLIToken(r, provided)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			http.Error(w, t(r, "errors.unauthorized"), http.StatusUnauthorized)
 			return
 		}
 	}

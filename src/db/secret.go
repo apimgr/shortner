@@ -346,21 +346,18 @@ func CleanupExpiredPreviousSecrets(ctx context.Context, sqlDB Handle) (int64, er
 		for rows.Next() {
 			var name, value string
 			if err := rows.Scan(&name, &value); err != nil {
-				rows.Close()
-				return HandleQueryError(err)
+				return HandleQueryError(errors.Join(err, rows.Close()))
 			}
 			deadline, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
-				rows.Close()
-				return fmt.Errorf("db: invalid previous secret expiry row %s", name)
+				return errors.Join(fmt.Errorf("db: invalid previous secret expiry row %s", name), rows.Close())
 			}
 			if !deadline.After(now) {
 				expired = append(expired, expiredSecret{name: strings.TrimSuffix(name, "_previous_until")})
 			}
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
-			return HandleQueryError(err)
+			return HandleQueryError(errors.Join(err, rows.Close()))
 		}
 		if err := rows.Close(); err != nil {
 			return HandleQueryError(err)
@@ -404,14 +401,12 @@ func MigrateLegacyGraceSecrets(ctx context.Context, sqlDB Handle, currentKey []b
 	for rows.Next() {
 		var item grace
 		if err := rows.Scan(&item.name, &item.value, &item.expires); err != nil {
-			rows.Close()
-			return HandleQueryError(err)
+			return HandleQueryError(errors.Join(err, rows.Close()))
 		}
 		legacy = append(legacy, item)
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
-		return HandleQueryError(err)
+		return HandleQueryError(errors.Join(err, rows.Close()))
 	}
 	if err := rows.Close(); err != nil {
 		return HandleQueryError(err)
@@ -469,14 +464,12 @@ func ReencryptStoredData(ctx context.Context, sqlDB Handle, oldKey, newKey []byt
 			for rows.Next() {
 				var row sealedRow
 				if err := rows.Scan(&row.id, &row.value); err != nil {
-					rows.Close()
-					return HandleQueryError(err)
+					return HandleQueryError(errors.Join(err, rows.Close()))
 				}
 				tokens = append(tokens, row)
 			}
 			if err := rows.Err(); err != nil {
-				rows.Close()
-				return HandleQueryError(err)
+				return HandleQueryError(errors.Join(err, rows.Close()))
 			}
 			if err := rows.Close(); err != nil {
 				return HandleQueryError(err)
@@ -527,14 +520,12 @@ func ReencryptStoredData(ctx context.Context, sqlDB Handle, oldKey, newKey []byt
 					body, contact []byte
 				}
 				if err := rows.Scan(&row.id, &row.body, &row.algorithm, &row.contact); err != nil {
-					rows.Close()
-					return HandleQueryError(err)
+					return HandleQueryError(errors.Join(err, rows.Close()))
 				}
 				reports = append(reports, row)
 			}
 			if err := rows.Err(); err != nil {
-				rows.Close()
-				return HandleQueryError(err)
+				return HandleQueryError(errors.Join(err, rows.Close()))
 			}
 			if err := rows.Close(); err != nil {
 				return HandleQueryError(err)

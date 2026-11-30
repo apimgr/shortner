@@ -75,7 +75,7 @@ All build and test `make` targets run inside `casjaysdev/go:latest` with
 | Target | Description |
 |--------|-------------|
 | `make build` | Build debug binaries for all 8 target platforms into `$PROJECT_TMP_DIR/go/bin/` |
-| `make test` | Run lint and vulnerability checks, Go tests with the 60% coverage gate, then `tests/run_tests.sh` |
+| `make test` | Run lint and vulnerability checks, Go tests with the 60% coverage gate, then `tests/run_tests.sh`; `make test INCUS_TESTS=1` runs only `tests/incus.sh all` |
 | `make release` | Build production binaries, source archive, and checksums in `$PROJECT_TMP_DIR/go/release/`; it does not tag or publish |
 | `make docker` | Build the local-platform container image without pushing |
 | `make clean` | Remove `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` |
@@ -183,6 +183,10 @@ The shell entry points in `tests/` layer integration testing on top:
 | `tests/test_content_negotiation.sh` | Standalone negotiation matrix against any running instance |
 | `tests/e2e.sh` + `tests/e2e/` | chromedp browser suite behind the `e2e` build tag; standalone, never invoked by `run_tests.sh` |
 
+Use `make test INCUS_TESTS=1` when selecting only the Debian systemd and
+Alpine OpenRC full-app checks. This path does not run the routine Go test gate
+or the Docker basic suite.
+
 `tests/assert.sh` and `tests/common.sh` hold shared helpers. All runtime
 and test data goes to `$PROJECT_TMP_DIR/runs/{run-id}/` — never the project
 directory. The shared Go caches use `$PROJECT_TMP_DIR/go/mod/` and
@@ -213,7 +217,9 @@ with a 26-hour idle timeout. Neither run is part of routine `make test`.
 
 The container is limited to 32 GiB and four CPUs by default; the run directory
 is removed when the test exits. `SHORTNER_PERF_CONNECTIONS` cannot be set below
-500,000. `SHORTNER_PERF_CAPACITY_HOLD` explicitly selects capacity duration;
+500,000 by default. Lower counts require `SHORTNER_PERF_ALLOW_SMALL=1` and are
+diagnostic only; they do not satisfy the 500,000-connection acceptance target.
+`SHORTNER_PERF_CAPACITY_HOLD` explicitly selects capacity duration;
 `SHORTNER_PERF_SOAK_HOLD`, `SHORTNER_PERF_IDLE_TIMEOUT`,
 `SHORTNER_PERF_MEMORY`, and `SHORTNER_PERF_CPUS` configure separate manual runs.
 

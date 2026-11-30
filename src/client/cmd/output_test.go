@@ -87,6 +87,21 @@ func TestPrintLinkFormats(t *testing.T) {
 	})
 }
 
+func TestPrintLinkTableUsesSelectedLanguage(t *testing.T) {
+	link := &api.Link{ShortCode: "abc123", DestinationURL: "https://example.com", ClickCount: 3}
+	var out bytes.Buffer
+	p := NewPrinter(&out, &out, "table", false, false)
+	p.SetLanguage("es")
+	if err := p.PrintLink(link); err != nil {
+		t.Fatalf("PrintLink: %v", err)
+	}
+	for _, want := range []string{"Código corto", "URL corta", "Destino", "Clics", "Caduca", "nunca"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("localized output missing %q; got:\n%s", want, out.String())
+		}
+	}
+}
+
 // TestPrintCreatedLinkOwnerToken covers the one-time owner-token warning
 // message, and that it is suppressed in quiet mode and machine formats.
 func TestPrintCreatedLinkOwnerToken(t *testing.T) {
@@ -284,7 +299,7 @@ func TestPrintHealthFormats(t *testing.T) {
 			t.Fatalf("PrintHealth: %v", err)
 		}
 		got := out.String()
-		for _, want := range []string{"Status", "ok", "shortner", "1.0.0", "go1.23", "production", "1h"} {
+		for _, want := range []string{"Status", "ok", "shortner", "1.0.0", "go1.23", "Production", "1h"} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("missing %q; got:\n%s", want, got)
 			}
@@ -297,7 +312,7 @@ func TestPrintHealthFormats(t *testing.T) {
 		if err := p.PrintHealth(health); err != nil {
 			t.Fatalf("PrintHealth: %v", err)
 		}
-		want := "FIELD,VALUE\nStatus,ok\nProject,shortner\nVersion,1.0.0\nGo version,go1.23\nMode,production\nUptime,1h\n"
+		want := "FIELD,VALUE\nStatus,ok\nProject,shortner\nVersion,1.0.0\nGo version,go1.23\nMode,Production\nUptime,1h\n"
 		if out.String() != want {
 			t.Fatalf("got %q, want %q", out.String(), want)
 		}
@@ -309,7 +324,7 @@ func TestPrintHealthFormats(t *testing.T) {
 		if err := p.PrintHealth(health); err != nil {
 			t.Fatalf("PrintHealth: %v", err)
 		}
-		want := "Status\tok\nProject\tshortner\nVersion\t1.0.0\nGo version\tgo1.23\nMode\tproduction\nUptime\t1h\n"
+		want := "Status\tok\nProject\tshortner\nVersion\t1.0.0\nGo version\tgo1.23\nMode\tProduction\nUptime\t1h\n"
 		if out.String() != want {
 			t.Fatalf("got %q, want %q", out.String(), want)
 		}
@@ -362,7 +377,7 @@ func TestMessageWarnErrorSuppression(t *testing.T) {
 		var errOut bytes.Buffer
 		p := NewPrinter(&errOut, &errOut, "json", false, false)
 		p.Warn("careful")
-		if !strings.Contains(errOut.String(), "warning: careful") {
+		if !strings.Contains(errOut.String(), "Warning: careful") {
 			t.Fatalf("got %q", errOut.String())
 		}
 	})
@@ -371,7 +386,7 @@ func TestMessageWarnErrorSuppression(t *testing.T) {
 		var errOut bytes.Buffer
 		p := NewPrinter(&errOut, &errOut, "json", false, true)
 		p.Error("boom")
-		if !strings.Contains(errOut.String(), "error: boom") {
+		if !strings.Contains(errOut.String(), "Error: boom") {
 			t.Fatalf("got %q", errOut.String())
 		}
 	})

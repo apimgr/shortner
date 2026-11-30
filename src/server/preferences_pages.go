@@ -64,6 +64,7 @@ func registeredHubPages(registry []preferencePageRegistration, cfg *config.Confi
 
 func registerPreferencePages(r chi.Router, fd *frontendDeps, cfg *config.Config) {
 	registerHubPageRoutes(r, preferencePageRegistry, fd, cfg)
+	r.Get("/server/preferences/sync/import", fd.preferenceSyncImportHandler)
 }
 
 func registerHelpPages(r chi.Router, fd *frontendDeps, cfg *config.Config) {
