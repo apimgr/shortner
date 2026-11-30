@@ -107,7 +107,7 @@ timeout -k 30 "${DOCKER_TIMEOUT:-3600}" docker run --rm --no-healthcheck \
   -e GOMODCACHE=/usr/local/share/go/pkg/mod -e GOCACHE=/usr/local/share/go/cache \
   -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
   casjaysdev/go:latest \
-  go build -buildvcs=false -trimpath -o "$BIN_DIR/shortner" ./src
+  sh -c 'go run ./src/api-spec-check && go build -buildvcs=false -trimpath -o "$PROJECT_TMP_DIR/go/bin/shortner" ./src'
 ```
 
 ### Docker image
@@ -157,8 +157,9 @@ make test
 This runs `go vet`, `staticcheck`, `govulncheck`, ShellCheck and `shfmt`,
 then `go test -v -cover ./...` inside the toolchain container. It fails if
 total coverage drops below 60%, then runs `tests/run_tests.sh` for the basic
-binary checks. Coverage files use a project-scoped temporary directory and
-are removed when the command exits.
+binary checks. The test run sets `TMPDIR` to its project-scoped run directory,
+so coverage files and `t.TempDir()` data stay under `$PROJECT_TMP_DIR/runs/`;
+the run directory is removed when the command exits.
 
 The shell entry points in `tests/` layer integration testing on top:
 

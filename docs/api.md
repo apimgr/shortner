@@ -13,6 +13,8 @@ headers.
 The version prefix is `https://csj.lol/api/{api_version}`, which is
 `https://csj.lol/api/v1` by default and is configurable via
 `server.api_version`.
+The versioned API root returns the same discovery envelope as
+`/api/autodiscover`; a trailing slash redirects to the slash-free root.
 
 Guest preferences are cookie-only and need no account. The web page at
 `/server/preferences` saves appearance, language, consent, and CCPA choices.
@@ -29,8 +31,10 @@ additive and never clear settings that are absent from the link.
 Interactive API pages are available at `https://csj.lol/server/docs/swagger` and
 `https://csj.lol/server/docs/graphql`. OpenAPI JSON is served directly from
 `https://csj.lol/api/{api_version}/server/swagger` (also `https://csj.lol/api/swagger`). The read-only
-GraphQL endpoint accepts POST requests at `https://csj.lol/api/{api_version}/server/graphql`
-(also `https://csj.lol/api/graphql`).
+GraphQL endpoint accepts POST requests and read-only GET queries at
+`https://csj.lol/api/{api_version}/server/graphql` and its alias
+`https://csj.lol/api/graphql`. GET accepts `query` and optional `variables`
+and `operationName` parameters.
 
 The Streamable HTTP MCP endpoint is available at
 `https://csj.lol/api/{api_version}/server/mcp`, `https://csj.lol/api/mcp`, and `https://csj.lol/mcp`. It reuses API Bearer
@@ -71,14 +75,32 @@ specific `data` shape. Report endpoints document both legacy
 `application/csp-report` and modern `application/reports+json` payloads,
 including their object and array forms.
 
-The route annotations cover the API, CLI binary, report, link, and metrics
-routes mounted by the server and are the source used by both the OpenAPI
-generator and the GraphQL read-field generator. `go generate ./src/swagger`
-regenerates both documents from the route annotations and executable
-GraphQL schema. The build embeds those generated files; freshness tests fail
-when an embedded document no longer matches its source. The OpenAPI endpoint
+The route annotations cover API, CLI binary, report, link, and metrics routes.
+OpenAPI generation excludes internal routes, while GraphQL derives public read
+fields and excludes internal, authenticated, and binary routes.
+`src/swagger/openapi.json` and
+`src/graphql/schema.graphql` are committed generated snapshots embedded by the
+binary. Builds, tests, and provider workflows generate candidates under
+`$PROJECT_TMP_DIR/runs/{run-id}/generated-api/` and compare them with the
+snapshots using `cmp`; drift fails without changing the checkout. For an
+intentional API change, generate candidates inside `casjaysdev/go:latest`,
+review them, and promote them to the snapshot paths in the same change:
+
+```bash
+set -e
+mkdir -p "$PROJECT_TMP_DIR/runs"
+RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/shortner-XXXXXX")
+trap 'if [ -d "$RUN_DIR" ]; then rm -r -- "$RUN_DIR"; fi' EXIT
+go run ./src/api-spec-gen --output-dir "$RUN_DIR/generated-api"
+cp -- "$RUN_DIR/generated-api/openapi.json" src/swagger/openapi.json
+cp -- "$RUN_DIR/generated-api/schema.graphql" src/graphql/schema.graphql
+go run ./src/api-spec-check
+rm -r -- "$RUN_DIR"
+```
+
+The OpenAPI endpoint
 serves the embedded JSON with the request's resolved server URL, and the
-GraphQL page renders the embedded introspection document and query inventory.
+GraphQL page renders the embedded SDL schema and query inventory.
 Some flexible payloads and failure responses remain generic, and several
 operations can use more useful response examples.
 Swagger lists every annotated operation and provides browser controls to
@@ -517,7 +539,6 @@ Server-rendered HTML. Every one of these works with JavaScript disabled.
 | `GET https://csj.lol/{slug}` | Redirect to the destination |
 | `GET https://csj.lol/{slug}/stats` | Click analytics page |
 | `GET https://csj.lol/list` | Public paginated listing of all links |
-| `GET https://csj.lol/server` | Redirects to `/server/about` |
 | `GET https://csj.lol/server/about` | About page |
 | `GET https://csj.lol/server/help` | Help page |
 | `GET https://csj.lol/server/help/mcp` | MCP connection guide |
@@ -576,9 +597,11 @@ Server-rendered HTML. Every one of these works with JavaScript disabled.
 | `GET https://csj.lol/api/autodiscover` | Server and available CLI update metadata |
 | `GET https://csj.lol/cli/binaries/{project}-cli-{os}-{arch}` | Download a verified CLI build from `{data_dir}/cli/` (public unless `cli.binary_download.require_auth` is enabled) |
 
-Two routes are conditional: `/server/ccpa` exists only when
-`server.privacy.data.sold` is true, and `/server/dpo` only when compliance
-settings or a configured DPO name require it.
+Some routes are conditionally mounted. The root `/healthz` alias requires
+`server.healthz.root.enabled`; `/server/ccpa` requires
+`server.privacy.data.sold`; and `/server/dpo` requires compliance settings or a
+configured DPO name. Feature-gated pages are linked and registered only while
+their enabling condition is true.
 
 A trailing slash on any path other than the root redirects once to the
 canonical path with `301`.

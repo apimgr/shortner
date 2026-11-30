@@ -195,6 +195,10 @@ The primary-token cookie name is the fixed IDEA.md project variable
 and its configured lifetime slides forward on valid use. `idle_purge_days: 0`
 disables idle purging; owners with links are never purged.
 
+When `server.seo.og_image` is empty, Shortner uses its embedded default social
+card. See [Artwork and Static Assets](assets.md) for the bundled asset
+inventory.
+
 ### Database
 
 ```yaml
@@ -587,15 +591,17 @@ protocol maximum of 50,000 URLs per sitemap page is always enforced.
 associate image assets with links.
 
 Public HTML pages emit route-specific robots directives, canonical URLs,
-Open Graph and Twitter metadata, and JSON-LD. SEO verification values are
-validated before rendering; invalid entries are omitted with a startup
-warning. `canonical` overrides the request origin, `noindex` adds the
-`X-Robots-Tag` header across responses, and disabled Open Graph or Twitter
-settings omit their tag groups. Same-origin image paths are expanded to request-specific absolute
-URLs. Remote branding images are fetched over HTTPS with DNS, redirect,
-content-type, and size checks, then served from a daily cache on the same
-origin. Logo, favicon, and OpenGraph variants are resized locally, so Tor and
-I2P visitors do not contact third-party image hosts.
+Open Graph and Twitter metadata, and JSON-LD. The embedded Shortner artwork is
+the default Open Graph image when `server.seo.og_image` is empty. SEO
+verification values are validated before rendering; invalid entries are
+omitted with a startup warning. `canonical` overrides the request origin,
+`noindex` adds the `X-Robots-Tag` header across responses, and disabled Open
+Graph or Twitter settings omit their tag groups. Same-origin image paths are
+expanded to request-specific absolute URLs. Remote branding images are fetched
+over HTTPS with DNS, redirect, content-type, and size checks, then served from a
+daily cache on the same origin. Logo, favicon, and OpenGraph variants are
+resized locally, so Tor and I2P visitors do not contact third-party image
+hosts.
 
 Logo variants preserve their aspect ratio at 200px and 50px widths. Favicon
 variants (16, 32, 48, 180, 192, and 512 square pixels) fit inside a transparent

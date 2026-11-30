@@ -23,7 +23,11 @@
 | Is `/server/metrics` public API metadata? | No; it is internal. | PART 20 |
 
 ## QUICK REFERENCE
-Generate embedded OpenAPI after schema/annotation changes; update route coverage and prose docs with every API change.
+For an intentional API change, generate candidates under
+`$PROJECT_TMP_DIR/runs/{run-id}/generated-api/`, review them, then promote the
+snapshots. Builds, tests, and provider workflows only compare candidates with
+the committed OpenAPI and GraphQL snapshots; update route coverage,
+server-rendered pages, and prose docs with every API change.
 
 ---
 For complete details, see AI.md PART 13, 14, 15
