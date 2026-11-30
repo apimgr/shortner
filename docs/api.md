@@ -125,6 +125,12 @@ primary `owner_token`; later resources created with that token belong to
 the same owner and do not return another token. Metrics credentials use
 the `mtr_` prefix.
 
+Every `GET` route also accepts `HEAD`. It uses the same route, authentication,
+status, and representation headers as `GET`, with no response body. `HEAD`
+does not issue or rotate tokens, refresh cookies, or trigger build-cache purge
+behavior. CORS and `Allow` method lists include `HEAD` wherever `GET` is
+available.
+
 A token may be supplied through any of the following, checked in order,
 first found wins:
 
@@ -139,11 +145,14 @@ first found wins:
 9. `?token={token}` in the query string
 
 Token management is available in the browser at `/server/preferences/tokens`.
-When no owner token is present, `POST https://csj.lol/server/preferences/token/create`
+When no valid owner cookie is present, `POST https://csj.lol/server/preferences/token/create`
 issues a primary token and redirects back to the page; restore accepts a
-primary token through `POST https://csj.lol/server/preferences/token/restore`. The page
-supports reveal, rotate, linked-token create/update/revoke, and primary revoke.
-Primary revoke deletes the owner, its linked tokens, and its resources.
+primary token through `POST https://csj.lol/server/preferences/token/restore`.
+The page's ordinary `GET` only lists masked tokens; explicit POST actions
+reveal, rotate, create, or revoke tokens. A reveal is shown for that page load
+and becomes masked again on the next ordinary visit. The owner token is never
+stored in JavaScript-readable browser storage. Primary revoke deletes the
+owner, its linked tokens, and its resources.
 
 The API mirrors primary-token issue and revoke at
 `POST https://csj.lol/api/{api_version}/server/preferences/tokens/primary` and
@@ -441,16 +450,18 @@ Every field is safe for anyone to see. Response:
   "features": {
     "tor": { "enabled": false, "running": false, "state": "disabled", "status": "disabled", "hostname": "" },
     "i2p": { "enabled": false, "running": false, "state": "disabled", "status": "disabled", "hostname": "", "provider": "none" },
-    "geoip": true
+    "geoip": "active"
   },
   "checks": {
     "database": "ok",
     "cache": "ok",
     "disk": "ok",
     "scheduler": "ok",
+    "geoip_asn": "ok",
     "geoip_country": "ok",
-    "blocklist_ads": "ok",
-    "data_countries": "degraded"
+    "geoip_city_ipv4": "ok",
+    "geoip_city_ipv6": "ok",
+    "cve_nvd": "degraded"
   },
   "stats": {
     "requests_total": 10000,
@@ -464,6 +475,15 @@ Every field is safe for anyone to see. Response:
 Tor starts when a Tor binary is available. I2P is opt-in on hosts and enabled
 by default in containers; its status reports startup, health, or provider
 unavailability.
+
+`features.geoip` is always the literal `active`; dataset availability is
+reported only by checks. Each enabled GeoIP database has its own check; city
+IPv4 and IPv6 are independent. Missing GeoIP and other fail-open enrichment
+data reports `degraded`. `cve_nvd` is always reported and `trivy_db` is
+included only when Trivy data is enabled; CVE data without a valid copy
+reports `error`. Stale or failed data with a usable last-good copy reports
+`degraded`. These noncritical dataset states keep the overall service
+`degraded` rather than preventing startup.
 
 The plain-text form flattens the same fields, one `key: value` per line,
 in a fixed order: `project.*`, `status`, optional restart and maintenance

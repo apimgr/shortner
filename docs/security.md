@@ -104,6 +104,12 @@ The owner can restore it on another browser and reveal it on the token
 management page. Each owner's links reference the owner identity, so token
 rotation does not change resource ownership.
 
+The owner token itself never expires; the HttpOnly browser cookie has its own
+sliding lifetime. Page loads do not issue or rotate tokens. Token creation,
+restore, reveal, rotation, and revocation use explicit POST actions. Raw owner
+tokens are not saved to localStorage, sessionStorage, IndexedDB, or other
+JavaScript-readable storage.
+
 Bearer credentials use `adm_`, `own_`, or `mtr_` plus 32 base62 characters.
 Tokens are looked up by **SHA-256 hash** and owner-token encrypted copies
 support the explicit reveal action. Raw values never appear in logs or token-list
@@ -351,12 +357,27 @@ Origin (or Referer), submitted email domains, and URL-valued request inputs;
 they do not inspect the server's Host header or perform reverse DNS.
 
 Each source has a health check named `blocklist_{id}`. A source that has
-never loaded reports `error`; a cached source older than 72 hours reports
-`degraded`. A failed refresh also reports `degraded` while its last good
-copy remains active. Each source's `{id}.last_updated` marker records its
-own last successful refresh, so another feed's update cannot make a stale
-source appear current after restart. A degraded or unavailable feed does not
+never loaded reports `degraded` because blocklists fail open; a cached source
+older than 72 hours also reports `degraded`. A failed refresh reports
+`degraded` while its last good copy remains active. Each source's
+`{id}.last_updated` marker records its own last successful refresh, so another
+feed's update cannot make a stale source appear current after restart. A
+degraded or unavailable feed does not
 make the service unhealthy, but it is visible in `/server/healthz`.
+
+GeoIP has one health check per enabled database: `geoip_asn`,
+`geoip_country`, `geoip_city_ipv4`, and `geoip_city_ipv6`. City IPv4 and IPv6
+update independently. Each database has its own `{database}.last_updated`
+marker; a missing usable GeoIP database reports `degraded`, as GeoIP fails
+open. A failed or stale database with a last-known-good copy also reports
+`degraded`. These noncritical
+data checks leave the service running and make its overall health `degraded`.
+The daily CVE check uses `cve_nvd` and, when enabled, `trivy_db`. A missing
+usable copy reports `error`; a stale copy or failed refresh with a usable
+last-good copy reports `degraded`. Each NVD page request, including its body
+read, has a five-minute deadline. The scheduler's task deadline bounds the
+whole update. These noncritical checks keep the service running and make its
+overall health `degraded`.
 
 ## Current Limitation
 

@@ -413,9 +413,16 @@ translated strings stored by the first page load; there is no static
 Service workers require HTTPS in browsers. The install prompt, iOS install
 instructions, user-confirmed update prompt, and online/offline indicator
 enhance the pages. The worker caches version-stamped static assets and only
-HTML navigations explicitly marked `X-Offline-Cache: public`; it removes a
-cached copy when a later response is private, fails, or redirects. Forms and
-personalized pages stay network-only, and API responses are always network-only.
+HTML navigations explicitly marked `X-Offline-Cache: public`. The current
+public-page set is the link list and stats pages, security information and
+acknowledgments, and the DPO contact page. Eligible responses remain
+`Cache-Control: no-store` and include `Vary: Cookie, Accept-Language`; the
+Cache API honors those values so each stored copy matches its request's
+preference cookies and language. A cache miss for a different variant shows
+the synthesized offline page. Authenticated pages, pages with their own forms,
+and other personalized pages stay network-only. A later private response
+removes all cached variants of that URL, and API responses are always
+network-only.
 Background Sync is not implemented because this product has no offline
 actions to replay. GeoIP is implemented for country enrichment and optional
 country blocking as described above.

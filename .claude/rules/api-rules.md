@@ -14,6 +14,11 @@
 - Validate requests and return the exact error/status formats required by PART 14.
 - Keep reporting API media types specific: `csp` accepts `application/csp-report`; `nel` and `default` accept `application/reports+json`; expose the parameterized route and its enum in OpenAPI.
 - Keep REST, GraphQL, Swagger UI/spec, and documented API surfaces synchronized.
+- Every GET route also accepts HEAD with the same resolution, authentication, redirect, status, and representation headers, but no body or product-state/cookie/build-purge side effects. Include HEAD in Allow and CORS method lists.
+- Report each enabled GeoIP database independently, including city IPv4 and IPv6, and report `cve_nvd` plus optional `trivy_db`. Missing GeoIP and other fail-open enrichment data is `degraded`; CVE data with no valid copy is `error`. Stale last-good data or update failures are `degraded`.
+- `features.geoip` is always the literal string `active`; dataset availability appears only in `checks.geoip_*`.
+- `/server/healthz` reads cached probe and dataset results. Refresh core probes every 30 seconds, dataset checks no more than once per 60 seconds, and refresh affected dataset statuses after a data update; requests never probe or parse datasets.
+- Bound each NVD page request, including response-body reads, to five minutes; the scheduler deadline bounds the complete update.
 - Apply SSL/TLS and certificate behavior from PART 15 without weakening overlay rules.
 
 ## KEY DECISIONS (pre-answered)
@@ -21,6 +26,7 @@
 |---|---|---|
 | Where are versioned routes? | `/api/{api_version}/...` with only specified aliases. | PART 14 |
 | Is `/server/metrics` public API metadata? | No; it is internal. | PART 20 |
+| Does GET imply HEAD? | Yes; HEAD matches GET metadata and has no body or state side effects. | PART 14 |
 
 ## QUICK REFERENCE
 For an intentional API change, generate candidates under

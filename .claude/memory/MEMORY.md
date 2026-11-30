@@ -1,5 +1,7 @@
 ---
-name: shortner-memory
-description: Index of project-specific durable knowledge; no entries yet.
+name: shortner project memory
+description: Index of durable project-specific knowledge
 type: project
 ---
+
+No project-specific memory entries have been recorded yet.

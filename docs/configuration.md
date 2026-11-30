@@ -192,8 +192,9 @@ The primary owner token is issued when a new anonymous owner is created.
 Linked tokens can be named and given an expiry from the owner-token page.
 The primary-token cookie name is the fixed IDEA.md project variable
 `shortner_owner_token_zgnygola`. It is HttpOnly, Secure, SameSite=Strict,
-and its configured lifetime slides forward on valid use. `idle_purge_days: 0`
-disables idle purging; owners with links are never purged.
+and its configured browser-cookie lifetime slides forward on valid owner-cookie
+use. The primary token itself never expires. `idle_purge_days: 0` disables
+idle purging; owners with links are never purged.
 
 When `server.seo.og_image` is empty, Shortner uses its embedded default social
 card. See [Artwork and Static Assets](assets.md) for the bundled asset
@@ -744,6 +745,7 @@ I2P health tasks are added when those networks are enabled:
 | `token_cleanup` | every 15 minutes | Active |
 | `log_rotation` | daily at 00:00 UTC | Active; this task always uses UTC regardless of `server.scheduler.timezone` |
 | `healthcheck_self` | every 5 minutes | Active |
+| `health_refresh` | every 30 seconds | Active — refreshes the cached health probes and registered dataset checks |
 | `disk_check` | every 5 minutes | Active |
 | `database_check` | every minute | Active — probes both database handles and triggers the database outage notification |
 | `ssl_renewal` | daily at 03:00 | Active — checks the renewal window and sends alerts |
@@ -763,6 +765,12 @@ pretending to succeed. NVD data is stored under `data.security_dir/cve/`;
 `data.cve.api_key` is kept in `secrets.yml`, and Trivy updates are opt-in via
 `data.trivy.enabled`. See [CLI Reference](cli.md#scheduler) for management
 commands.
+
+Each NVD page request, including reading its response body, has a five-minute
+timeout. The configured scheduler task deadline bounds the complete update.
+Health reports `cve_nvd` and, when Trivy is enabled, `trivy_db`; a dataset with
+no valid copy reports `error`, while a failed or stale update with a usable
+last-known-good copy reports `degraded` without stopping the server.
 
 ## GeoIP
 
@@ -785,8 +793,11 @@ metadata, and a known public-address lookup before atomic replacement; it does
 not use the upstream `.sha256` files. Failed updates keep the last good file
 and mark the affected dataset degraded. If no valid file exists, GeoIP remains
 unavailable and does not prevent server startup. The MMDB `build_epoch`
-identifies each database build, and `.last_updated` records a successful
-refresh time. The built-in `geoip_update` task refreshes them weekly.
+identifies each database build. Each database has its own
+`{database}.last_updated` freshness marker; City IPv4 (`city_ipv4`) and City
+IPv6 (`city_ipv6`) are checked and updated independently. The health endpoint
+reports `geoip_city_ipv4` and `geoip_city_ipv6` separately. The built-in
+`geoip_update` task refreshes them weekly.
 `deny_countries` and
 `allow_countries` take ISO 3166-1 alpha-2 codes and drive optional
 country-blocking middleware. GeoIP is also what populates the country and

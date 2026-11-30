@@ -17,6 +17,8 @@
 - Source about/help content from IDEA.md and render accurate privacy, terms, contact, and status pages.
 - Ensure all core forms and routes work without JavaScript.
 - Protect mutating browser forms with the signed double-submit CSRF token bound to the current owner-cookie context; validate canonical encoding, size, cookie equality, and MAC in constant time.
+- Cache only identical public navigation pages when the server marks them `X-Offline-Cache: public`; preserve and honor `Vary: Cookie, Accept-Language`, never ignore Vary, remove stale URL entries when a response is ineligible, and synthesize the offline response on a variant miss.
+- Keep owner and operator credentials out of JavaScript-readable storage; token reveal is an explicit one-use POST flow, and HEAD must not issue, reveal, refresh, or rotate credentials.
 - Keep generated runtime CSS limited to valid accent variables and non-default toast settings, and never use inline styles to inject branding values.
 
 ## PAGE CONTENT SOURCING
