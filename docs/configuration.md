@@ -604,7 +604,7 @@ expanded to request-specific absolute URLs. Remote branding images are fetched
 over HTTPS with DNS, redirect, content-type, and size checks, then served from a
 daily cache on the same origin. Logo, favicon, and OpenGraph variants are
 resized locally, so Tor and I2P visitors do not contact third-party image
-hosts.
+services.
 
 Logo variants preserve their aspect ratio at 200px and 50px widths. Favicon
 variants (16, 32, 48, 180, 192, and 512 square pixels) fit inside a transparent
@@ -964,7 +964,7 @@ kept at their last good copy when an update fails, and the check reports
 degraded while serving that copy. Feeds older than 72 hours are also degraded
 in health output. IP feeds exclude private, trusted,
 loopback, link-local, and CGNAT ranges. Domain feeds match submitted URL and
-email hosts plus the request Origin (or Referer when Origin is absent).
+email servers plus the request Origin (or Referer when Origin is absent).
 
 ## Notifications
 

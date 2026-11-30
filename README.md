@@ -42,7 +42,7 @@ the originating IP anonymized for privacy-respecting analytics.
 - Built-in and configurable IP/domain threat feeds with scheduled refresh,
   atomic last-good updates, and per-feed health checks
 - Tor v3 hidden service when a Tor binary is available; I2P is on by default
-  in containers and opt-in on hosts
+  in containers and opt-in on bare metal and virtual machines
 - Single static server binary; overlay networking uses the bundled Tor and
   i2pd runtime packages in the container image
 - Companion `shortner-cli` with command-line, terminal, and optional native GUI interfaces

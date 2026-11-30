@@ -23,7 +23,7 @@ origin with your deployment URL when self-hosting.
 | Federation, OAuth/OIDC provider, machine identity | **None. Not implemented.** |
 | Swagger / OpenAPI / GraphQL | Available at `https://csj.lol/server/docs/swagger`, `https://csj.lol/server/docs/graphql`, `https://csj.lol/api/swagger`, and `https://csj.lol/api/graphql` |
 | Tor v3 hidden service | Available when a Tor binary is detected |
-| I2P eepsite | On by default in containers; opt-in on hosts; needs i2pd or a SAM provider |
+| I2P eepsite | On by default in containers; opt-in on bare metal and virtual machines; needs i2pd or a SAM provider |
 | PGP key management | Available through the maintenance CLI |
 
 ## Metrics

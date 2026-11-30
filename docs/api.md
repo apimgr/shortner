@@ -472,9 +472,9 @@ Every field is safe for anyone to see. Response:
 ```
 
 `checks.tor` and `checks.i2p` are omitted unless those features are enabled.
-Tor starts when a Tor binary is available. I2P is opt-in on hosts and enabled
-by default in containers; its status reports startup, health, or provider
-unavailability.
+Tor starts when a Tor binary is available. I2P is opt-in on bare metal and
+virtual machines, and enabled by default in containers; its status reports
+startup, health, or provider unavailability.
 
 `features.geoip` is always the literal `active`; dataset availability is
 reported only by checks. Each GeoIP database has its own check; city
