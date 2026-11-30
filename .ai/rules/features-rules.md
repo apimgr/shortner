@@ -1,0 +1,34 @@
+# Features Rules (PART 17, 18, 19, 20, 21, 22)
+
+⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
+
+## CRITICAL - NEVER DO
+- Never add premium tiers, license keys, paywalls, or feature gating.
+- Never use external cron or duplicate the built-in scheduler.
+- Never expose internal metrics outside their specified loopback/internal visibility.
+- Never weaken backup encryption, restore validation, or update integrity checks.
+
+## CRITICAL - ALWAYS DO
+- Keep notifications, scheduler jobs, GeoIP, metrics, backups, and updates complete and configurable as specified.
+- Use the built-in scheduler for periodic tasks and make task execution safe to retry.
+- Run log rotation on its fixed UTC schedule regardless of `server.scheduler.timezone`.
+- Encrypt backups using the specified password-based protection and verify before restore.
+- Daily and hourly incrementals each occupy one rolling slot and may protect different base fulls; neither consumes a count-retention slot. Size pruning counts all files but preserves both incrementals and both named bases, logging the specified warning if the protected sets alone exceed the target.
+- Keep update downloads, checksums/signatures, and release metadata validated.
+- `server.update.branch` controls the server's update channel and the CLI release channel advertised by autodiscover; the client itself follows its configured server.
+- Release checksum manifests cover every other staged asset, excluding both checksum manifests, and are generated from one captured asset list.
+- Keep feature settings, localized UI, docs, and tests synchronized.
+
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|---|---|---|
+| External cron? | No, use the built-in scheduler. | PART 18 |
+| Is log rotation timezone-configurable? | No; it is evaluated in UTC. | PART 11, 18 |
+| What does `max_total_size` cap? | A target after count retention; protected incremental restore sets are retained even when they exceed it. | PART 21 |
+| Paid feature tiers? | No, all features are free and available. | PART 1 |
+
+## QUICK REFERENCE
+Feature changes cross config, storage, scheduler, security, i18n, pages, docs, and API surfaces as applicable.
+
+---
+For complete details, see AI.md PART 17, 18, 19, 20, 21, 22

@@ -397,7 +397,7 @@ No authentication.
 **already anonymized** — the last IPv4 octet, or the last 80 bits of an
 IPv6 address, is zeroed before the record is written, so the full address
 was never stored. `country` and `region` come from GeoIP and are omitted
-when GeoIP is disabled or the address is not found.
+when the address is not found.
 
 Clicks from recognized bot user agents are not counted at all.
 
@@ -477,7 +477,7 @@ by default in containers; its status reports startup, health, or provider
 unavailability.
 
 `features.geoip` is always the literal `active`; dataset availability is
-reported only by checks. Each enabled GeoIP database has its own check; city
+reported only by checks. Each GeoIP database has its own check; city
 IPv4 and IPv6 are independent. Missing GeoIP and other fail-open enrichment
 data reports `degraded`. `cve_nvd` is always reported and `trivy_db` is
 included only when Trivy data is enabled; CVE data without a valid copy

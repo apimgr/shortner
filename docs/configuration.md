@@ -779,17 +779,16 @@ last-known-good copy reports `degraded` without stopping the server.
 ```yaml
 server:
   geoip:
-    enabled: true
-    dir: ""
     deny_countries: []
     allow_countries: []
-    databases:
-      asn: true
-      country: true
-      city: true
+    unknown_behavior: allow
+    tor_behavior: allow
+    presets: {}
+    content_restrictions: {}
 ```
 
-Databases are downloaded from the `latest` sapics/ip-location-db GitHub release
+GeoIP is always active. The ASN, Country, and City databases are stored under
+`{data_dir}/security/geoip` and downloaded from the `latest` sapics/ip-location-db GitHub release
 assets on first run in the background. The server validates each MMDB's type,
 metadata, and a known public-address lookup before atomic replacement; it does
 not use the upstream `.sha256` files. Failed updates keep the last good file
@@ -800,10 +799,13 @@ identifies each database build. Each database has its own
 IPv6 (`city_ipv6`) are checked and updated independently. The health endpoint
 reports `geoip_city_ipv4` and `geoip_city_ipv6` separately. The built-in
 `geoip_update` task refreshes them weekly.
-`deny_countries` and
-`allow_countries` take ISO 3166-1 alpha-2 codes and drive optional
-country-blocking middleware. GeoIP is also what populates the country and
-region fields in click analytics. See
+`deny_countries` and `allow_countries` take ISO 3166-1 alpha-2 codes.
+`unknown_behavior` and `tor_behavior` default to `allow`; `presets` contains
+operator-authored reusable country lists and never applies them automatically.
+`content_restrictions` maps country codes or `UNKNOWN`/`TOR` to immutable IDs
+such as `link:123`; it filters matching public link data, including redirects,
+analytics, and API/GraphQL reads. GeoIP also populates country and region in
+click analytics. See
 [Integrations](integrations.md#geoip).
 
 ## Metrics
@@ -897,6 +899,12 @@ Valid branches are `stable`, `beta`, and `devel`. With `auto_install`
 off — the default — the `update_check` task only notifies. `defer_days`
 (0–365) makes the scheduled check ignore releases younger than that many
 days; an explicit `shortner --update` bypasses the defer window.
+With automatic installation enabled, only a Unix server started as root
+stages an update as its service user and exits with status 75 so a supported
+supervisor restarts it. Root then fetches the release checksum again before
+replacing the binary. User-mode servers and Windows services notify operators
+with a manual update command instead. OpenRC and SysV installations apply a
+staged update on the next start or explicit service restart.
 `cli_min_version` is returned by
 `https://csj.lol/api/autodiscover` and is empty by default, so no minimum CLI
 version is enforced.
@@ -991,6 +999,8 @@ server:
         scheduler_error: true
         update_available: false
         update_installed: true
+        update_failed: true
+        update_staged: true
         maintenance_recovered: false
     disk_low:
       enabled: true

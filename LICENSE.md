@@ -26,6 +26,9 @@ The following favicon, PWA icon, and iOS splash-screen files are original
 project content owned by casjay and released under the MIT License above. These
 files have no third-party source or separate license:
 
+- `src/server/static/icons/shortner-mark.svg`
+- `src/server/static/images/shortner-og.svg`
+- `src/server/static/splash/iphone-splash.svg`
 - `src/server/static/favicon.ico`
 - `src/server/static/icons/apple-touch-icon.png`
 - `src/server/static/icons/favicon-16.png`

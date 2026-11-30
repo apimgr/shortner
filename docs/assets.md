@@ -1,16 +1,18 @@
 # Artwork and Static Assets
 
-Shortner's bundled artwork is original project content. The source SVG files
-are the editable masters; PNG and ICO files are generated runtime variants
-embedded in the server binary.
+Shortner's bundled artwork is original project content, owned by casjay and
+released under the MIT License in `LICENSE.md`. The source SVG files are the
+editable masters; PNG and ICO files are generated runtime variants embedded in
+the server binary. Every item in the inventory below is covered by that license
+and has no third-party source.
 
 ## Brand artwork
 
-| Asset ID | Category and accents | Master file | Master format, size, bytes | Approval and QA |
-|----------|----------------------|-------------|--------------------------|-----------------|
-| `shortner-mark` | App mark; cyan, electric blue, navy, small violet accent | `src/server/static/icons/shortner-mark.svg` | SVG, 1024×1024, 3211 bytes | Generated project artwork; not claimed as canonical or formally approved. SVG XML parsed and rendered; every raster size reviewed in a contact sheet and representative smallest, standard, maskable, and Apple sizes inspected individually. |
-| `shortner-og` | Social card; cyan, electric blue, navy, white text, small violet accent | `src/server/static/images/shortner-og.svg` | SVG, 1200×630, 3349 bytes | Generated project artwork; not claimed as canonical or formally approved. SVG XML parsed and rendered; exact text checked at full size. |
-| `shortner-splash` | iPhone splash; cyan, electric blue, navy | `src/server/static/splash/iphone-splash.svg` | SVG, 1179×2556, 2066 bytes | Generated project artwork; not claimed as canonical or formally approved. SVG XML parsed and rendered; both raster sizes inspected. |
+| Asset ID | Category and accents | Master file | Master format, size, bytes | License | Approval and QA |
+|----------|----------------------|-------------|--------------------------|---------|-----------------|
+| `shortner-mark` | App mark; cyan, electric blue, navy, small violet accent | `src/server/static/icons/shortner-mark.svg` | SVG, 1024×1024, 3211 bytes | MIT; `LICENSE.md` | Generated project artwork; not claimed as canonical or formally approved. SVG XML parsed and rendered; every raster size reviewed in a contact sheet and representative smallest, standard, maskable, and Apple sizes inspected individually. |
+| `shortner-og` | Social card; cyan, electric blue, navy, white text, small violet accent | `src/server/static/images/shortner-og.svg` | SVG, 1200×630, 3349 bytes | MIT; `LICENSE.md` | Generated project artwork; not claimed as canonical or formally approved. SVG XML parsed and rendered; exact text checked at full size. |
+| `shortner-splash` | iPhone splash; cyan, electric blue, navy | `src/server/static/splash/iphone-splash.svg` | SVG, 1179×2556, 2066 bytes | MIT; `LICENSE.md` | Generated project artwork; not claimed as canonical or formally approved. SVG XML parsed and rendered; both raster sizes inspected. |
 
 ## Runtime files
 

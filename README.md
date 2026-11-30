@@ -231,14 +231,14 @@ Issues and feature requests: [GitHub Issues](https://github.com/apimgr/shortner/
 ## Development
 
 Prerequisites: Docker (all builds run in `casjaysdev/go:latest`, never on
-the host).
+the local machine).
 
 | Target | Description |
 |--------|-------------|
 | `make build` | build debug binaries for all 8 target platforms |
 | `make test` | run lint, vulnerability, coverage, and basic binary checks |
 | `make release` | build production binaries, source archive, and checksums without publishing |
-| `make docker` | build the host-platform Docker image locally without pushing |
+| `make docker` | build the local-platform Docker image without pushing |
 | `make clean` | remove build artifacts |
 | `make help` | list the supported targets |
 

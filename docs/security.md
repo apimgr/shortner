@@ -365,7 +365,7 @@ feed's update cannot make a stale source appear current after restart. A
 degraded or unavailable feed does not
 make the service unhealthy, but it is visible in `/server/healthz`.
 
-GeoIP has one health check per enabled database: `geoip_asn`,
+GeoIP has one health check per database: `geoip_asn`,
 `geoip_country`, `geoip_city_ipv4`, and `geoip_city_ipv6`. City IPv4 and IPv6
 update independently. Each database has its own `{database}.last_updated`
 marker; a missing usable GeoIP database reports `degraded`, as GeoIP fails

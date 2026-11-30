@@ -9,12 +9,12 @@ and `.claude/rules/*.md` are condensed quick references to `AI.md`.
 ## Prerequisites
 
 - **Docker** — every build, test, and lint run happens inside a container.
-  Never build on the host.
+  Never build on the local machine.
 - **Make** — local development only. CI/CD never invokes `make`; the
   workflows use explicit `go` commands.
 - **Go** — supplied by the `casjaysdev/go:latest` toolchain image. The
   module targets the latest stable Go (`go 1.26` in `go.mod`); no Go
-  installation is required on the host.
+  installation is required on the local machine.
 
 ## Repository Layout
 
@@ -43,6 +43,12 @@ Key packages under `src/`:
 | `apperr` | Canonical error envelope and HTTP status mapping |
 | `applog` | Log formatters, file logger, audit logger, in-memory ring buffer |
 | `notify` | Email templates, SMTP detection, RFC 5322 message sending |
+
+Built-in email templates reference `email.<event>.subject` and
+`email.<event>.body` keys in the embedded locale catalog. Operator messages use
+`server.i18n.default_language`; unsupported or untranslated keys resolve to
+English. Custom files in `template/email/` may use the same `{{t:key}}`
+notation or literal text, and are reloaded for every send.
 | `scheduler` | Internal cron-equivalent task scheduler |
 | `geoip` | Offline GeoIP lookup and database updates |
 | `metrics` | Prometheus registry and instrumented collectors |
@@ -50,6 +56,10 @@ Key packages under `src/`:
 | `updater` | Self-update over GitHub Releases |
 | `service` | Privilege escalation, system account, init-system integration |
 | `certmgr`, `fqdn` | Certificate lookup/ACME and FQDN resolution |
+
+The HTTP handler caps active request work at `max(2, runtime.NumCPU())` and
+returns a translated `429` when all worker slots are busy. Idle keep-alive
+connections do not hold worker slots.
 
 ## Build
 
@@ -67,7 +77,7 @@ All build and test `make` targets run inside `casjaysdev/go:latest` with
 | `make build` | Build debug binaries for all 8 target platforms into `$PROJECT_TMP_DIR/go/bin/` |
 | `make test` | Run lint and vulnerability checks, Go tests with the 60% coverage gate, then `tests/run_tests.sh` |
 | `make release` | Build production binaries, source archive, and checksums in `$PROJECT_TMP_DIR/go/release/`; it does not tag or publish |
-| `make docker` | Build the host-platform container image locally without pushing |
+| `make docker` | Build the local-platform container image without pushing |
 | `make clean` | Remove `$PROJECT_TMP_DIR/go/bin/` and `$PROJECT_TMP_DIR/go/release/` |
 | `make help` | List the supported targets (also the default target) |
 
@@ -142,7 +152,7 @@ docker run --rm --no-healthcheck \
 ```
 
 The server runs inside a disposable `alpine:latest` container; never execute
-the project binary directly on the host. On first run it creates `server.yml`
+the project binary directly on the local machine. On first run it creates `server.yml`
 and private `secrets.yml` under `RUN_DIR/config`, generates the operator
 token, and prints the startup banner. See
 [Configuration](configuration.md) for platform paths. Stop the container with
@@ -169,6 +179,7 @@ The shell entry points in `tests/` layer integration testing on top:
 | `tests/docker.sh` | Builds the server and client in `casjaysdev/go:latest`, then runs the binary suite inside a disposable `alpine:latest` container. The shipped image contract is checked after an image build and in CI. |
 | `tests/incus.sh` | Same suite inside `images:debian/trixie`, plus a real systemd service install/uninstall lifecycle |
 | `tests/suite.sh` | The shared in-container suite (binary info, first run, health, content negotiation, well-known, frontend pages, link CRUD, redirect/410/404, stats, token authorization, the `shortner-cli` client, rate limiting) |
+| `tests/docs-test.sh` | Strict MkDocs Material build with output in a project-scoped temporary directory |
 | `tests/test_content_negotiation.sh` | Standalone negotiation matrix against any running instance |
 | `tests/e2e.sh` + `tests/e2e/` | chromedp browser suite behind the `e2e` build tag; standalone, never invoked by `run_tests.sh` |
 
@@ -182,6 +193,25 @@ directory. The shared Go caches use `$PROJECT_TMP_DIR/go/mod/` and
 ```bash
 bash tests/e2e.sh
 ```
+
+The 500,000-connection capacity and 24-hour resource soak is a separate,
+manual Docker test:
+
+```bash
+bash tests/performance-test.sh
+```
+
+It starts the real server handler in a separate process inside the Go toolchain
+container, opens 500,000 keep-alive connections, and checks that the server
+retains them, answers a probe within 10 seconds, keeps goroutine counts within
+1%, and keeps Go runtime memory within 20% of its post-load baseline. The
+test-only server uses a 26-hour idle timeout so the 24-hour soak can measure
+idle keep-alive connections without changing the production default. The
+container is limited to 32 GiB and four CPUs by default; the run directory is
+removed when the test exits. `SHORTNER_PERF_CONNECTIONS` cannot be set below
+500,000. `SHORTNER_PERF_HOLD`, `SHORTNER_PERF_IDLE_TIMEOUT`,
+`SHORTNER_PERF_MEMORY`, and `SHORTNER_PERF_CPUS` allow longer or more demanding
+manual runs.
 
 ## Linting
 

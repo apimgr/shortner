@@ -112,19 +112,18 @@ counter state. I2P metrics are not defined by the current AI.md contract.
 
 ## GeoIP
 
-GeoIP is used for two things: enriching click analytics with a country and
-region, and optional country-based access blocking.
+GeoIP enriches click analytics with a country and region. Operator policy can
+also block request countries or restrict selected public content IDs.
 
 ```yaml
 server:
   geoip:
-    enabled: true
     deny_countries: []
     allow_countries: []
-    databases:
-      asn: true
-      country: true
-      city: true
+    unknown_behavior: allow
+    tor_behavior: allow
+    presets: {}
+    content_restrictions: {}
 ```
 
 Databases are `.mmdb` files downloaded from the `latest` GitHub release assets
@@ -179,7 +178,7 @@ order:
 2. `172.17.0.1` — the Docker bridge gateway
 3. The default gateway address (Linux)
 4. The detected FQDN
-5. The host's global IPv4 address
+5. The machine's global IPv4 address
 6. `mail.{fqdn}`
 7. `smtp.{fqdn}`
 
@@ -254,7 +253,12 @@ submission. Security reports use their dedicated encrypted reporting flow.
 The updater queries the GitHub Releases API for `apimgr/shortner`,
 selecting from the `stable`, `beta`, or `devel` channel. The downloaded
 artifact's SHA-256 is verified against the release's `sha256.txt` before
-anything is replaced. See [CLI Reference](cli.md#update).
+anything is replaced. The asset size must match the release metadata and may
+not exceed 512 MiB; staged release metadata is limited to 4 KiB. Scheduled
+automatic updates are staged by the service user; root independently retrieves
+the official size and checksum before applying them on restart. User-mode
+servers and Windows services only notify operators with the manual command.
+See [CLI Reference](cli.md#update).
 
 Other outbound connections include GeoIP database downloads, ACME
 issuance, GitHub release checks, Tor bootstrap, and configured SMTP
@@ -410,8 +414,9 @@ The server serves an embedded manifest at `/manifest.json` and a root-scoped
 service worker at `/sw.js`. The worker synthesizes its offline document from
 translated strings stored by the first page load; there is no static
 `/offline.html` route or asset.
-Service workers require HTTPS in browsers. The install prompt, iOS install
-instructions, user-confirmed update prompt, and online/offline indicator
+Service workers require HTTPS in browsers. The install prompt and iOS install
+instructions appear in the page body's install section, never in the header or
+footer. The user-confirmed update prompt and online/offline indicator also
 enhance the pages. The worker caches version-stamped static assets and only
 HTML navigations explicitly marked `X-Offline-Cache: public`. The current
 public-page set is the link list and stats pages, security information and

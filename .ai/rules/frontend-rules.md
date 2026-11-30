@@ -1,0 +1,36 @@
+# Frontend Rules (PART 16)
+
+⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
+
+## CRITICAL - NEVER DO
+- Never use client-side rendering, SPA routing, or JavaScript for core functionality.
+- Never put business logic in JavaScript or inline CSS/JavaScript.
+- Never use placeholder, stub, or “coming soon” server pages.
+- Never let long tokens, hashes, or addresses break mobile layouts.
+
+## CRITICAL - ALWAYS DO
+- Render pages with Go templates and progressively enhance forms and interactions.
+- Use mobile-first responsive CSS and WCAG 2.1 AA accessible markup.
+- Use the documented mobile-first breakpoints at 640px, 768px, 1024px, and 1280px.
+- Format visible dates with the locale catalog and request-aware timezone helper; Tor pages use UTC.
+- Keep touch targets at least 44x44px and provide keyboard-visible focus.
+- Render the PWA install control and iOS install instructions only in the page body's install section, never in the header or footer.
+- Source about/help content from IDEA.md and render accurate privacy, terms, contact, and status pages.
+- Ensure all core forms and routes work without JavaScript.
+- Protect mutating browser forms with the signed double-submit CSRF token bound to the current owner-cookie context; validate canonical encoding, size, cookie equality, and MAC in constant time.
+- Cache only identical public navigation pages when the server marks them `X-Offline-Cache: public`; preserve and honor `Vary: Cookie, Accept-Language`, never ignore Vary, remove stale URL entries when a response is ineligible, and synthesize the offline response on a variant miss.
+- Keep owner and operator credentials out of JavaScript-readable storage; token reveal is an explicit one-use POST flow, and HEAD must not issue, reveal, refresh, or rotate credentials.
+- Keep generated runtime CSS limited to valid accent variables and non-default toast settings, and never use inline styles to inject branding values.
+
+## PAGE CONTENT SOURCING
+| Page | Source |
+|---|---|
+| About/help | IDEA.md, real routes and examples |
+| Privacy | Built-in privacy text plus documented deployment facts/config |
+| Terms/contact | Configured page and contact settings with valid defaults |
+
+## QUICK REFERENCE
+Any page change requires SSR, no-JS, mobile, keyboard, contrast, and translation review.
+
+---
+For complete details, see AI.md PART 16

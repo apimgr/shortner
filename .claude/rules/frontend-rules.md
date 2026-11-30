@@ -14,6 +14,7 @@
 - Use the documented mobile-first breakpoints at 640px, 768px, 1024px, and 1280px.
 - Format visible dates with the locale catalog and request-aware timezone helper; Tor pages use UTC.
 - Keep touch targets at least 44x44px and provide keyboard-visible focus.
+- Render the PWA install control and iOS install instructions only in the page body's install section, never in the header or footer.
 - Source about/help content from IDEA.md and render accurate privacy, terms, contact, and status pages.
 - Ensure all core forms and routes work without JavaScript.
 - Protect mutating browser forms with the signed double-submit CSRF token bound to the current owner-cookie context; validate canonical encoding, size, cookie equality, and MAC in constant time.

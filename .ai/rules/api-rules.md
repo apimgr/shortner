@@ -1,0 +1,39 @@
+# API Rules (PART 13, 14, 15)
+
+⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
+
+## CRITICAL - NEVER DO
+- Never retain project-owned legacy endpoints, aliases, redirects, or deprecation shims when AI.md requires removal.
+- Never advertise internal-only metrics or control endpoints in OpenAPI, discovery, or public feature metadata.
+- Never let route handlers diverge from response envelopes, content negotiation, authentication, or status rules in AI.md.
+- Never redirect overlay HTTP requests to HTTPS or apply HSTS to them.
+
+## CRITICAL - ALWAYS DO
+- Keep health/version output and its exceptional schema exactly aligned with PART 13.
+- Register every public route in the route contract, OpenAPI, tests, and docs; exclude internal routes.
+- Validate requests and return the exact error/status formats required by PART 14.
+- Keep reporting API media types specific: `csp` accepts `application/csp-report`; `nel` and `default` accept `application/reports+json`; expose the parameterized route and its enum in OpenAPI.
+- Keep REST, GraphQL, Swagger UI/spec, and documented API surfaces synchronized.
+- Every GET route also accepts HEAD with the same resolution, authentication, redirect, status, and representation headers, but no body or product-state/cookie/build-purge side effects. Include HEAD in Allow and CORS method lists.
+- Report each enabled GeoIP database independently, including city IPv4 and IPv6, and report `cve_nvd` plus optional `trivy_db`. Missing GeoIP and other fail-open enrichment data is `degraded`; CVE data with no valid copy is `error`. Stale last-good data or update failures are `degraded`.
+- `features.geoip` is always the literal string `active`; dataset availability appears only in `checks.geoip_*`.
+- `/server/healthz` reads cached probe and dataset results. Refresh core probes every 30 seconds, dataset checks no more than once per 60 seconds, and refresh affected dataset statuses after a data update; requests never probe or parse datasets.
+- Bound each NVD page request, including response-body reads, to five minutes; the scheduler deadline bounds the complete update.
+- Apply SSL/TLS and certificate behavior from PART 15 without weakening overlay rules.
+
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|---|---|---|
+| Where are versioned routes? | `/api/{api_version}/...` with only specified aliases. | PART 14 |
+| Is `/server/metrics` public API metadata? | No; it is internal. | PART 20 |
+| Does GET imply HEAD? | Yes; HEAD matches GET metadata and has no body or state side effects. | PART 14 |
+
+## QUICK REFERENCE
+For an intentional API change, generate candidates under
+`$PROJECT_TMP_DIR/runs/{run-id}/generated-api/`, review them, then promote the
+snapshots. Builds, tests, and provider workflows only compare candidates with
+the committed OpenAPI and GraphQL snapshots; update route coverage,
+server-rendered pages, and prose docs with every API change.
+
+---
+For complete details, see AI.md PART 13, 14, 15

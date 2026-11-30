@@ -23,7 +23,7 @@ behaves correctly if you rename it.
 | `--debug` | Enable debug diagnostics |
 | `--mode {value}` | `production`, `development`, `dev`, or `debug` |
 | `--color {value}` | `auto` (default), `yes`, or `no` |
-| `--lang {code}` | Output language; defaults to the `LANG` environment |
+| `--lang {code}` | Output language; `--lang` overrides `server.i18n.default_language`, then `LC_ALL`/`LANG`, then English |
 | `--status` | Print server status and health; exits `0` if running, `1` if not |
 | `--daemon` | Run in the background (ignored inside containers) |
 | `--shell {value}` | Shell integration: `completions`, `init`, `help` |
@@ -55,6 +55,12 @@ configured or supplied with `--server`, it makes a bounded autodiscovery
 request and adds the server URL and version when reachable. It warns on a
 major-version difference; minor and patch differences do not trigger a
 warning. The local version remains available if the server cannot be reached.
+
+The client resolves output language in this order: `--lang`, `defaults.lang`
+in `cli.yml`, `LC_ALL`, `LANG`, then English. An unsupported explicit
+`--lang` value falls back silently to English. Every API request, including
+client binary downloads and setup connectivity checks, sends the resolved
+language in `Accept-Language` so server errors use the same locale.
 
 ## Path and Network Flags
 
@@ -130,10 +136,12 @@ A bare `--update` means `yes`. `--maintenance update` is an alias.
 saved as `devel`.
 
 The downloaded artifact's SHA-256 is verified against the release's
-`sha256.txt` before anything is replaced; a mismatch aborts the update. On
-Unix the running binary is replaced in place; on Windows it is renamed
-aside and the old file is scheduled for deletion at the next reboot. If
-the service is running it is restarted afterwards.
+`sha256.txt` before anything is replaced; a mismatch aborts the update. A
+manual update accepts a user-installed binary only when the effective user
+owns the executable and its writable installation directory. On Unix the
+running binary is replaced in place; on Windows it is renamed aside and the
+old file is scheduled for deletion at the next reboot. If the service is
+running it is restarted afterwards.
 
 `server.update.defer_days` only constrains the scheduled `update_check`
 task — an explicit `--update` ignores it.
@@ -179,11 +187,18 @@ Custom templates live in `{config_dir}/template/email/{event}.tmpl` and
 take precedence over the embedded defaults. They are picked up live —
 deleting one is how you reset it, which is exactly what `reset` does.
 
+Embedded subjects and bodies use the `email.{event}.subject` and
+`email.{event}.body` translation keys. Operator notifications use
+`server.i18n.default_language`; missing translations fall back to English.
+Custom templates may use `{{t:key}}` to resolve a catalog entry, or literal
+text that is sent as written.
+
 The events are `startup`, `shutdown`, `backup_complete`,
 `backup_failed`, `ssl_expiring`, `ssl_renewed`, `ssl_renewal_failed`,
 `security_alert`, `scheduler_error`, `update_available`,
-`update_installed`, `database_error`, and `test`. Database outage alert
-cadence is controlled by `server.notifications.database_error`.
+`update_installed`, `update_failed`, `update_staged`, `database_error`, and
+`test`. Database outage alert cadence is controlled by
+`server.notifications.database_error`.
 
 If no SMTP server is configured or auto-detected, email is off — nothing
 is queued and nothing is retried. See
@@ -367,7 +382,7 @@ and it exits with a usage error rather than hanging.
 | `--shell init [SHELL]` | Print the eval-ready init line |
 | `--debug` | Enable debug output |
 | `--color {auto,yes,no}` | Color output |
-| `--lang CODE` | Output language |
+| `--lang CODE` | Output language; precedence is `--lang`, `cli.yml` `defaults.lang`, `LC_ALL`/`LANG`, then English |
 | `--server URL` | Server base URL |
 | `--token TOKEN` | API token for ownership operations |
 | `--token-file FILE` | Read the token from a file |
