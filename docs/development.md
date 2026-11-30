@@ -194,24 +194,28 @@ directory. The shared Go caches use `$PROJECT_TMP_DIR/go/mod/` and
 bash tests/e2e.sh
 ```
 
-The 500,000-connection capacity and 24-hour resource soak is a separate,
-manual Docker test:
+The 500,000-connection capacity check and 24-hour resource soak are separate,
+manual Docker runs. Select the capacity duration explicitly:
 
 ```bash
-bash tests/performance-test.sh
+SHORTNER_PERF_CAPACITY_HOLD=10m bash tests/performance-test.sh capacity
+bash tests/performance-test.sh soak
 ```
 
 It starts the real server handler in a separate process inside the Go toolchain
-container, opens 500,000 keep-alive connections, and checks that the server
-retains them, answers a probe within 10 seconds, keeps goroutine counts within
-1%, and keeps Go runtime memory within 20% of its post-load baseline. The
-test-only server uses a 26-hour idle timeout so the 24-hour soak can measure
-idle keep-alive connections without changing the production default. The
-container is limited to 32 GiB and four CPUs by default; the run directory is
-removed when the test exits. `SHORTNER_PERF_CONNECTIONS` cannot be set below
-500,000. `SHORTNER_PERF_HOLD`, `SHORTNER_PERF_IDLE_TIMEOUT`,
-`SHORTNER_PERF_MEMORY`, and `SHORTNER_PERF_CPUS` allow longer or more demanding
-manual runs.
+container and serves the production `/server/healthz` handler. The capacity
+run opens 500,000 HTTP/1.1 keep-alive connections, sends a valid health request
+first on every connection, then continuously staggers repeated health requests
+so each interval stays below half the configured idle timeout. It counts only
+connections that remain open and return valid responses. The separate soak
+run measures the 24-hour connection, goroutine, and Go runtime-memory profile
+with a 26-hour idle timeout. Neither run is part of routine `make test`.
+
+The container is limited to 32 GiB and four CPUs by default; the run directory
+is removed when the test exits. `SHORTNER_PERF_CONNECTIONS` cannot be set below
+500,000. `SHORTNER_PERF_CAPACITY_HOLD` explicitly selects capacity duration;
+`SHORTNER_PERF_SOAK_HOLD`, `SHORTNER_PERF_IDLE_TIMEOUT`,
+`SHORTNER_PERF_MEMORY`, and `SHORTNER_PERF_CPUS` configure separate manual runs.
 
 ## Linting
 
