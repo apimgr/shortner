@@ -121,6 +121,7 @@ shortner --update [subcommand]
 |------------|--------|
 | `check` | Report whether an update is available; installs nothing |
 | `yes` | Download, verify, and install |
+| `rollback` | Restore the previous verified server binary |
 | `branch {stable\|beta\|devel}` | Switch and persist the update channel |
 | `--help` | Update help |
 
@@ -142,6 +143,13 @@ owns the executable and its writable installation directory. On Unix the
 running binary is replaced in place; on Windows it is renamed aside and the
 old file is scheduled for deletion at the next reboot. If the service is
 running it is restarted afterwards.
+
+Before replacing the binary, the updater stores a protected snapshot with its
+version, platform, architecture, owner, mode, and SHA-256 digest under
+`{data_dir}/update/rollback/`. `shortner --update rollback` validates that
+snapshot, restores it atomically, and restarts or re-executes the server.
+Rollback uses the same install-path ownership checks as a manual update and
+does not elevate privileges.
 
 `server.update.defer_days` only constrains the scheduled `update_check`
 task — an explicit `--update` ignores it.
@@ -264,8 +272,10 @@ Restore authorization depends on who is running it:
 
 !!! note
     A running service-managed server is stopped before restore and started
-    afterward. A standalone server without a detected service manager is
-    not stopped automatically; stop it before restoring. The configured
+    afterward. When no installed service is detected, restore reports that
+    fact and tells the operator to start the server manually; it never guesses
+    a manager or starts an unsupported service. Stop a standalone
+    server before restoring. The configured
     encryption hint is shown before the password prompt. Backup deletion
     requires operator authorization and typed confirmation.
 

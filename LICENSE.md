@@ -143,11 +143,11 @@ content modification.
 
 | Item | Source and publisher | License | Version and retrieval record | Modifications |
 |---|---|---|---|---|
-| `iptoasn-asn.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-asn.mmdb); underlying data from iptoasn.com (RouteViews / RIR data) | PDDL | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
-| `iptoasn-country.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-country.mmdb); underlying data from iptoasn.com (RIR data) | PDDL | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
+| `origin-asn.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/origin-asn.mmdb); underlying public routing data | PDDL | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
+| `user-country.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb); underlying public network data | PDDL | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
 | `dbip-city-ipv4.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv4.mmdb); underlying data from DB-IP | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
 | `dbip-city-ipv6.mmdb` | [ip-location-db release asset](https://github.com/sapics/ip-location-db/releases/download/latest/dbip-city-ipv6.mmdb); underlying data from DB-IP | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | MMDB `build_epoch`; successful refresh time in `.last_updated` | None |
 
 <a href="https://db-ip.com/">IP Geolocation by DB-IP</a>
 
-ASN and Country data from iptoasn.com is PDDL. City data from DB-IP is CC BY 4.0.
+ASN and Country data from ip-location-db are PDDL. City data from DB-IP is CC BY 4.0.

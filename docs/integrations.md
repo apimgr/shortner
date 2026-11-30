@@ -135,8 +135,9 @@ unavailable and the rest of the server continues. The built-in `geoip_update`
 task retries weekly. The MMDB `build_epoch` identifies each database build,
 and `.last_updated` records a successful refresh time.
 
-ASN and country databases use PDDL data from iptoasn.com. City databases use
-DB-IP data under CC BY 4.0. The required DB-IP attribution appears on the
+ASN and country databases use PDDL public routing and network data from
+ip-location-db. City databases use DB-IP data under CC BY 4.0. The required
+DB-IP attribution appears on the
 instance's About page and in `LICENSE.md`; the license file also records each
 database's source, license, build-version field, retrieval record, and the fact
 that the downloaded content is not modified.
@@ -183,17 +184,19 @@ order:
 7. `smtp.{fqdn}`
 
 Each candidate is tried on ports 25, 465, and 587 in that order, and the
-first successful EHLO handshake wins. The detected server is written back
-into `server.yml`.
+first successful EHLO handshake wins. The endpoint stays in memory for the
+current process and is not written to configuration; detection repeats on
+restart.
 
 With `host` set explicitly, that server is tested at startup instead. If
 the test fails, email is disabled gracefully and the server still starts.
 
 ### No SMTP means no email
 
-If nothing is found, email is **off**. Messages are not queued, not
-retried, and not logged as "would have sent". This is deliberate: a silent
-queue that never drains is worse than no email at all.
+Email is available only after the configured or detected endpoint passes
+its startup SMTP handshake. A send can still fail after that check; callers
+receive the delivery error. Messages are not queued, persisted, retried, or
+logged as "would have sent".
 
 ### TLS modes
 

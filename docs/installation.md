@@ -112,7 +112,9 @@ Linux unprivileged layout.
 
 ### Windows
 
-Privileged (Administrator) installs use `%ProgramData%\apimgr\shortner`.
+Privileged (Administrator) installs use `%ProgramData%\apimgr\shortner\config`
+for configuration, with data, cache, logs, and SSL under their documented
+`%ProgramData%\apimgr\shortner\` directories.
 Unprivileged installs use `%AppData%\apimgr\shortner` for configuration
 and `%LocalAppData%\apimgr\shortner` for data, cache, and logs.
 

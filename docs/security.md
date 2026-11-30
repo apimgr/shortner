@@ -24,6 +24,10 @@ PGP key is used when configured, otherwise AES-256-GCM uses
 `server.security.encryption_key`. Researcher email and optional public key
 are stored separately under AES-256-GCM so the server can send notices.
 Neither report content nor contact details are stored in plaintext.
+The canonical supported locale selected from the `lang` cookie, supported
+`Accept-Language`, or configured default is stored with the report so its
+acknowledgment and later status emails use the researcher's language. Raw
+headers and cookie values are never stored.
 
 After the report's review and confirmation, submission returns a tracking ID and triggers two notifications —
 one to the maintainer and one acknowledging the researcher. Those emails

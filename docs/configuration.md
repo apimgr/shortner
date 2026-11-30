@@ -739,12 +739,14 @@ and the timezone is any IANA name. A task whose scheduled run was missed
 while the process was down is executed on startup if the miss falls inside
 `catch_up_window`.
 
-All fourteen core built-in tasks required by AI.md are registered; Tor and
+All sixteen core built-in tasks required by AI.md are registered; Tor and
 I2P health tasks are added when those networks are enabled:
 
 | Task | Default schedule | Status |
 |------|------------------|--------|
 | `token_cleanup` | every 15 minutes | Active |
+| `security_cleanup` | daily at 03:30 | Active — removes expired closed security reports |
+| `keyserver_retry` | every 15 minutes | Active — retries pending PGP keyserver publications |
 | `log_rotation` | daily at 00:00 UTC | Active; this task always uses UTC regardless of `server.scheduler.timezone` |
 | `healthcheck_self` | every 5 minutes | Active |
 | `health_refresh` | every 30 seconds | Active — refreshes the cached health probes and registered dataset checks |
@@ -752,6 +754,7 @@ I2P health tasks are added when those networks are enabled:
 | `database_check` | every minute | Active — probes both database handles and triggers the database outage notification |
 | `ssl_renewal` | daily at 03:00 | Active — checks the renewal window and sends alerts |
 | `geoip_update` | weekly, Sunday at 03:00 | Active |
+| `public_ip_refresh` | on startup and every 12 hours | Active — refreshes interface-derived public addresses used for URL display |
 | `backup_daily` | daily at 02:00 | Active |
 | `backup_hourly` | hourly | Disabled by default |
 | `update_check` | daily at 06:00 | Active |
@@ -1025,11 +1028,11 @@ the alert repeats at most once per 24 hours while the outage continues.
 Recovery is logged and resets the failure and repeat state. Probe errors are
 redacted before logging or emailing.
 
-`email.enabled` is set automatically from whether a working SMTP server
-was found — it is not a manual toggle. With `host` empty, the server
-auto-detects a relay at startup; with `host` set, it tests that server and
-disables email if the test fails. **If no SMTP server is available, email
-is simply off.** Nothing is queued, nothing is retried, and nothing is
+There is no global email enabled setting. Runtime availability becomes true
+only after the configured or detected SMTP endpoint passes its handshake;
+autodetected values remain in memory and are not written to configuration.
+A send can still fail after the check, and the caller receives that error.
+If SMTP is unavailable, messages are not queued, persisted, retried, or
 logged as "would have sent". See
 [Integrations](integrations.md#email-and-smtp).
 
