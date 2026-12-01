@@ -424,6 +424,8 @@ uses a bounded asynchronous queue; local files remain canonical. Loki
 credentials are stored in `secrets.yml`. Syslog TLS files are relative to
 `{config_dir}/ssl/`, and the client key is secured as mode `0600`. Debug
 events are forwarded only when `include_debug` is explicitly enabled.
+The read-only Loki delivery-status endpoint uses its own generated
+`server.metrics.auth.tokens.loki` bearer token, also stored in `secrets.yml`.
 
 ### Cache
 

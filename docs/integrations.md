@@ -64,6 +64,14 @@ plus the event level. Tenant IDs use `X-Scope-OrgID`; bearer and Basic
 credentials live in `secrets.yml`, never in the URL. HTTPS is recommended;
 HTTP should be used only on a trusted network.
 
+`GET /server/metrics/loki` reports only the local delivery status. It uses the
+Loki metrics bearer token (or the explicitly enabled firewalled unauthenticated
+mode) and returns `enabled`, `state`, `queue_depth`, `last_success_at`, and
+`last_failure_code`. The versioned API and unversioned `/api/metrics/loki`
+aliases use the same status handler; `/metrics/loki` is available when root
+metrics aliases are enabled. The response contains no log lines, destination,
+tenant ID, credentials, or raw error text.
+
 Syslog sends RFC 5424 messages using UDP, octet-counted TCP, or TLS over TCP.
 TLS verifies the peer by default, requires TLS 1.2 or newer, and can use a
 custom CA and mutual TLS. Referenced TLS files live under
