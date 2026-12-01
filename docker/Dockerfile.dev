@@ -32,7 +32,7 @@ RUN if [ -z "$VERSION" ]; then VERSION="$(git rev-parse --short=7 HEAD 2>/dev/nu
 # =============================================================================
 FROM alpine:latest
 
-RUN apk add --no-cache git curl bash tini shadow tor i2pd tzdata ca-certificates
+RUN apk upgrade --no-cache && apk add --no-cache git curl bash tini shadow tor i2pd tzdata ca-certificates
 
 COPY --from=builder /app/binary/shortner /usr/local/bin/shortner
 COPY docker/rootfs/ /
