@@ -41,6 +41,8 @@ the originating IP anonymized for privacy-respecting analytics.
 - Local GeoIP enrichment for click analytics and country-based controls
 - Built-in and configurable IP/domain threat feeds with scheduled refresh,
   atomic last-good updates, and per-feed health checks
+- Optional asynchronous log delivery to Loki or RFC 5424 syslog collectors;
+  local log files remain canonical
 - Tor v3 hidden service when a Tor binary is available; I2P is on by default
   in containers and opt-in on bare metal and virtual machines
 - Single static server binary; overlay networking uses the bundled Tor and

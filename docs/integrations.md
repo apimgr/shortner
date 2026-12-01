@@ -9,7 +9,8 @@ origin with your deployment URL when self-hosting.
 
 | Surface | Status |
 |---------|--------|
-| Prometheus / Grafana / Loki metrics | Available, token-gated |
+| Prometheus / Grafana metrics | Available, token-gated |
+| Remote Loki and syslog log delivery | Optional, disabled by default |
 | GeoIP database | Available, local lookups only |
 | SMTP email notifications | Available, auto-detected |
 | GitHub Releases (self-update) | Available |
@@ -28,14 +29,12 @@ origin with your deployment URL when self-hosting.
 
 ## Metrics
 
-Prometheus-format metrics, a Grafana-oriented JSON view, and a Loki log
-stream are served from:
+Prometheus-format metrics and a Grafana-oriented JSON view are served from:
 
 ```
 https://csj.lol/server/metrics
 https://csj.lol/server/metrics/prometheus
 https://csj.lol/server/metrics/grafana
-https://csj.lol/server/metrics/loki
 ```
 
 with identical handlers mirrored at `https://csj.lol/api/metrics[/{service}]`,
@@ -44,8 +43,33 @@ with identical handlers mirrored at `https://csj.lol/api/metrics[/{service}]`,
 aliases is a redirect.
 
 The importable Grafana dashboard includes HTTP, database, cache, system,
-scheduler run/duration/health, and shortener business panels for total links,
-links created in 24 hours, and clicks in 24 hours.
+scheduler run/duration/health, remote log delivery drops, and shortener
+business panels for total links, links created in 24 hours, and clicks in 24
+hours.
+
+## Remote log delivery
+
+Remote Loki and syslog sinks are independently optional and disabled by
+default. Local files remain canonical. Each sink uses a bounded asynchronous
+queue, so network delivery does not delay requests. Queue overflow drops the
+newest event, increments `shortner_remote_log_dropped_events_total`, and
+writes a rate-limited warning locally. Transient failures use bounded
+exponential retries. Credentials and configured secrets are redacted before
+forwarding. Access, server, error, audit, and security events are forwarded;
+debug events require `server.logs.remote.include_debug: true`.
+
+Loki sends JSON batches to a complete push URL ending in
+`/loki/api/v1/push`. Labels are limited to configured service and environment
+plus the event level. Tenant IDs use `X-Scope-OrgID`; bearer and Basic
+credentials live in `secrets.yml`, never in the URL. HTTPS is recommended;
+HTTP should be used only on a trusted network.
+
+Syslog sends RFC 5424 messages using UDP, octet-counted TCP, or TLS over TCP.
+TLS verifies the peer by default, requires TLS 1.2 or newer, and can use a
+custom CA and mutual TLS. Referenced TLS files live under
+`{config_dir}/ssl/`; backups include them and restore them to the same paths.
+The private client key is mode `0600`. Cluster nodes need their own syslog
+TLS files; cluster join does not transfer private keys.
 
 ### Authentication
 
@@ -60,7 +84,6 @@ server:
       tokens:
         prometheus: "..."
         grafana: "..."
-        loki: "..."
 ```
 
 The token must be in the `Authorization` header. The `?token=` query
@@ -95,13 +118,10 @@ All metrics carry the `shortner_` prefix.
 | Scheduler | Task runs, failures, durations |
 | System | CPU, memory, disk — when `include_system` is on |
 | Go runtime | Goroutines, GC, heap — when `include_runtime` is on |
+| Remote logging | Dropped events by Loki or syslog sink |
 
 Histogram buckets for durations and sizes are configurable via
 `server.metrics.duration_buckets` and `server.metrics.size_buckets`.
-
-The Loki service replays a bounded in-memory ring buffer of recent log
-lines, sized by `server.metrics.loki.max_entries` and
-`server.metrics.loki.max_age`.
 
 Business gauges cover total links, links created and clicked in 24 hours,
 and active API tokens. Tor circuit and request gauges are collected when

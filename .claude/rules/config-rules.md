@@ -15,6 +15,7 @@
 - Store the owner-cookie legacy-name migration window once in persistent `server_state`; restart or later config changes must not reset its expiry.
 - Keep the `server.update.branch` channel distinct from the client's server-following release behavior.
 - `server.metrics.auth.allow_unauthenticated` is the only metrics-auth exception; it must be explicitly enabled on a firewalled internal network and defaults to false.
+- Keep Loki and syslog remote credentials in `secrets.yml`; never persist them in `server.yml` or a push URL.
 - Keep server config, area files, secret files, help, and documentation synchronized.
 - Respect mode-specific behavior and server/operator allowlists.
 

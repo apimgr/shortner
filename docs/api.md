@@ -508,11 +508,11 @@ running, `1` when not.
 GET https://csj.lol/server/metrics
 GET https://csj.lol/server/metrics/prometheus
 GET https://csj.lol/server/metrics/grafana
-GET https://csj.lol/server/metrics/loki
 ```
 
-Mirrored at `https://csj.lol/api/metrics[/{service}]`,
-`https://csj.lol/api/v1/server/metrics[/{service}]`, and — when
+Mirrored at `https://csj.lol/api/metrics` and its `/prometheus` and `/grafana`
+paths, `https://csj.lol/api/v1/server/metrics` and its `/prometheus` and
+`/grafana` paths, and — when
 `server.metrics.root.enabled` is on — bare `https://csj.lol/metrics`. All aliases are the
 same handler; none is a redirect.
 

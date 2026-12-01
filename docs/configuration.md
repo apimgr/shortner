@@ -367,7 +367,7 @@ kind and are not configurable. The access log supports `apache`, `nginx`, and
 ```yaml
 server:
   logs:
-    level: warn
+    level: "" # empty follows mode: production info, development/debug debug
     defaults:
       custom: ""
       rotate: weekly,50MB
@@ -389,7 +389,41 @@ server:
     debug:
       enabled: false
       format: text
+    remote:
+      include_debug: false
+      loki:
+        enabled: false
+        push_url: ""
+        tenant_id: ""
+        auth:
+          type: none
+          bearer_token: ""
+          username: ""
+          password: ""
+        labels:
+          service: shortner
+          environment: ""
+        batch_size: 1000
+        flush_interval: 1s
+        queue_capacity: 10000
+      syslog:
+        enabled: false
+        address: ""
+        transport: udp
+        app_name: shortner
+        facility: user
+        tls:
+          verify_peer: true
+          ca_file: ""
+          client_cert_file: ""
+          client_key_file: ""
 ```
+
+Remote Loki and syslog delivery are disabled by default. Each enabled sink
+uses a bounded asynchronous queue; local files remain canonical. Loki
+credentials are stored in `secrets.yml`. Syslog TLS files are relative to
+`{config_dir}/ssl/`, and the client key is secured as mode `0600`. Debug
+events are forwarded only when `include_debug` is explicitly enabled.
 
 ### Cache
 
@@ -836,7 +870,6 @@ server:
       tokens:
         prometheus: ""
         grafana: ""
-        loki: ""
     include_system: true
     include_runtime: true
 ```

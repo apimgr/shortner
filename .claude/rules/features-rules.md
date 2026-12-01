@@ -10,6 +10,8 @@
 
 ## CRITICAL - ALWAYS DO
 - Keep notifications, scheduler jobs, GeoIP, metrics, backups, and updates complete and configurable as specified.
+- Keep metrics limited to the Prometheus and Grafana services; remote Loki is an optional log-delivery sink, not a metrics endpoint.
+- Back up referenced remote syslog TLS files and restore them to the same config SSL paths, preserving private client-key mode `0600`.
 - Use the built-in scheduler for periodic tasks and make task execution safe to retry.
 - Run log rotation on its fixed UTC schedule regardless of `server.scheduler.timezone`.
 - Encrypt backups using the specified password-based protection and verify before restore.

@@ -124,7 +124,7 @@ timeout -k 30 "${DOCKER_TIMEOUT:-3600}" docker run --rm --no-healthcheck \
 
 ```bash
 timeout -k 30 "${DOCKER_TIMEOUT:-3600}" docker buildx build --load -f docker/Dockerfile -t shortner:local .
-bash docker/verify-image.sh shortner:local
+bash tests/verify-image.sh shortner:local
 ```
 
 The image is a multi-stage build: `casjaysdev/go:latest` compiles the

@@ -19,6 +19,8 @@
 - Evaluate log rotation in UTC, independent of the configurable scheduler timezone.
 - Persist cookie-migration deadlines atomically in non-secret `server_state`; keep audit records in the prescribed append-only, verifiable format.
 - Keep `server.token` stable: generate it only when absent or blank; never silently replace or rotate a nonempty configured value. Primary owner tokens never expire; cookie expiry and refresh do not change the token, and restore changes no token records.
+- Keep remote log delivery asynchronous with bounded queues, secret redaction, bounded retries, and non-recursive local queue warnings; remote failures never affect requests.
+- Use Loki only as an outbound log sink. The metrics endpoints are Prometheus and Grafana; never add a Loki metrics endpoint or token.
 - Keep token views masked on ordinary GETs. Token issue, reveal, rotation, and revocation require their explicit POST actions; browser credentials use HttpOnly cookies and never JavaScript-readable storage.
 - Keep metrics bearer authentication enabled by default; the sole exception requires the explicit unauthenticated setting on a firewalled internal network.
 - Select display timezone from request context: Tor uses UTC; other requests use configured `TZ` (default `America/New_York`); requestless formatting takes an explicit IANA zone.

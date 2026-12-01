@@ -81,6 +81,8 @@ owner_token: shortner_owner_token_zgnygola
 - No identity provider, no OAuth, or payment processor. Operator notifications and
   report routing support configured outbound webhooks; these are server-to-operator
   integrations, not user-facing callbacks.
+- Optional remote log delivery sends redacted operational and security events to
+  configured Loki or RFC 5424 syslog collectors; local log files remain canonical.
 - User-supplied `destination_url` is untrusted input: validated for well-formed URL
   syntax only. No SSRF exposure server-side, since redirects are 302 responses sent to
   the client's browser — the server never fetches, renders, or proxies the destination.
