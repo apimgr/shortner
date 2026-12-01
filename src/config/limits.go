@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -89,6 +90,15 @@ func Validate(cfg *Config) []string {
 	}
 	warnings = append(warnings, ValidateConnectionSettings(cfg)...)
 	warnings = append(warnings, ValidateGeoIP(cfg)...)
+	warnings = append(warnings, validateRemoteLogs(cfg)...)
+	if level := strings.ToLower(strings.TrimSpace(cfg.Server.Logs.Level)); level == "" {
+		cfg.Server.Logs.Level = ""
+	} else if level != "debug" && level != "info" && level != "warn" && level != "error" {
+		warnings = append(warnings, "invalid server.logs.level, using mode default")
+		cfg.Server.Logs.Level = ""
+	} else {
+		cfg.Server.Logs.Level = level
+	}
 	defaults := Default("")
 	databaseCache := &cfg.Server.Database.Cache
 	defaultDatabaseCache := defaults.Server.Database.Cache
@@ -304,6 +314,157 @@ func Validate(cfg *Config) []string {
 	}
 
 	return warnings
+}
+
+func validateRemoteLogs(cfg *Config) []string {
+	defaults := Default("").Server.Logs.Remote
+	remote := &cfg.Server.Logs.Remote
+	var warnings []string
+	loki := &remote.Loki
+	defaultLoki := defaults.Loki
+	if loki.BatchSize < 1 || loki.BatchSize > 10000 {
+		warnings = append(warnings, "invalid server.logs.remote.loki.batch_size, using default 1000")
+		loki.BatchSize = defaultLoki.BatchSize
+	}
+	if loki.QueueCapacity < 1 || loki.QueueCapacity > 1000000 {
+		warnings = append(warnings, "invalid server.logs.remote.loki.queue_capacity, using default 10000")
+		loki.QueueCapacity = defaultLoki.QueueCapacity
+	}
+	if duration, err := time.ParseDuration(loki.FlushInterval); err != nil || duration < 100*time.Millisecond || duration > time.Minute {
+		warnings = append(warnings, "invalid server.logs.remote.loki.flush_interval, using default 1s")
+		loki.FlushInterval = defaultLoki.FlushInterval
+	}
+	loki.Auth.Type = validateEnum("server.logs.remote.loki.auth.type", strings.ToLower(strings.TrimSpace(loki.Auth.Type)), "none", []string{"none", "bearer", "basic"}, &warnings)
+	if loki.Auth.Type == "bearer" && loki.Auth.BearerToken == "" || loki.Auth.Type == "basic" && (loki.Auth.Username == "" || loki.Auth.Password == "") {
+		warnings = append(warnings, "incomplete server.logs.remote.loki.auth credentials, disabling Loki delivery")
+		loki.Enabled = false
+	}
+	if loki.Enabled {
+		parsed, err := url.ParseRequestURI(strings.TrimSpace(loki.PushURL))
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || !strings.HasSuffix(parsed.Path, "/loki/api/v1/push") || hasHeaderControl(loki.TenantID) {
+			warnings = append(warnings, "invalid server.logs.remote.loki.push_url or tenant_id, disabling Loki delivery")
+			loki.Enabled = false
+		}
+	}
+	for _, value := range []string{loki.Auth.BearerToken, loki.Auth.Username, loki.Auth.Password} {
+		if hasHeaderControl(value) {
+			warnings = append(warnings, "invalid control character in server.logs.remote.loki.auth, disabling Loki delivery")
+			loki.Enabled = false
+			break
+		}
+	}
+	if loki.Labels.Service == "" {
+		loki.Labels.Service = defaultLoki.Labels.Service
+	}
+	if hasHeaderControl(loki.Labels.Service) || hasHeaderControl(loki.Labels.Environment) {
+		warnings = append(warnings, "invalid control character in server.logs.remote.loki.labels, using defaults")
+		loki.Labels = defaultLoki.Labels
+	}
+
+	syslog := &remote.Syslog
+	defaultSyslog := defaults.Syslog
+	syslog.Transport = strings.ToLower(strings.TrimSpace(syslog.Transport))
+	if syslog.Transport == "" {
+		syslog.Transport = defaultSyslog.Transport
+	}
+	if syslog.Transport != "udp" && syslog.Transport != "tcp" && syslog.Transport != "tls" {
+		warnings = append(warnings, "invalid server.logs.remote.syslog.transport, using default udp")
+		syslog.Transport = defaultSyslog.Transport
+	}
+	if syslog.AppName == "" {
+		syslog.AppName = defaultSyslog.AppName
+	}
+	if syslog.Facility == "" {
+		syslog.Facility = defaultSyslog.Facility
+	}
+	if !validSyslogFacility(syslog.Facility) {
+		warnings = append(warnings, "invalid server.logs.remote.syslog.facility, using default user")
+		syslog.Facility = defaultSyslog.Facility
+	}
+	if syslog.TLS.VerifyPeer == nil {
+		syslog.TLS.VerifyPeer = boolPtr(true)
+	}
+	if syslog.Transport == "tls" {
+		if (syslog.TLS.ClientCertFile == "") != (syslog.TLS.ClientKeyFile == "") || !validSSLRelativePath(syslog.TLS.CAFile) || !validSSLRelativePath(syslog.TLS.ClientCertFile) || !validSSLRelativePath(syslog.TLS.ClientKeyFile) {
+			warnings = append(warnings, "invalid server.logs.remote.syslog.tls paths or client certificate pair, disabling syslog delivery")
+			syslog.Enabled = false
+		}
+	}
+	if syslog.Enabled {
+		address := strings.TrimSpace(syslog.Address)
+		if address == "" {
+			warnings = append(warnings, "missing server.logs.remote.syslog.address, disabling syslog delivery")
+			syslog.Enabled = false
+		} else if host, port, err := net.SplitHostPort(address); err == nil {
+			portNumber, parseErr := strconv.Atoi(port)
+			if !IsValidSyslogHost(host) || parseErr != nil || portNumber < 1 || portNumber > 65535 {
+				warnings = append(warnings, "invalid server.logs.remote.syslog.address, disabling syslog delivery")
+				syslog.Enabled = false
+			}
+		} else if !IsValidSyslogHost(address) {
+			warnings = append(warnings, "invalid server.logs.remote.syslog.address, disabling syslog delivery")
+			syslog.Enabled = false
+		}
+	}
+	return warnings
+}
+
+// IsValidSyslogHost reports whether a syslog destination host is an IP address
+// or a syntactically valid DNS name without resolving it.
+func IsValidSyslogHost(host string) bool {
+	if host == "" || hasHeaderControl(host) || strings.ContainsAny(host, " /\\") {
+		return false
+	}
+	if ip := net.ParseIP(strings.SplitN(host, "%", 2)[0]); ip != nil {
+		return true
+	}
+	host = strings.TrimSuffix(host, ".")
+	if len(host) == 0 || len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, character := range label {
+			switch {
+			case character >= 'a' && character <= 'z', character >= 'A' && character <= 'Z', character >= '0' && character <= '9', character == '-':
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func hasHeaderControl(value string) bool {
+	for _, character := range value {
+		if character < 0x20 || character == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func validSSLRelativePath(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return true
+	}
+	if filepath.IsAbs(value) {
+		return false
+	}
+	clean := filepath.Clean(value)
+	return clean != "." && clean != ".." && !strings.HasPrefix(clean, ".."+string(filepath.Separator))
+}
+
+func validSyslogFacility(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "kern", "user", "mail", "daemon", "auth", "syslog", "lpr", "news", "uucp", "cron", "authpriv", "ftp", "local0", "local1", "local2", "local3", "local4", "local5", "local6", "local7":
+		return true
+	default:
+		return false
+	}
 }
 
 func normalizeBaseURL(value string) (string, bool) {

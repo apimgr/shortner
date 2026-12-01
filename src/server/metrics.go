@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -18,6 +17,7 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/metrics"
+	"github.com/apimgr/shortner/src/remotelog"
 )
 
 // metricsProjectName is the metric-name prefix and Grafana dashboard
@@ -50,42 +50,10 @@ func metricsAuth(cfg config.Metrics, token string, h http.HandlerFunc) http.Hand
 	}
 }
 
-// lokiEntry is one line of the Loki push-API stream JSON body, per
-// AI.md PART 20 "Service Semantics" -> loki.
-type lokiStreams struct {
-	Streams []lokiStream `json:"streams"`
-}
-
-type lokiStream struct {
-	Stream map[string]string `json:"stream"`
-	Values [][2]string       `json:"values"`
-}
-
-// lokiHandler serves recent buffered log entries in Loki stream format,
-// bounded by cfg.Loki.MaxEntries/MaxAge. log may be nil (no access
-// logger configured), in which case it serves an empty stream set.
-func lokiHandler(cfg config.Metrics, log *applog.Logger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		maxAge, err := config.ParseDuration(cfg.Loki.MaxAge, time.Hour)
-		if err != nil {
-			maxAge = time.Hour
-		}
-		streams := lokiStreams{Streams: []lokiStream{}}
-		if log != nil {
-			entries := log.Recent(cfg.Loki.MaxEntries, maxAge)
-			if len(entries) > 0 {
-				values := make([][2]string, 0, len(entries))
-				for _, e := range entries {
-					values = append(values, [2]string{fmt.Sprintf("%d", e.Time.UnixNano()), e.Line})
-				}
-				streams.Streams = append(streams.Streams, lokiStream{
-					Stream: map[string]string{"app": metricsProjectName, "level": "mixed"},
-					Values: values,
-				})
-			}
-		}
+func lokiStatusHandler(remote *remotelog.RemoteLogs) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(streams)
+		_ = json.NewEncoder(w).Encode(remote.LokiStatus())
 	}
 }
 
@@ -145,6 +113,9 @@ func grafanaDashboardHandler() http.HandlerFunc {
 				{"expr": p + "_links_created_24h", "legendFormat": "links created (24h)"},
 				{"expr": p + "_links_clicked_24h", "legendFormat": "clicks (24h)"},
 			}},
+			{"title": "Remote Log Delivery Drops", "type": "graph", "targets": []map[string]string{
+				{"expr": fmt.Sprintf("sum by (sink) (rate(%s_remote_log_dropped_events_total[5m]))", p), "legendFormat": "{{sink}}"},
+			}},
 		},
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +131,7 @@ func grafanaDashboardHandler() http.HandlerFunc {
 // server.metrics.enabled is false, in which case no routes are mounted.
 // Disabled-service (empty token) reasons are logged once here, to log
 // files only, per AI.md PART 20 "Empty token = service disabled".
-func RegisterMetricsRoutes(r chi.Router, cfg config.Metrics, m *metrics.Metrics, log *applog.Logger) {
+func RegisterMetricsRoutes(r chi.Router, cfg config.Metrics, m *metrics.Metrics, log *applog.Logger, remoteLogs ...*remotelog.RemoteLogs) {
 	if m == nil {
 		return
 	}
@@ -179,7 +150,11 @@ func RegisterMetricsRoutes(r chi.Router, cfg config.Metrics, m *metrics.Metrics,
 
 	prom := metricsAuth(cfg, cfg.Auth.Tokens.Prometheus, promhttp.HandlerFor(m.Registry, promhttp.HandlerOpts{}).ServeHTTP)
 	grafana := metricsAuth(cfg, cfg.Auth.Tokens.Grafana, grafanaDashboardHandler())
-	loki := metricsAuth(cfg, cfg.Auth.Tokens.Loki, lokiHandler(cfg, log))
+	var remote *remotelog.RemoteLogs
+	if len(remoteLogs) > 0 {
+		remote = remoteLogs[0]
+	}
+	loki := metricsAuth(cfg, cfg.Auth.Tokens.Loki, lokiStatusHandler(remote))
 
 	mount := func(reg func(pattern string, h http.HandlerFunc), prefix string) {
 		reg(prefix, prom)
@@ -200,16 +175,19 @@ func RegisterMetricsRoutes(r chi.Router, cfg config.Metrics, m *metrics.Metrics,
 // v, the router already scoped to "/api/{api_version}" (AI.md PART 20
 // "Versioned API path — same handlers"). Call alongside
 // RegisterMetricsRoutes, which covers the other three alias groups.
-func RegisterVersionedMetricsRoutes(v chi.Router, cfg config.Metrics, m *metrics.Metrics, log *applog.Logger) {
+func RegisterVersionedMetricsRoutes(v chi.Router, cfg config.Metrics, m *metrics.Metrics, log *applog.Logger, remoteLogs ...*remotelog.RemoteLogs) {
 	if m == nil {
 		return
 	}
 	prom := metricsAuth(cfg, cfg.Auth.Tokens.Prometheus, promhttp.HandlerFor(m.Registry, promhttp.HandlerOpts{}).ServeHTTP)
 	grafana := metricsAuth(cfg, cfg.Auth.Tokens.Grafana, grafanaDashboardHandler())
-	loki := metricsAuth(cfg, cfg.Auth.Tokens.Loki, lokiHandler(cfg, log))
+	var remote *remotelog.RemoteLogs
+	if len(remoteLogs) > 0 {
+		remote = remoteLogs[0]
+	}
 
 	v.Get("/server/metrics", prom)
 	v.Get("/server/metrics/prometheus", prom)
 	v.Get("/server/metrics/grafana", grafana)
-	v.Get("/server/metrics/loki", loki)
+	v.Get("/server/metrics/loki", metricsAuth(cfg, cfg.Auth.Tokens.Loki, lokiStatusHandler(remote)))
 }

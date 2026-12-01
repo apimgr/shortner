@@ -42,6 +42,7 @@ import (
 	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/pgp"
+	"github.com/apimgr/shortner/src/remotelog"
 	"github.com/apimgr/shortner/src/scheduler"
 	"github.com/apimgr/shortner/src/security"
 	"github.com/apimgr/shortner/src/server"
@@ -61,6 +62,29 @@ func parseLegacySecretExpiry(value string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("invalid expiry")
 	}
 	return time.Unix(unix, 0).UTC(), nil
+}
+
+func logLevelFromConfig(value string) applog.Level {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "debug":
+		return applog.LevelDebug
+	case "info":
+		return applog.LevelInfo
+	case "warn", "warning":
+		return applog.LevelWarn
+	case "":
+		if mode.IsAppModeProd() {
+			return applog.LevelInfo
+		}
+		return applog.LevelDebug
+	case "error":
+		return applog.LevelError
+	default:
+		if mode.IsAppModeProd() {
+			return applog.LevelInfo
+		}
+		return applog.LevelDebug
+	}
 }
 
 func shouldWritePIDFile(configEnabled, inContainer bool, goos string) bool {
@@ -689,7 +713,6 @@ func run(args []string) int {
 	metricsTokenWasEmpty := map[string]bool{
 		"server.metrics.auth.tokens.prometheus": !config.ValidMetricsToken(cfg.Server.Metrics.Auth.Tokens.Prometheus),
 		"server.metrics.auth.tokens.grafana":    !config.ValidMetricsToken(cfg.Server.Metrics.Auth.Tokens.Grafana),
-		"server.metrics.auth.tokens.loki":       !config.ValidMetricsToken(cfg.Server.Metrics.Auth.Tokens.Loki),
 	}
 	metricsTokensGenerated, err := config.EnsureMetricsTokens(cfg)
 	if err != nil {
@@ -846,7 +869,7 @@ func run(args []string) int {
 		return 1
 	}
 
-	schedulerLog, err := applog.Open(filepath.Join(p.Logs, "scheduler.log"), applog.LevelInfo)
+	schedulerLog, err := applog.Open(filepath.Join(p.Logs, "server.log"), logLevelFromConfig(cfg.Server.Logs.Level))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
@@ -857,6 +880,18 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
+	remoteLogs, remoteLogErr := remotelog.New(cfg.Server.Logs.Remote, p.Config, paths.InternalName, remotelog.ConfiguredSecrets(cfg), func(sink string) {
+		if appMetrics != nil {
+			appMetrics.RemoteLogDroppedEvents.WithLabelValues(sink).Inc()
+		}
+	}, func(message string) {
+		_ = schedulerLog.WriteLocalLine(applog.LevelWarn, "remote log: "+message+"\n")
+	})
+	if remoteLogErr != nil {
+		_ = schedulerLog.WriteLocalLine(applog.LevelWarn, "remote log configuration is invalid; one or more configured sinks are disabled\n")
+	}
+	remoteLogs.Attach(accessLog, "access")
+	remoteLogs.Attach(schedulerLog, "server")
 
 	var appCache cache.Cache = cache.NewMemory()
 	var closeCache func()
@@ -942,12 +977,12 @@ func run(args []string) int {
 		}
 		return db.InsertAuditMirror(ctx, sqlDB, mirror)
 	})
+	remoteLogs.AttachAudit(auditLog)
 	for key, wasGenerated := range map[string]bool{
 		"server.token":                          generated,
 		"server.security.encryption_key":        keyGenerated,
 		"server.metrics.auth.tokens.prometheus": metricsTokensGenerated && metricsTokenWasEmpty["server.metrics.auth.tokens.prometheus"],
 		"server.metrics.auth.tokens.grafana":    metricsTokensGenerated && metricsTokenWasEmpty["server.metrics.auth.tokens.grafana"],
-		"server.metrics.auth.tokens.loki":       metricsTokensGenerated && metricsTokenWasEmpty["server.metrics.auth.tokens.loki"],
 	} {
 		if wasGenerated {
 			_ = auditLog.Write(applog.Entry{Event: "config.secret_generated", Category: "config", Severity: applog.SeverityInfo, Details: map[string]any{"key": key}, Result: applog.ResultSuccess})
@@ -1303,6 +1338,8 @@ func run(args []string) int {
 		DataDir:              p.Data,
 		CacheDir:             p.Cache,
 		AccessLog:            accessLog,
+		ServerLog:            schedulerLog,
+		RemoteLogs:           remoteLogs,
 		Version:              version.Version,
 		CommitID:             version.CommitID,
 		BuildDate:            version.BuildDate,
@@ -1415,6 +1452,7 @@ func run(args []string) int {
 		}
 		_ = sqlDB.Close()
 	})
+	signal.Register(remoteLogs.Close)
 	signal.Register(func() { reportCleanupError(binaryName, "close access log", accessLog.Close()) })
 	signal.Register(func() { reportCleanupError(binaryName, "close scheduler log", schedulerLog.Close()) })
 	if pidFileEnabled {

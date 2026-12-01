@@ -337,10 +337,9 @@ type Metrics struct {
 	// memory, disk).
 	IncludeSystem bool `yaml:"include_system"`
 	// IncludeRuntime toggles the go_* Go-runtime metrics.
-	IncludeRuntime  bool        `yaml:"include_runtime"`
-	Loki            MetricsLoki `yaml:"loki"`
-	DurationBuckets []float64   `yaml:"duration_buckets"`
-	SizeBuckets     []float64   `yaml:"size_buckets"`
+	IncludeRuntime  bool      `yaml:"include_runtime"`
+	DurationBuckets []float64 `yaml:"duration_buckets"`
+	SizeBuckets     []float64 `yaml:"size_buckets"`
 }
 
 // MetricsRoot holds `server.metrics.root`, the `/metrics[/{service}]`
@@ -365,13 +364,6 @@ type MetricsAuthTokens struct {
 	Prometheus string `yaml:"prometheus"`
 	Grafana    string `yaml:"grafana"`
 	Loki       string `yaml:"loki"`
-}
-
-// MetricsLoki holds `server.metrics.loki`, bounding the recent-log-entries
-// window served by the `loki` metrics service.
-type MetricsLoki struct {
-	MaxEntries int    `yaml:"max_entries"`
-	MaxAge     string `yaml:"max_age"`
 }
 
 // GeoIP holds the operator policy under `server.geoip`, per AI.md PART 19.
@@ -893,12 +885,59 @@ type RateLimitClass struct {
 type Logs struct {
 	Level    string      `yaml:"level"`
 	Defaults LogDefaults `yaml:"defaults"`
+	Remote   RemoteLogs  `yaml:"remote"`
 	Access   LogKind     `yaml:"access"`
 	Server   LogKind     `yaml:"server"`
 	Error    LogKind     `yaml:"error"`
 	Audit    LogKind     `yaml:"audit"`
 	Security LogKind     `yaml:"security"`
 	Debug    LogKind     `yaml:"debug"`
+}
+
+// RemoteLogs configures optional asynchronous remote log delivery.
+type RemoteLogs struct {
+	IncludeDebug bool         `yaml:"include_debug"`
+	Loki         RemoteLoki   `yaml:"loki"`
+	Syslog       RemoteSyslog `yaml:"syslog"`
+}
+
+type RemoteLoki struct {
+	Enabled       bool            `yaml:"enabled"`
+	PushURL       string          `yaml:"push_url"`
+	TenantID      string          `yaml:"tenant_id"`
+	Auth          RemoteLokiAuth  `yaml:"auth"`
+	Labels        RemoteLogLabels `yaml:"labels"`
+	BatchSize     int             `yaml:"batch_size"`
+	FlushInterval string          `yaml:"flush_interval"`
+	QueueCapacity int             `yaml:"queue_capacity"`
+}
+
+type RemoteLokiAuth struct {
+	Type        string `yaml:"type"`
+	BearerToken string `yaml:"bearer_token"`
+	Username    string `yaml:"username"`
+	Password    string `yaml:"password"`
+}
+
+type RemoteLogLabels struct {
+	Service     string `yaml:"service"`
+	Environment string `yaml:"environment"`
+}
+
+type RemoteSyslog struct {
+	Enabled   bool            `yaml:"enabled"`
+	Address   string          `yaml:"address"`
+	Transport string          `yaml:"transport"`
+	AppName   string          `yaml:"app_name"`
+	Facility  string          `yaml:"facility"`
+	TLS       RemoteSyslogTLS `yaml:"tls"`
+}
+
+type RemoteSyslogTLS struct {
+	VerifyPeer     *bool  `yaml:"verify_peer"`
+	CAFile         string `yaml:"ca_file"`
+	ClientCertFile string `yaml:"client_cert_file"`
+	ClientKeyFile  string `yaml:"client_key_file"`
 }
 
 type LogDefaults struct {
@@ -1035,8 +1074,12 @@ func Default(dbPath string) *Config {
 				GlobalBurst:  240,
 			},
 			Logs: Logs{
-				Level:    "warn",
+				Level:    "",
 				Defaults: LogDefaults{Rotate: "weekly,50MB", Keep: "none"},
+				Remote: RemoteLogs{
+					Loki:   RemoteLoki{Auth: RemoteLokiAuth{Type: "none"}, Labels: RemoteLogLabels{Service: paths.InternalName}, BatchSize: 1000, FlushInterval: "1s", QueueCapacity: 10000},
+					Syslog: RemoteSyslog{Transport: "udp", AppName: paths.InternalName, Facility: "user", TLS: RemoteSyslogTLS{VerifyPeer: boolPtr(true)}},
+				},
 				Access:   LogKind{Format: "apache", Rotate: "monthly"},
 				Server:   LogKind{Format: "text"},
 				Error:    LogKind{Format: "text"},
@@ -1124,12 +1167,8 @@ func Default(dbPath string) *Config {
 						Loki:       "",
 					},
 				},
-				IncludeSystem:  true,
-				IncludeRuntime: true,
-				Loki: MetricsLoki{
-					MaxEntries: 1000,
-					MaxAge:     "1h",
-				},
+				IncludeSystem:   true,
+				IncludeRuntime:  true,
 				DurationBuckets: []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
 				SizeBuckets:     []float64{100, 1000, 10000, 100000, 1000000, 10000000},
 			},
@@ -1361,6 +1400,28 @@ func Load(path, dbPath string) (*Config, error) {
 }
 
 // readMergedConfig reads server.yml, ordered yaml.d drop-ins, then secrets.yml.
+// ReadMergedYAML returns the effective YAML from server.yml, yaml.d drop-ins,
+// and secrets.yml without applying environment overrides or migrations.
+func ReadMergedYAML(path string) ([]byte, error) {
+	data, _, err := readMergedConfigWithLocations(path)
+	if err != nil {
+		return nil, err
+	}
+	secretData, err := os.ReadFile(filepath.Join(filepath.Dir(path), "secrets.yml"))
+	if err != nil {
+		return data, nil
+	}
+	var secrets any
+	if yaml.Unmarshal(secretData, &secrets) != nil {
+		return data, nil
+	}
+	merged, err := mergeYAML(data, secretData)
+	if err != nil {
+		return data, nil
+	}
+	return merged, nil
+}
+
 func readMergedConfigWithLocations(path string) ([]byte, map[string]SettingLocation, error) {
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -1836,7 +1897,7 @@ func Save(path string, cfg *Config) (resultErr error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("config: create dir for %s: %w", path, err)
 	}
-	if cfg.Server.Token != "" || cfg.Server.Security.EncryptionKey != "" || cfg.Server.Database.Token != "" || cfg.Server.Metrics.Auth.Tokens.Prometheus != "" || cfg.Server.Metrics.Auth.Tokens.Grafana != "" || cfg.Server.Metrics.Auth.Tokens.Loki != "" || cfg.Data.CVE.APIKey != "" || len(cfg.Server.TLS.LetsEncrypt.DNSCredentials) > 0 || hasWebhookCredentials(cfg) || hasPersistedWebhookCredentials(path) || ((!cfg.databaseURLEnv || cfg.databaseURLSeeded) && connectionHasCredentials(cfg.Server.Database.URL)) || ((!cfg.cacheURLEnv || cfg.cacheURLSeeded) && connectionHasCredentials(cfg.Server.Cache.URL)) {
+	if cfg.Server.Token != "" || cfg.Server.Security.EncryptionKey != "" || cfg.Server.Database.Token != "" || cfg.Server.Metrics.Auth.Tokens.Prometheus != "" || cfg.Server.Metrics.Auth.Tokens.Grafana != "" || cfg.Server.Metrics.Auth.Tokens.Loki != "" || cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "" || cfg.Server.Logs.Remote.Loki.Auth.Username != "" || cfg.Server.Logs.Remote.Loki.Auth.Password != "" || cfg.Data.CVE.APIKey != "" || len(cfg.Server.TLS.LetsEncrypt.DNSCredentials) > 0 || hasWebhookCredentials(cfg) || hasPersistedWebhookCredentials(path) || hasPersistedRemoteLokiCredentials(path) || ((!cfg.databaseURLEnv || cfg.databaseURLSeeded) && connectionHasCredentials(cfg.Server.Database.URL)) || ((!cfg.cacheURLEnv || cfg.cacheURLSeeded) && connectionHasCredentials(cfg.Server.Cache.URL)) {
 		if err := SaveSecrets(path, cfg); err != nil {
 			return err
 		}
@@ -1848,6 +1909,12 @@ func Save(path string, cfg *Config) (resultErr error) {
 	fileConfig.Server.Token = ""
 	fileConfig.Server.Security.EncryptionKey = ""
 	fileConfig.Server.Database.Token = ""
+	fileConfig.Server.Metrics.Auth.Tokens.Prometheus = ""
+	fileConfig.Server.Metrics.Auth.Tokens.Grafana = ""
+	fileConfig.Server.Metrics.Auth.Tokens.Loki = ""
+	fileConfig.Server.Logs.Remote.Loki.Auth.BearerToken = ""
+	fileConfig.Server.Logs.Remote.Loki.Auth.Username = ""
+	fileConfig.Server.Logs.Remote.Loki.Auth.Password = ""
 	fileConfig.Server.TLS.LetsEncrypt.DNSCredentials = nil
 	fileConfig.Data.CVE.APIKey = ""
 	fileConfig.Server.Contact.Admin = configFileContactRecipient(fileConfig.Server.Contact.Admin)
@@ -2074,6 +2141,7 @@ func SaveSecrets(configPath string, cfg *Config) error {
 		tokens = map[string]any{}
 	}
 	for key, value := range map[string]string{"prometheus": cfg.Server.Metrics.Auth.Tokens.Prometheus, "grafana": cfg.Server.Metrics.Auth.Tokens.Grafana, "loki": cfg.Server.Metrics.Auth.Tokens.Loki} {
+		delete(tokens, key)
 		if value != "" {
 			tokens[key] = value
 		}
@@ -2082,6 +2150,51 @@ func SaveSecrets(configPath string, cfg *Config) error {
 		auth["tokens"] = tokens
 		metrics["auth"] = auth
 		server["metrics"] = metrics
+	}
+	remoteAuth := cfg.Server.Logs.Remote.Loki.Auth
+	serverLogs, _ := server["logs"].(map[string]any)
+	if serverLogs == nil {
+		serverLogs = map[string]any{}
+	}
+	remote, _ := serverLogs["remote"].(map[string]any)
+	if remote == nil {
+		remote = map[string]any{}
+	}
+	loki, _ := remote["loki"].(map[string]any)
+	if loki == nil {
+		loki = map[string]any{}
+	}
+	lokiAuth, _ := loki["auth"].(map[string]any)
+	if lokiAuth == nil {
+		lokiAuth = map[string]any{}
+	}
+	for _, key := range []string{"bearer_token", "username", "password"} {
+		delete(lokiAuth, key)
+	}
+	for key, value := range map[string]string{"bearer_token": remoteAuth.BearerToken, "username": remoteAuth.Username, "password": remoteAuth.Password} {
+		if value != "" {
+			lokiAuth[key] = value
+		}
+	}
+	if len(lokiAuth) > 0 {
+		loki["auth"] = lokiAuth
+	} else {
+		delete(loki, "auth")
+	}
+	if len(loki) > 0 {
+		remote["loki"] = loki
+	} else {
+		delete(remote, "loki")
+	}
+	if len(remote) > 0 {
+		serverLogs["remote"] = remote
+	} else {
+		delete(serverLogs, "remote")
+	}
+	if len(serverLogs) > 0 {
+		server["logs"] = serverLogs
+	} else {
+		delete(server, "logs")
 	}
 	secrets["server"] = server
 	if cfg.Data.CVE.APIKey != "" {
@@ -2135,6 +2248,28 @@ func hasPersistedWebhookCredentials(configPath string) bool {
 		roleMap, _ := contact[role].(map[string]any)
 		webhooks, _ := roleMap["webhooks"].(map[string]any)
 		if len(webhooks) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPersistedRemoteLokiCredentials(configPath string) bool {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(configPath), "secrets.yml"))
+	if err != nil {
+		return false
+	}
+	var root map[string]any
+	if yaml.Unmarshal(data, &root) != nil {
+		return false
+	}
+	server, _ := root["server"].(map[string]any)
+	logs, _ := server["logs"].(map[string]any)
+	remote, _ := logs["remote"].(map[string]any)
+	loki, _ := remote["loki"].(map[string]any)
+	auth, _ := loki["auth"].(map[string]any)
+	for _, key := range []string{"bearer_token", "username", "password"} {
+		if value, ok := auth[key].(string); ok && value != "" {
 			return true
 		}
 	}

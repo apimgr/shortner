@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apimgr/shortner/src/config"
 	"gopkg.in/yaml.v3"
 )
 
@@ -388,7 +389,7 @@ func redactOperatorToken(pathname string) ([]byte, error) {
 }
 
 func collectConnectionTLS(files *[]sourceFile, opts Options) error {
-	data, err := os.ReadFile(opts.ConfigFile)
+	data, err := config.ReadMergedYAML(opts.ConfigFile)
 	if err != nil {
 		return err
 	}
@@ -399,6 +400,17 @@ func collectConnectionTLS(files *[]sourceFile, opts Options) error {
 				TLSCert string `yaml:"tls_cert"`
 				TLSKey  string `yaml:"tls_key"`
 			} `yaml:"cache"`
+			Logs struct {
+				Remote struct {
+					Syslog struct {
+						TLS struct {
+							CAFile         string `yaml:"ca_file"`
+							ClientCertFile string `yaml:"client_cert_file"`
+							ClientKeyFile  string `yaml:"client_key_file"`
+						} `yaml:"tls"`
+					} `yaml:"syslog"`
+				} `yaml:"remote"`
+			} `yaml:"logs"`
 			SSL struct {
 				Cert string `yaml:"cert"`
 				Key  string `yaml:"key"`
@@ -412,24 +424,42 @@ func collectConnectionTLS(files *[]sourceFile, opts Options) error {
 	for _, file := range *files {
 		seen[file.Name] = true
 	}
-	for _, name := range []string{cfg.Server.Cache.TLSCA, cfg.Server.Cache.TLSCert, cfg.Server.Cache.TLSKey} {
+	for _, name := range []string{cfg.Server.Cache.TLSCA, cfg.Server.Cache.TLSCert, cfg.Server.Cache.TLSKey, cfg.Server.Logs.Remote.Syslog.TLS.CAFile, cfg.Server.Logs.Remote.Syslog.TLS.ClientCertFile, cfg.Server.Logs.Remote.Syslog.TLS.ClientKeyFile} {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
 		}
 		if filepath.IsAbs(name) {
-			return fmt.Errorf("backup: cache TLS path %q must be relative to config_dir/ssl", name)
+			return fmt.Errorf("backup: TLS path %q must be relative to config_dir/ssl", name)
 		}
-		archiveName, err := safeArchiveName(path.Join("ssl", name))
+		archiveName, err := safeArchiveName(path.Join("ssl", filepath.ToSlash(name)))
 		if err != nil || !strings.HasPrefix(archiveName, "ssl/") {
-			return fmt.Errorf("backup: invalid cache TLS path %q", name)
+			return fmt.Errorf("backup: invalid TLS path %q", name)
 		}
 		if seen[archiveName] {
 			continue
 		}
-		f, err := newSourceFile(archiveName, filepath.Join(opts.ConfigDir, "ssl", filepath.FromSlash(name)))
+		relativeName := strings.TrimPrefix(archiveName, "ssl/")
+		sourcePath := filepath.Join(opts.ConfigDir, "ssl", filepath.FromSlash(relativeName))
+		resolvedPath, err := filepath.EvalSymlinks(sourcePath)
 		if err != nil {
-			return fmt.Errorf("backup: cache TLS file %s: %w", name, err)
+			return fmt.Errorf("backup: resolve TLS file %s: %w", name, err)
+		}
+		resolvedPath, err = filepath.Abs(resolvedPath)
+		if err != nil {
+			return err
+		}
+		sslRoot, err := filepath.Abs(filepath.Join(opts.ConfigDir, "ssl"))
+		if err != nil {
+			return err
+		}
+		resolvedRel, err := filepath.Rel(sslRoot, resolvedPath)
+		if err != nil || resolvedRel == ".." || strings.HasPrefix(resolvedRel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("backup: TLS file %s resolves outside config_dir/ssl", name)
+		}
+		f, err := newSourceFile(archiveName, sourcePath)
+		if err != nil {
+			return fmt.Errorf("backup: TLS file %s: %w", name, err)
 		}
 		*files = append(*files, *f)
 		seen[archiveName] = true

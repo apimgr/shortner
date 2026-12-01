@@ -64,6 +64,8 @@ if [ "$connection_count" -lt 500000 ] && [ "${SHORTNER_PERF_ALLOW_SMALL:-}" != 1
 fi
 # shellcheck disable=SC2154
 container_name="$project_name-perf-$mode-$(__random_suffix)"
+network_name="$container_name-net"
+network_created=0
 test_dir=""
 
 __cleanup() {
@@ -85,6 +87,12 @@ __cleanup() {
       cleanup_failed=1
     fi
   fi
+  if [ "$network_created" -eq 1 ] && docker network inspect "$network_name" >/dev/null 2>&1; then
+    if ! docker network rm "$network_name" >/dev/null; then
+      printf 'ERROR: could not remove performance test network %s\n' "$network_name" >&2
+      cleanup_failed=1
+    fi
+  fi
   if [ "$cleanup_failed" -ne 0 ] && [ "$exit_code" -eq 0 ]; then exit_code=1; fi
   exit "$exit_code"
 }
@@ -96,6 +104,8 @@ test_dir="$(__make_temp_dir)"
 # shellcheck disable=SC2154
 mkdir -p "$go_cache" "$go_build_cache"
 export DOCKER_TIMEOUT="$docker_timeout"
+__docker network create --driver bridge "$network_name" >/dev/null
+network_created=1
 
 printf 'Running %s with %s server connections for %s in Docker.\n' \
   "$mode" "$connection_count" "$hold_duration"
@@ -105,6 +115,7 @@ printf 'Idle timeout: %s; toolchain: %s\n' "$idle_timeout" "$go_image"
 # shellcheck disable=SC2154
 __docker run --rm --no-healthcheck \
   --name "$container_name" \
+  --network "$network_name" \
   --memory="${SHORTNER_PERF_MEMORY:-32g}" \
   --cpus="${SHORTNER_PERF_CPUS:-4}" \
   --ulimit nofile=1100000:1100000 \

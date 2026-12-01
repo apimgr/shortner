@@ -97,6 +97,21 @@ func TestPlanDefaultRetentionKeepsOneFullPlusIncremental(t *testing.T) {
 	}
 }
 
+func TestPlanDisabledSpecialCategoriesFallBackToDaily(t *testing.T) {
+	files := []File{
+		planFile("shortner_backup_2025-01-01.tar.gz", KindFull, day(2025, time.January, 1), 10),
+		planFile("shortner_backup_2025-02-01.tar.gz", KindFull, day(2025, time.February, 1), 10),
+		planFile("shortner_backup_2025-02-02.tar.gz", KindFull, day(2025, time.February, 2), 10),
+	}
+	keep, remove := Plan(files, Policy{MaxBackups: 1})
+	if len(keep) != 1 || keep[0].Name != "shortner_backup_2025-02-02.tar.gz" {
+		t.Fatalf("keep = %v, want newest daily backup", names(keep))
+	}
+	if len(remove) != 2 {
+		t.Fatalf("remove = %v, want older dates including disabled special-category dates", names(remove))
+	}
+}
+
 func TestPlanTierPriority(t *testing.T) {
 	// AI.md PART 21 "Example: Keep 1 weekly + 1 monthly + 1 yearly" — a
 	// file counts only toward the highest tier it qualifies for.
@@ -147,11 +162,11 @@ func TestPlanCategoryIsAssignedBeforeRetentionLimit(t *testing.T) {
 	}
 
 	keep, remove := Plan(files, Policy{MaxBackups: 1, KeepYearly: 1})
-	if len(keep) != 1 || keep[0].Name != "shortner_backup_2025-01-01.tar.gz" {
-		t.Fatalf("keep = %v, want newest yearly only", names(keep))
+	if len(keep) != 2 || !contains(names(keep), "shortner_backup_2025-01-01.tar.gz") || !contains(names(keep), "shortner_backup_2025-01-05.tar.gz") {
+		t.Fatalf("keep = %v, want newest yearly and Sunday falling back to daily", names(keep))
 	}
-	if len(remove) != 2 || !contains(names(remove), "shortner_backup_2024-01-01.tar.gz") || !contains(names(remove), "shortner_backup_2025-01-05.tar.gz") {
-		t.Fatalf("remove = %v, want the older yearly and daily beyond their category limits", names(remove))
+	if len(remove) != 1 || !contains(names(remove), "shortner_backup_2024-01-01.tar.gz") {
+		t.Fatalf("remove = %v, want only the older yearly", names(remove))
 	}
 }
 

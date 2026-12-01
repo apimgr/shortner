@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,17 +13,16 @@ import (
 	"github.com/apimgr/shortner/src/metrics"
 )
 
-func testMetricsConfig(prom, grafana, loki string, allowUnauth bool) config.Metrics {
+func testMetricsConfig(prom, grafana string, allowUnauth bool) config.Metrics {
 	cfg := config.Default("").Server.Metrics
 	cfg.Auth.AllowUnauthenticated = allowUnauth
 	cfg.Auth.Tokens.Prometheus = prom
 	cfg.Auth.Tokens.Grafana = grafana
-	cfg.Auth.Tokens.Loki = loki
 	return cfg
 }
 
 func TestMetricsAuthEmptyTokenIs403(t *testing.T) {
-	cfg := testMetricsConfig("", "", "", false)
+	cfg := testMetricsConfig("", "", false)
 	h := metricsAuth(cfg, cfg.Auth.Tokens.Prometheus, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -39,7 +39,7 @@ func TestMetricsAuthEmptyTokenIs403(t *testing.T) {
 }
 
 func TestMetricsAuthWrongTokenIs401(t *testing.T) {
-	cfg := testMetricsConfig("secret", "", "", false)
+	cfg := testMetricsConfig("secret", "", false)
 	h := metricsAuth(cfg, cfg.Auth.Tokens.Prometheus, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -55,7 +55,7 @@ func TestMetricsAuthWrongTokenIs401(t *testing.T) {
 }
 
 func TestMetricsAuthCorrectTokenPasses(t *testing.T) {
-	cfg := testMetricsConfig("secret", "", "", false)
+	cfg := testMetricsConfig("secret", "", false)
 	called := false
 	h := metricsAuth(cfg, cfg.Auth.Tokens.Prometheus, func(w http.ResponseWriter, r *http.Request) {
 		called = true
@@ -73,7 +73,7 @@ func TestMetricsAuthCorrectTokenPasses(t *testing.T) {
 }
 
 func TestMetricsAuthQueryStringTokenRejected(t *testing.T) {
-	cfg := testMetricsConfig("secret", "", "", false)
+	cfg := testMetricsConfig("secret", "", false)
 	h := metricsAuth(cfg, cfg.Auth.Tokens.Prometheus, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -91,7 +91,7 @@ func TestMetricsAuthQueryStringTokenRejected(t *testing.T) {
 }
 
 func TestMetricsAuthAllowUnauthenticatedSkipsCheck(t *testing.T) {
-	cfg := testMetricsConfig("", "", "", true)
+	cfg := testMetricsConfig("", "", true)
 	called := false
 	h := metricsAuth(cfg, cfg.Auth.Tokens.Prometheus, func(w http.ResponseWriter, r *http.Request) {
 		called = true
@@ -107,10 +107,10 @@ func TestMetricsAuthAllowUnauthenticatedSkipsCheck(t *testing.T) {
 }
 
 func TestMetricsRoutesApplyFirewalledExceptionToEveryService(t *testing.T) {
-	paths := []string{"/server/metrics/prometheus", "/server/metrics/grafana", "/server/metrics/loki"}
+	paths := []string{"/server/metrics/prometheus", "/server/metrics/grafana"}
 	metricsSet := metrics.New(config.Default("").Server.Metrics)
 
-	openCfg := testMetricsConfig("", "", "", true)
+	openCfg := testMetricsConfig("", "", true)
 	openRouter := chi.NewRouter()
 	RegisterMetricsRoutes(openRouter, openCfg, metricsSet, nil)
 	for _, path := range paths {
@@ -121,7 +121,7 @@ func TestMetricsRoutesApplyFirewalledExceptionToEveryService(t *testing.T) {
 		}
 	}
 
-	closedCfg := testMetricsConfig("prom-token", "grafana-token", "loki-token", false)
+	closedCfg := testMetricsConfig("prom-token", "grafana-token", false)
 	closedRouter := chi.NewRouter()
 	RegisterMetricsRoutes(closedRouter, closedCfg, metricsSet, nil)
 	for _, path := range paths {
@@ -151,6 +151,7 @@ func TestGrafanaDashboardHandler(t *testing.T) {
 		metricsProjectName + "_links_total",
 		metricsProjectName + "_links_created_24h",
 		metricsProjectName + "_links_clicked_24h",
+		metricsProjectName + "_remote_log_dropped_events_total",
 	} {
 		if !strings.Contains(rec.Body.String(), marker) {
 			t.Errorf("dashboard body missing required panel metric %q", marker)
@@ -158,19 +159,9 @@ func TestGrafanaDashboardHandler(t *testing.T) {
 	}
 }
 
-func TestLokiHandlerEmptyLoggerServesEmptyStreams(t *testing.T) {
-	cfg := testMetricsConfig("", "", "loki-token", false)
-	rec := httptest.NewRecorder()
-	lokiHandler(cfg, nil)(rec, httptest.NewRequest(http.MethodGet, "/server/metrics/loki", nil))
-
-	if !strings.Contains(rec.Body.String(), `"streams":[]`) {
-		t.Errorf("expected empty streams array, got %s", rec.Body.String())
-	}
-}
-
 func TestRegisterMetricsRoutesNilMetricsMountsNothing(t *testing.T) {
 	r := chi.NewRouter()
-	RegisterMetricsRoutes(r, testMetricsConfig("t", "t", "t", false), nil, nil)
+	RegisterMetricsRoutes(r, testMetricsConfig("t", "t", false), nil, nil)
 
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/server/metrics", nil))
@@ -180,7 +171,8 @@ func TestRegisterMetricsRoutesNilMetricsMountsNothing(t *testing.T) {
 }
 
 func TestRegisterMetricsRoutesMountsAliases(t *testing.T) {
-	cfg := testMetricsConfig("prom-token", "graf-token", "loki-token", false)
+	cfg := testMetricsConfig("prom-token", "graf-token", false)
+	cfg.Auth.Tokens.Loki = "loki-token"
 	m := metrics.New(cfg)
 	r := chi.NewRouter()
 	RegisterMetricsRoutes(r, cfg, m, nil)
@@ -195,10 +187,31 @@ func TestRegisterMetricsRoutesMountsAliases(t *testing.T) {
 			t.Errorf("GET %s = %d, want 200", p, rec.Code)
 		}
 	}
+	for _, path := range []string{"/server/metrics/loki", "/api/metrics/loki", "/metrics/loki"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer loki-token")
+		status := httptest.NewRecorder()
+		r.ServeHTTP(status, req)
+		if status.Code != http.StatusOK {
+			t.Errorf("Loki delivery status %s = %d, want 200", path, status.Code)
+		}
+		if got := status.Header().Get("Content-Type"); got != "application/json" {
+			t.Errorf("Loki status content type = %q, want application/json", got)
+		}
+		if !strings.Contains(status.Body.String(), `"state":"disabled"`) {
+			t.Errorf("Loki status body = %s, want disabled state", status.Body.String())
+		}
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(status.Body.Bytes(), &payload); err != nil {
+			t.Errorf("decode Loki status body: %v", err)
+		} else if len(payload) != 5 {
+			t.Errorf("Loki status fields = %v, want exactly five fields", payload)
+		}
+	}
 }
 
 func TestRegisterMetricsRoutesRootDisabledSkipsRootAlias(t *testing.T) {
-	cfg := testMetricsConfig("prom-token", "", "", false)
+	cfg := testMetricsConfig("prom-token", "", false)
 	cfg.Root.Enabled = false
 	m := metrics.New(cfg)
 	r := chi.NewRouter()

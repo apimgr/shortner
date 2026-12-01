@@ -13,6 +13,8 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/fqdn"
+	"github.com/apimgr/shortner/src/mode"
+	"github.com/apimgr/shortner/src/remotelog"
 )
 
 func (s *Server) startBrandingConfigWatcher(configPath, dbPath string) {
@@ -66,8 +68,15 @@ func (s *Server) applyReloadedConfig(loaded *config.Config) {
 		if s.runtimeDeps.rateLimiter != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.RateLimit, loaded.Server.RateLimit)) {
 			s.runtimeDeps.rateLimiter.SetConfig(loaded.Server.RateLimit)
 		}
-		if s.runtimeDeps.access != nil && (previousConfig == nil || previousConfig.Server.Logs.Level != loaded.Server.Logs.Level) {
-			s.runtimeDeps.access.SetLevel(configLogLevel(loaded.Server.Logs.Level))
+		if s.runtimeDeps.serverLog != nil && (previousConfig == nil || previousConfig.Server.Logs.Level != loaded.Server.Logs.Level) {
+			s.runtimeDeps.serverLog.SetLevel(configLogLevel(loaded.Server.Logs.Level))
+		}
+		previousSecrets := remotelog.ConfiguredSecrets(previousConfig)
+		nextSecrets := remotelog.ConfiguredSecrets(loaded)
+		if s.runtimeDeps.remoteLogs != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.Logs.Remote, loaded.Server.Logs.Remote) || !reflect.DeepEqual(previousSecrets, nextSecrets)) {
+			if err := s.runtimeDeps.remoteLogs.Reload(loaded.Server.Logs.Remote, nextSecrets); err != nil && s.runtimeDeps.serverLog != nil {
+				_ = s.runtimeDeps.serverLog.WriteLocalLine(applog.LevelWarn, "remote log configuration reload is invalid; one or more configured sinks are disabled\n")
+			}
 		}
 		if s.runtimeDeps.notifier != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.Notifications.Email, loaded.Server.Notifications.Email) || !reflect.DeepEqual(previousConfig.Server.Contact, loaded.Server.Contact)) {
 			s.runtimeDeps.notifier.ReloadSettings(loaded.Server.Notifications.Email, loaded.Server.Contact, fqdn.GetFQDNOptional())
@@ -123,12 +132,22 @@ func configLogLevel(value string) applog.Level {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "debug":
 		return applog.LevelDebug
+	case "info":
+		return applog.LevelInfo
 	case "warn", "warning":
 		return applog.LevelWarn
 	case "error":
 		return applog.LevelError
+	case "":
+		if mode.IsAppModeProd() {
+			return applog.LevelInfo
+		}
+		return applog.LevelDebug
 	default:
-		return applog.LevelInfo
+		if mode.IsAppModeProd() {
+			return applog.LevelInfo
+		}
+		return applog.LevelDebug
 	}
 }
 

@@ -306,6 +306,71 @@ func TestRestoreExternalTLSFilesAndRewritesPaths(t *testing.T) {
 	}
 }
 
+func TestRestoreRemoteSyslogTLSFilesPreservesPathsAndPrivateKeyMode(t *testing.T) {
+	env := newTestEnv(t)
+	files := map[string]string{"remote-ca.pem": "ca bytes\n", "remote-cert.pem": "client certificate\n", "remote-key.pem": "private client key\n"}
+	for name, contents := range files {
+		writeFile(t, filepath.Join(env.configDir, "ssl", name), contents)
+	}
+	keyPath := filepath.Join(env.configDir, "ssl", "remote-key.pem")
+	if err := os.Chmod(keyPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, env.configFile, "server:\n  logs:\n    remote:\n      syslog:\n        tls:\n          ca_file: remote-ca.pem\n          client_cert_file: remote-cert.pem\n          client_key_file: remote-key.pem\n")
+	backup, err := Create(env.options())
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	for name := range files {
+		if err := os.Remove(filepath.Join(env.configDir, "ssl", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Restore(RestoreOptions{Path: backup.Path, ConfigFile: env.configFile, DBPath: env.dbPath, ConfigDir: env.configDir, DataDir: env.dataDir}); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+	for name, contents := range files {
+		got, err := os.ReadFile(filepath.Join(env.configDir, "ssl", name))
+		if err != nil || string(got) != contents {
+			t.Errorf("restored %s = %q, %v", name, got, err)
+		}
+	}
+	info, err := os.Stat(filepath.Join(env.configDir, "ssl", "remote-key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("remote client key mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestRestoreDropInRemoteSyslogKeyHasPrivateMode(t *testing.T) {
+	env := newTestEnv(t)
+	keyPath := filepath.Join(env.configDir, "ssl", "dropin-key.pem")
+	writeFile(t, keyPath, "private client key\n")
+	if err := os.Chmod(keyPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(env.configDir, "yaml.d", "logs.yml"), "server:\n  logs:\n    remote:\n      syslog:\n        tls:\n          client_key_file: dropin-key.pem\n")
+	backup, err := Create(env.options())
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if err := os.Remove(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(RestoreOptions{Path: backup.Path, ConfigFile: env.configFile, DBPath: env.dbPath, ConfigDir: env.configDir, DataDir: env.dataDir}); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+	info, err := os.Stat(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("restored drop-in key mode = %04o, want 0600", got)
+	}
+}
+
 func TestDestinationFor(t *testing.T) {
 	opts := RestoreOptions{
 		ConfigFile: "/etc/app/server.yml",

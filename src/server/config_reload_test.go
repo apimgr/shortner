@@ -1,14 +1,57 @@
 package server
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/remotelog"
 )
+
+func TestApplyReloadedConfigReconfiguresRemoteLogSink(t *testing.T) {
+	received := make(chan struct{}, 1)
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		received <- struct{}{}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer collector.Close()
+
+	initial := config.Default("/db")
+	initial.Server.Logs.Remote.Loki.Enabled = false
+	remote, err := remotelog.New(initial.Server.Logs.Remote, t.TempDir(), "shortner", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	t.Cleanup(remote.Close)
+	state := newBrandingStateStore(initial)
+	serverLog, err := applog.Open(filepath.Join(t.TempDir(), "server.log"), applog.LevelWarn)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() { _ = serverLog.Close() })
+	s := &Server{brandingState: state, runtimeDeps: &deps{remoteLogs: remote, serverLog: serverLog}}
+
+	updated := config.Default("/db")
+	updated.Server.Logs.Remote.Loki.Enabled = true
+	updated.Server.Logs.Remote.Loki.PushURL = collector.URL + "/loki/api/v1/push"
+	updated.Server.Logs.Remote.Loki.BatchSize = 1
+	updated.Server.Logs.Remote.Loki.FlushInterval = "100ms"
+	s.applyReloadedConfig(updated)
+	remote.Forward("server", applog.LevelInfo, "after config reload")
+	select {
+	case <-received:
+	case <-time.After(3 * time.Second):
+		t.Fatal("remote sink configuration did not take effect after reload")
+	}
+}
 
 func TestApplyReloadedConfigUpdatesLiveRateLimitAndRequestLimits(t *testing.T) {
 	initial := config.Default("/db")
@@ -43,6 +86,12 @@ func TestApplyReloadedConfigUpdatesLiveRateLimitAndRequestLimits(t *testing.T) {
 	}
 	if got := state.load(nil).Config.Server.RateLimit.Read.Requests; got != 1 {
 		t.Fatalf("runtime config read limit = %d, want 1", got)
+	}
+}
+
+func TestConfigLogLevelHonorsExplicitInfo(t *testing.T) {
+	if got := configLogLevel("info"); got != applog.LevelInfo {
+		t.Fatalf("configLogLevel(info) = %v, want info", got)
 	}
 }
 

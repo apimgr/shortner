@@ -643,6 +643,9 @@ func yamlMapEntry(mapping *yaml.Node, key string) *yaml.Node {
 // MigrateSecretsFiles moves supported credentials from server.yml and drop-ins
 // into secrets.yml before the merged config is loaded.
 func MigrateSecretsFiles(path string) error {
+	if err := removeLegacyLokiMetricsConfig(path); err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	files := []string{path}
 	dropDir := filepath.Join(dir, "yaml.d")
@@ -725,6 +728,61 @@ func MigrateSecretsFiles(path string) error {
 	return nil
 }
 
+func removeLegacyLokiMetricsConfig(path string) error {
+	dir := filepath.Dir(path)
+	files := []string{path, filepath.Join(dir, "secrets.yml")}
+	entries, err := os.ReadDir(filepath.Join(dir, "yaml.d"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml")) {
+			files = append(files, filepath.Join(dir, "yaml.d", entry.Name()))
+		}
+	}
+	for _, source := range files {
+		data, err := os.ReadFile(source)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		doc, err := parseConfigDocument(data)
+		if err != nil {
+			if source == filepath.Join(dir, "secrets.yml") {
+				continue
+			}
+			return fmt.Errorf("config: parse %s while removing obsolete Loki metrics settings: %w", source, err)
+		}
+		root := doc.Content[0]
+		server := yamlMapEntry(root, "server")
+		metrics := yamlMapEntry(server, "metrics")
+		obsoleteConfig := metrics != nil && yamlMapEntry(metrics, "loki") != nil
+		if !obsoleteConfig {
+			continue
+		}
+		yamlRemoveMapKey(metrics, "loki")
+		if len(metrics.Content) == 0 {
+			yamlRemoveMapKey(server, "metrics")
+		}
+		if len(server.Content) == 0 {
+			yamlRemoveMapKey(root, "server")
+		}
+		updated, err := encodeYAML(doc)
+		if err != nil {
+			return err
+		}
+		if err := writeAtomic(source+".bak", data, 0o600); err != nil {
+			return err
+		}
+		if err := writeAtomic(source, updated, 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type secretSource struct {
 	path     string
 	original []byte
@@ -766,6 +824,7 @@ func isSecretPath(path []string) bool {
 		"server.database.token", "server.pages.contact.captcha_secret_key", "server.ssl.letsencrypt.dns_credentials",
 		"data.cve.api_key", "server.backup.encryption_password", "server.metrics.auth.tokens.prometheus",
 		"server.metrics.auth.tokens.grafana", "server.metrics.auth.tokens.loki",
+		"server.logs.remote.loki.auth.bearer_token", "server.logs.remote.loki.auth.username", "server.logs.remote.loki.auth.password",
 	} {
 		if joined == exact {
 			return true

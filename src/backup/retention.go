@@ -186,11 +186,11 @@ func Plan(files []File, p Policy) (keep []File, remove []File) {
 		} else {
 			t := ordered[i].Date
 			switch {
-			case t.Month() == time.January && t.Day() == 1:
+			case p.KeepYearly > 0 && t.Month() == time.January && t.Day() == 1:
 				assigned[i] = TierYearly
-			case t.Day() == 1:
+			case p.KeepMonthly > 0 && t.Day() == 1:
 				assigned[i] = TierMonthly
-			case t.Weekday() == time.Sunday:
+			case p.KeepWeekly > 0 && t.Weekday() == time.Sunday:
 				assigned[i] = TierWeekly
 			default:
 				assigned[i] = TierDaily

@@ -125,20 +125,6 @@ func (p rotationPolicy) due(info os.FileInfo, now time.Time) bool {
 	return false
 }
 
-// ringCap bounds the in-memory recent-lines buffer used to serve the
-// AI.md PART 20 `loki` metrics service without re-reading the log file.
-// Sized generously above the spec's default loki.max_entries (1000) so
-// a smaller configured max_entries never runs out of buffered history.
-const ringCap = 5000
-
-// RingEntry is one buffered log line, used by Recent to serve the `loki`
-// metrics service (AI.md PART 20 "Service Semantics" -> loki).
-type RingEntry struct {
-	Time  time.Time
-	Level Level
-	Line  string
-}
-
 // logFilePerm matches AI.md PART 11 "Audit Log Integrity" -> "File
 // Permissions": "audit.log: 0640 (rw-r-----)". Applied to all log files
 // this package writes, not just the audit log.
@@ -180,7 +166,7 @@ type Logger struct {
 	file     *os.File
 	path     string
 	level    Level
-	ring     []RingEntry
+	forward  func(Level, string)
 	rotation rotationPolicy
 	fileMode os.FileMode
 }
@@ -206,6 +192,36 @@ func OpenWithMode(path string, minLevel Level, mode os.FileMode) (*Logger, error
 // as access-log or audit-log entries which have their own severity model.
 func (l *Logger) WriteLine(level Level, line string) error {
 	l.mu.Lock()
+	if level < l.level {
+		l.mu.Unlock()
+		return nil
+	}
+	_, err := l.file.WriteString(line)
+	if err != nil {
+		l.mu.Unlock()
+		return fmt.Errorf("applog: write %s: %w", l.path, err)
+	}
+	forward := l.forward
+	l.mu.Unlock()
+	if forward != nil {
+		forward(level, line)
+	}
+	return nil
+}
+
+// SetRemoteForwarder installs the non-blocking remote delivery callback.
+func (l *Logger) SetRemoteForwarder(forward func(Level, string)) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.forward = forward
+	l.mu.Unlock()
+}
+
+// WriteLocalLine appends a line without forwarding it to remote sinks.
+func (l *Logger) WriteLocalLine(level Level, line string) error {
+	l.mu.Lock()
 	defer l.mu.Unlock()
 	if level < l.level {
 		return nil
@@ -213,10 +229,6 @@ func (l *Logger) WriteLine(level Level, line string) error {
 	_, err := l.file.WriteString(line)
 	if err != nil {
 		return fmt.Errorf("applog: write %s: %w", l.path, err)
-	}
-	l.ring = append(l.ring, RingEntry{Time: time.Now(), Level: level, Line: strings.TrimRight(line, "\n")})
-	if len(l.ring) > ringCap {
-		l.ring = l.ring[len(l.ring)-ringCap:]
 	}
 	return nil
 }
@@ -229,34 +241,6 @@ func (l *Logger) SetLevel(level Level) {
 	l.mu.Lock()
 	l.level = level
 	l.mu.Unlock()
-}
-
-// Recent returns the most recent buffered log entries newer than maxAge
-// (or all buffered entries if maxAge <= 0), capped at maxEntries (or
-// unbounded if maxEntries <= 0), oldest first. Used to serve the AI.md
-// PART 20 `loki` metrics service. The returned slice is a copy safe to
-// use without holding any lock.
-func (l *Logger) Recent(maxEntries int, maxAge time.Duration) []RingEntry {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	cutoff := time.Time{}
-	if maxAge > 0 {
-		cutoff = time.Now().Add(-maxAge)
-	}
-	var filtered []RingEntry
-	for _, e := range l.ring {
-		if !cutoff.IsZero() && e.Time.Before(cutoff) {
-			continue
-		}
-		filtered = append(filtered, e)
-	}
-	if maxEntries > 0 && len(filtered) > maxEntries {
-		filtered = filtered[len(filtered)-maxEntries:]
-	}
-	out := make([]RingEntry, len(filtered))
-	copy(out, filtered)
-	return out
 }
 
 // SetRotationPolicy configures the policy used by RotateIfDue. The accepted

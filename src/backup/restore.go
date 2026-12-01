@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"gopkg.in/yaml.v3"
 )
@@ -273,7 +274,7 @@ func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
 			continue
 		}
 		mode := os.FileMode(0)
-		if strings.HasPrefix(name, "ssl-external/key/") {
+		if strings.HasPrefix(name, "ssl-external/key/") || isRemoteSyslogClientKey(stage, name) {
 			mode = 0o600
 		}
 		if err := placeFile(filepath.Join(stage, filepath.FromSlash(name)), dest, mode); err != nil {
@@ -283,6 +284,34 @@ func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
 	}
 
 	return &RestoreResult{Manifest: *manifest, Warnings: warnings, Restored: restored}, nil
+}
+
+func isRemoteSyslogClientKey(stage, archiveName string) bool {
+	if !strings.HasPrefix(archiveName, "ssl/") {
+		return false
+	}
+	data, err := config.ReadMergedYAML(filepath.Join(stage, "server.yml"))
+	if err != nil {
+		return false
+	}
+	var cfg struct {
+		Server struct {
+			Logs struct {
+				Remote struct {
+					Syslog struct {
+						TLS struct {
+							ClientKeyFile string `yaml:"client_key_file"`
+						} `yaml:"tls"`
+					} `yaml:"syslog"`
+				} `yaml:"remote"`
+			} `yaml:"logs"`
+		} `yaml:"server"`
+	}
+	if yaml.Unmarshal(data, &cfg) != nil {
+		return false
+	}
+	configured := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(cfg.Server.Logs.Remote.Syslog.TLS.ClientKeyFile)), "./")
+	return configured != "" && archiveName == path.Join("ssl", configured)
 }
 
 func preserveRestoredOperatorToken(stage, token string) error {

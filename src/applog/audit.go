@@ -101,6 +101,17 @@ type AuditLogger struct {
 	line     int
 	reported string
 	mirror   func(Entry) error
+	forward  func(Entry, string)
+}
+
+// SetRemoteForwarder installs a best-effort asynchronous audit-event sink.
+func (a *AuditLogger) SetRemoteForwarder(forward func(Entry, string)) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.forward = forward
+	a.mu.Unlock()
 }
 
 // SetMirror installs a best-effort database mirror for subsequent events.
@@ -444,6 +455,9 @@ func (a *AuditLogger) writeLocked(e Entry, mirror bool) error {
 	closeErr := file.Close()
 	if syncErr != nil || closeErr != nil {
 		return fmt.Errorf("applog: sync audit log: %w", errors.Join(syncErr, closeErr))
+	}
+	if a.forward != nil {
+		a.forward(e, string(line)+"\n")
 	}
 	if mirror && a.mirror != nil && e.Event != "audit.mirror_failed" {
 		if err := a.mirror(e); err != nil {

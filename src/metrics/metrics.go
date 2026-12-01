@@ -83,6 +83,7 @@ type Metrics struct {
 	RateLimitRequestsTotal *prometheus.CounterVec
 	RateLimitBlockedTotal  *prometheus.CounterVec
 	ContactBlockedTotal    *prometheus.CounterVec
+	RemoteLogDroppedEvents *prometheus.CounterVec
 
 	// Business metrics (AI.md PART 20 "Optional: Extended Metrics" ->
 	// "Business metrics", adapted to this project's link-shortener domain
@@ -171,6 +172,7 @@ func New(cfg config.Metrics) *Metrics {
 		RateLimitRequestsTotal: f.NewCounterVec(prometheus.CounterOpts{Name: namePrefix + "ratelimit_requests_total", Help: "Total rate-limited requests"}, []string{"limit", "status"}),
 		RateLimitBlockedTotal:  f.NewCounterVec(prometheus.CounterOpts{Name: namePrefix + "ratelimit_blocked_total", Help: "Requests blocked by rate limiter"}, []string{"limit"}),
 		ContactBlockedTotal:    f.NewCounterVec(prometheus.CounterOpts{Name: namePrefix + "contact_blocked_total", Help: "Contact and security-report submissions blocked by anti-spam rule"}, []string{"reason"}),
+		RemoteLogDroppedEvents: f.NewCounterVec(prometheus.CounterOpts{Name: namePrefix + "remote_log_dropped_events_total", Help: "Remote log events dropped by a bounded delivery queue or exhausted retries"}, []string{"sink"}),
 
 		LinksTotal:      f.NewGauge(prometheus.GaugeOpts{Name: namePrefix + "links_total", Help: "Total number of shortened links"}),
 		LinksCreated24h: f.NewGauge(prometheus.GaugeOpts{Name: namePrefix + "links_created_24h", Help: "Links created in the last 24 hours"}),

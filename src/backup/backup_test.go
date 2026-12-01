@@ -195,6 +195,47 @@ func TestCreateWithOptionalContents(t *testing.T) {
 	}
 }
 
+func TestCreateIncludesReferencedRemoteSyslogTLSFiles(t *testing.T) {
+	env := newTestEnv(t)
+	for name, contents := range map[string]string{
+		"remote-ca.pem":         "ca-data\n",
+		"remote-client.pem":     "client-data\n",
+		"remote-client-key.pem": "private-key-data\n",
+	} {
+		writeFile(t, filepath.Join(env.configDir, "ssl", name), contents)
+	}
+	writeFile(t, env.configFile, "server:\n  logs:\n    remote:\n      syslog:\n        tls:\n          ca_file: remote-ca.pem\n          client_cert_file: remote-client.pem\n          client_key_file: remote-client-key.pem\n")
+	result, err := Create(env.options())
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	for _, name := range []string{"ssl/remote-ca.pem", "ssl/remote-client.pem", "ssl/remote-client-key.pem"} {
+		if !result.Manifest.HasFile(name) {
+			t.Errorf("backup manifest missing referenced TLS file %q", name)
+		}
+	}
+}
+
+func TestCreateIncludesRemoteSyslogTLSFilesFromDropIn(t *testing.T) {
+	env := newTestEnv(t)
+	for name, contents := range map[string]string{
+		"dropin-ca.pem":  "ca-data\n",
+		"dropin-key.pem": "private-key-data\n",
+	} {
+		writeFile(t, filepath.Join(env.configDir, "ssl", name), contents)
+	}
+	writeFile(t, filepath.Join(env.configDir, "yaml.d", "logs.yml"), "server:\n  logs:\n    remote:\n      syslog:\n        tls:\n          ca_file: dropin-ca.pem\n          client_key_file: dropin-key.pem\n")
+	result, err := Create(env.options())
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	for _, name := range []string{"ssl/dropin-ca.pem", "ssl/dropin-key.pem"} {
+		if !result.Manifest.HasFile(name) {
+			t.Errorf("backup manifest missing drop-in referenced TLS file %q", name)
+		}
+	}
+}
+
 func TestCreateEncryptedRoundTrip(t *testing.T) {
 	env := newTestEnv(t)
 	opts := env.options()

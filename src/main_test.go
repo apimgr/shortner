@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/mode"
 	"github.com/apimgr/shortner/src/server"
 	"github.com/apimgr/shortner/src/service"
 	"github.com/apimgr/shortner/src/ssl"
@@ -512,5 +514,21 @@ func TestValidateUnprivilegedPortSetting(t *testing.T) {
 				t.Fatalf("validateUnprivilegedPortSetting(%q) error = %v", tc.setting, err)
 			}
 		})
+	}
+}
+
+func TestLogLevelFromConfigUsesModeDefaultsAndExplicitValues(t *testing.T) {
+	previousMode := mode.GetCurrentAppMode().String()
+	t.Cleanup(func() { mode.SetAppMode(previousMode) })
+	mode.SetAppMode("production")
+	if got := logLevelFromConfig(""); got != applog.LevelInfo {
+		t.Errorf("production empty log level = %v, want info", got)
+	}
+	mode.SetAppMode("development")
+	if got := logLevelFromConfig(""); got != applog.LevelDebug {
+		t.Errorf("development empty log level = %v, want debug", got)
+	}
+	if got := logLevelFromConfig("warn"); got != applog.LevelWarn {
+		t.Errorf("explicit warn log level = %v, want warn", got)
 	}
 }

@@ -37,6 +37,7 @@ import (
 	"github.com/apimgr/shortner/src/geoip"
 	"github.com/apimgr/shortner/src/metrics"
 	"github.com/apimgr/shortner/src/notify"
+	"github.com/apimgr/shortner/src/remotelog"
 	"github.com/apimgr/shortner/src/security"
 )
 
@@ -51,6 +52,8 @@ type deps struct {
 	rateLimiter     *RateLimiter
 	stats           *Stats
 	access          *applog.Logger
+	serverLog       *applog.Logger
+	remoteLogs      *remotelog.RemoteLogs
 	accessLogFormat string
 	operatorTok     string
 	tokenKey        []byte

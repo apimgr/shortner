@@ -1147,6 +1147,110 @@ func TestEnsureMetricsTokensAndSaveSecrets(t *testing.T) {
 	}
 }
 
+func TestRemoteLokiCredentialsAreStoredOnlyInSecrets(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	cfg := Default("")
+	cfg.Server.Logs.Remote.Loki.Enabled = true
+	cfg.Server.Logs.Remote.Loki.PushURL = "https://logs.example.test/loki/api/v1/push"
+	cfg.Server.Logs.Remote.Loki.Auth = RemoteLokiAuth{Type: "basic", Username: "loki-user", Password: "loki-password"}
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	serverData, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretsData, err := os.ReadFile(filepath.Join(dir, "secrets.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(serverData), "loki-user") || strings.Contains(string(serverData), "loki-password") {
+		t.Fatal("server.yml contains remote Loki credentials")
+	}
+	for _, value := range []string{"loki-user", "loki-password"} {
+		if !strings.Contains(string(secretsData), value) {
+			t.Error("secrets.yml does not contain a remote Loki credential")
+		}
+	}
+	loaded, err := Load(path, "")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if loaded.Server.Logs.Remote.Loki.Auth.Type != "basic" || loaded.Server.Logs.Remote.Loki.Auth.Username != "loki-user" || loaded.Server.Logs.Remote.Loki.Auth.Password != "loki-password" {
+		t.Fatalf("loaded Basic auth type or credentials did not match the saved configuration")
+	}
+	loaded.Server.Logs.Remote.Loki.Auth.Username = ""
+	loaded.Server.Logs.Remote.Loki.Auth.Password = ""
+	if err := Save(path, loaded); err != nil {
+		t.Fatalf("Save() after clearing credentials: %v", err)
+	}
+	secretsData, err = os.ReadFile(filepath.Join(dir, "secrets.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(secretsData), "loki-user") || strings.Contains(string(secretsData), "loki-password") {
+		t.Fatal("cleared remote Loki credentials remain in secrets.yml")
+	}
+	loaded, err = Load(path, "")
+	if err != nil {
+		t.Fatalf("Load() after clearing credentials: %v", err)
+	}
+	if loaded.Server.Logs.Remote.Loki.Auth.Type != "basic" || loaded.Server.Logs.Remote.Loki.Auth.Username != "" || loaded.Server.Logs.Remote.Loki.Auth.Password != "" {
+		t.Fatalf("cleared Basic auth did not preserve its type and remove credentials")
+	}
+}
+
+func TestMigrateSecretsFilesPreservesLokiStatusTokenAsSecret(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	if err := os.WriteFile(path, []byte("server:\n  metrics:\n    auth:\n      tokens:\n        loki: obsolete-token\n    loki:\n      max_entries: 1000\n      max_age: 1h\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	if err := os.WriteFile(secretsPath, []byte("server:\n  metrics:\n    auth:\n      tokens:\n        loki: old-secret-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateSecretsFiles(path); err != nil {
+		t.Fatalf("MigrateSecretsFiles() error = %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "obsolete-token") || strings.Contains(string(data), "loki:") {
+		t.Fatal("Loki service token was not moved out of server.yml")
+	}
+	if _, err := os.Stat(path + ".bak"); err != nil {
+		t.Fatalf("legacy config backup: %v", err)
+	}
+	secretData, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(secretData), "old-secret-token") || strings.Contains(string(secretData), "obsolete-token") {
+		t.Fatal("Loki status service token was not preserved in secrets.yml")
+	}
+}
+
+func TestMigrateLegacyLokiMetricsConfigWithoutAuth(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	if err := os.WriteFile(path, []byte("server:\n  metrics:\n    loki:\n      max_entries: 1000\n      max_age: 1h\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateSecretsFiles(path); err != nil {
+		t.Fatalf("MigrateSecretsFiles() error = %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "loki:") || strings.Contains(string(data), "max_entries") {
+		t.Fatalf("obsolete Loki metrics config remains: %s", data)
+	}
+}
+
 func TestCVEAPIKeyIsSavedOnlyInSecrets(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yml")

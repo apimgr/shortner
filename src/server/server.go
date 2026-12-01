@@ -37,6 +37,7 @@ import (
 	"github.com/apimgr/shortner/src/metrics"
 	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/paths"
+	"github.com/apimgr/shortner/src/remotelog"
 	"github.com/apimgr/shortner/src/routecontract"
 	"github.com/apimgr/shortner/src/security"
 	"github.com/apimgr/shortner/src/swagger"
@@ -106,6 +107,8 @@ type Options struct {
 	DataDir     string
 	CacheDir    string
 	AccessLog   *applog.Logger
+	ServerLog   *applog.Logger
+	RemoteLogs  *remotelog.RemoteLogs
 	Version     string
 	CommitID    string
 	BuildDate   string
@@ -204,6 +207,8 @@ func New(opts Options) *Server {
 		rateLimiter:     newRateLimiter(cfg.Server.RateLimit, opts.Cache, opts.Metrics, opts.InstallSecret, opts.DB),
 		stats:           stats,
 		access:          opts.AccessLog,
+		serverLog:       opts.ServerLog,
+		remoteLogs:      opts.RemoteLogs,
 		accessLogFormat: cfg.Server.Logs.Access.Format,
 		operatorTok:     cfg.Server.Token,
 		secretKeys:      secretKeys,
@@ -624,7 +629,7 @@ func apiRouteHandlers(fd *frontendDeps, hd *healthDeps, ld *linkDeps, rd *report
 	if opts.Metrics != nil {
 		prom := metricsAuth(cfg.Server.Metrics, cfg.Server.Metrics.Auth.Tokens.Prometheus, promhttp.HandlerFor(opts.Metrics.Registry, promhttp.HandlerOpts{}).ServeHTTP)
 		grafana := metricsAuth(cfg.Server.Metrics, cfg.Server.Metrics.Auth.Tokens.Grafana, grafanaDashboardHandler())
-		loki := metricsAuth(cfg.Server.Metrics, cfg.Server.Metrics.Auth.Tokens.Loki, lokiHandler(cfg.Server.Metrics, opts.AccessLog))
+		loki := metricsAuth(cfg.Server.Metrics, cfg.Server.Metrics.Auth.Tokens.Loki, lokiStatusHandler(opts.RemoteLogs))
 		handlers["getMetrics"] = prom
 		handlers["getPrometheusMetrics"] = prom
 		handlers["getGrafanaMetrics"] = grafana
