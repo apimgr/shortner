@@ -832,9 +832,9 @@ func TestConnectionEnvironmentExpansionAndValidation(t *testing.T) {
 	if connectionScheme(`C:\\data\\server.db`) != "" {
 		t.Fatalf("Windows path parsed as a URL scheme: %q", connectionScheme(`C:\\data\\server.db`))
 	}
-	cfg.Server.Database.URL = "jdbc:postgresql://db.example.test/app"
+	cfg.Server.Database.URL = "jdbc:mysql://db.example.test"
 	warnings := ValidateConnectionSettings(cfg)
-	if len(warnings) == 0 || !strings.Contains(warnings[0], "server.database.url") || strings.Contains(warnings[0], "postgresql://") {
+	if len(warnings) == 0 || !strings.Contains(warnings[0], "server.database.url") || strings.Contains(warnings[0], "jdbc:") {
 		t.Fatalf("invalid URL warning = %q", warnings)
 	}
 }

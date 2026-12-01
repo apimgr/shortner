@@ -343,7 +343,7 @@ func TestConfiguredSecretsIncludesCredentialsAndURLPasswords(t *testing.T) {
 	cfg.Server.Metrics.Auth.Tokens.Prometheus = "prometheus-token"
 	cfg.Server.Logs.Remote.Loki.Auth.Password = "loki-password"
 	cfg.Server.Logs.Remote.Loki.Auth.Username = "loki-user"
-	cfg.Server.Database.URL = "postgres://dbuser:dbpassword@example.test/db"
+	cfg.Server.Database.URL = "libsql://dbuser:dbpassword@db.example.test"
 	got := ConfiguredSecrets(cfg)
 	for _, want := range []string{"operator-token", "prometheus-token", "loki-password", "loki-user", "dbuser", "dbpassword"} {
 		found := false
