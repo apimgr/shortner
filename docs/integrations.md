@@ -55,8 +55,9 @@ queue, so network delivery does not delay requests. Queue overflow drops the
 newest event, increments `shortner_remote_log_dropped_events_total`, and
 writes a rate-limited warning locally. Transient failures use bounded
 exponential retries. Credentials and configured secrets are redacted before
-forwarding. Access, server, error, audit, and security events are forwarded;
-debug events require `server.logs.remote.include_debug: true`.
+forwarding. Access, server, error, audit, and security events are forwarded.
+Debug events are forwarded only when that sink's `forward_debug` is true;
+Loki and syslog are independent, and the setting does not enable debug logging.
 
 Loki sends JSON batches to a complete push URL ending in
 `/loki/api/v1/push`. Labels are limited to configured service and environment

@@ -390,9 +390,9 @@ server:
       enabled: false
       format: text
     remote:
-      include_debug: false
       loki:
         enabled: false
+        forward_debug: false
         push_url: ""
         tenant_id: ""
         auth:
@@ -408,6 +408,7 @@ server:
         queue_capacity: 10000
       syslog:
         enabled: false
+        forward_debug: false
         address: ""
         transport: udp
         app_name: shortner
@@ -423,7 +424,8 @@ Remote Loki and syslog delivery are disabled by default. Each enabled sink
 uses a bounded asynchronous queue; local files remain canonical. Loki
 credentials are stored in `secrets.yml`. Syslog TLS files are relative to
 `{config_dir}/ssl/`, and the client key is secured as mode `0600`. Debug
-events are forwarded only when `include_debug` is explicitly enabled.
+events are forwarded only when that sink's `forward_debug` is explicitly
+enabled; Loki and syslog are independent.
 The read-only Loki delivery-status endpoint uses its own generated
 `server.metrics.auth.tokens.loki` bearer token, also stored in `secrets.yml`.
 
