@@ -4,11 +4,11 @@
 <section class="section-card" id="getting-started" aria-labelledby="help-start-title">
 <h2 class="section-card-title" id="help-start-title">{{t $lang "help.getting_started"}}</h2>
 <p>{{t $lang "help.getting_started_intro"}}</p>
-<pre><code>curl -X POST {{.APIBaseURL}}/links \
+<pre class="code-block" tabindex="0"><code>curl -X POST {{.APIBaseURL}}/links \
   -H "Content-Type: application/json" \
   -d '{"url":"https://example.com/very/long/path"}'</code></pre>
 <p>{{t $lang "help.response"}}</p>
-<pre><code>{
+<pre class="code-block" tabindex="0"><code>{
   "short_code": "aZ3kQ1",
   "short_url": "{{.SiteOrigin}}/aZ3kQ1",
   "destination_url": "https://example.com/very/long/path",
@@ -22,14 +22,14 @@
 
 <h3 class="section-card-title">{{t $lang "help.custom_slugs"}}</h3>
 <p>{{t $lang "help.custom_slugs_intro"}}</p>
-<pre><code>curl -X POST {{.APIBaseURL}}/links \
+<pre class="code-block" tabindex="0"><code>curl -X POST {{.APIBaseURL}}/links \
   -H "Content-Type: application/json" \
   -d '{"url":"https://example.com","slug":"my-link"}'</code></pre>
 <p>{{t $lang "help.slug_rules"}}</p>
 
 <h3 class="section-card-title">{{t $lang "help.managing"}}</h3>
 <p>{{t $lang "help.managing_intro"}}</p>
-<pre><code>read -r -s -p "Owner token: " OWNER_TOKEN
+<pre class="code-block" tabindex="0"><code>read -r -s -p "Owner token: " OWNER_TOKEN
 printf '\n'
 curl -X PATCH {{.APIBaseURL}}/links/my-link \
   -H "Authorization: Bearer $OWNER_TOKEN" \
@@ -49,8 +49,22 @@ curl -X DELETE {{.APIBaseURL}}/links/my-link \
 
 <h3 class="section-card-title">{{t $lang "help.click_analytics"}}</h3>
 <p>{{t $lang "help.analytics_intro"}}</p>
-<pre><code>curl {{.SiteOrigin}}/my-link/stats -H "Accept: application/json"</code></pre>
+<pre class="code-block" tabindex="0"><code>curl {{.SiteOrigin}}/my-link/stats -H "Accept: application/json"</code></pre>
 <p>{{t $lang "help.analytics_note"}}</p>
+</section>
+
+<section class="section-card" id="install" aria-labelledby="install-heading">
+<h2 class="section-card-title" id="install-heading">{{t $lang "pwa.install_title"}}</h2>
+<p>{{t $lang "pwa.install_description"}}</p>
+<h3 class="section-card-title">{{t $lang "pwa.install_how"}}</h3>
+<ul class="install-steps">
+<li>{{t $lang "pwa.install_chrome_edge"}}</li>
+<li>{{t $lang "pwa.install_safari_ios"}}</li>
+<li>{{t $lang "pwa.install_safari_macos"}}</li>
+<li>{{t $lang "pwa.install_firefox_android"}}</li>
+<li>{{t $lang "pwa.install_firefox_desktop"}}</li>
+</ul>
+<button type="button" class="btn btn-primary" data-install-action hidden>{{t $lang "pwa.install"}}</button>
 </section>
 
 <section class="section-card" aria-labelledby="help-api-title">

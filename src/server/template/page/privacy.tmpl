@@ -59,7 +59,7 @@
 
 {{if .ThirdPartyServices}}
 <section class="section-card" aria-labelledby="privacy-third-party"><h2 class="section-card-title" id="privacy-third-party">{{t $lang "privacy.third_party_services"}}</h2>
-<div class="table-wrapper"><table class="data-table">
+<div class="table-wrapper" role="region" tabindex="0" aria-labelledby="privacy-third-party"><table class="data-table">
 <thead><tr><th scope="col">{{t $lang "privacy.service"}}</th><th scope="col">{{t $lang "privacy.purpose"}}</th><th scope="col">{{t $lang "privacy.data_sent"}}</th><th scope="col">{{t $lang "privacy.view_policy"}}</th></tr></thead>
 <tbody>
 {{range .ThirdPartyServices}}

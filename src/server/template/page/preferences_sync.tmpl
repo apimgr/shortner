@@ -3,8 +3,8 @@
 <header class="page-header"><h1 class="page-title">{{t .Base.Lang "preferences.sync_title"}}</h1><p class="page-lead">{{t .Base.Lang "preferences.sync_description"}}</p></header>
 <section class="section-card" aria-labelledby="preferences-sync-export">
 <h2 class="section-card-title" id="preferences-sync-export">{{t .Base.Lang "preferences.sync_export"}}</h2>
-<div class="form-group"><p class="form-label">{{t .Base.Lang "preferences.sync_url"}}</p><p class="copy-value" id="preferences-sync-url" aria-live="polite">{{.ExportURL}}</p><button class="btn btn-secondary copy-btn" type="button" data-copy="{{.ExportURL}}">{{t .Base.Lang "common.copy"}}</button></div>
-<div class="form-group"><p class="form-label">{{t .Base.Lang "preferences.sync_code"}}</p><p class="copy-value" id="preferences-sync-code" aria-live="polite">{{.ExportCode}}</p><button class="btn btn-secondary copy-btn" type="button" data-copy="{{.ExportCode}}">{{t .Base.Lang "common.copy"}}</button></div>
+<div class="form-group"><p class="form-label">{{t .Base.Lang "preferences.sync_url"}}</p><p class="copy-value" id="preferences-sync-url" tabindex="0" role="region" aria-label="{{t .Base.Lang "preferences.sync_url"}}" aria-live="polite">{{.ExportURL}}</p><button class="btn btn-secondary copy-btn" type="button" data-copy="{{.ExportURL}}">{{t .Base.Lang "common.copy"}}</button></div>
+<div class="form-group"><p class="form-label">{{t .Base.Lang "preferences.sync_code"}}</p><p class="copy-value" id="preferences-sync-code" tabindex="0" role="region" aria-label="{{t .Base.Lang "preferences.sync_code"}}" aria-live="polite">{{.ExportCode}}</p><button class="btn btn-secondary copy-btn" type="button" data-copy="{{.ExportCode}}">{{t .Base.Lang "common.copy"}}</button></div>
 </section>
 <section class="section-card" aria-labelledby="preferences-sync-import">
 <h2 class="section-card-title" id="preferences-sync-import">{{t .Base.Lang "preferences.sync_import"}}</h2>

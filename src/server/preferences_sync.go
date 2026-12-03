@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/apimgr/shortner/src/apperr"
+	"github.com/apimgr/shortner/src/common/httputil"
 	"github.com/apimgr/shortner/src/common/i18n"
 )
 
@@ -23,20 +24,20 @@ func (fd *frontendDeps) preferenceSyncHandler(w http.ResponseWriter, r *http.Req
 		fd.preferenceSyncPost(w, r)
 		return
 	}
-	state := readPreferences(r)
+	state := readPreferences(r, fd.defaultLanguage())
 	if lang := langFromContext(r); lang != "" {
 		state.Lang = lang
 		state.LangName = i18n.MetaFor(lang).NativeName
 	}
 	fullURL, code := fd.preferenceExport(r, state)
 	accept := strings.ToLower(r.Header.Get("Accept"))
-	if detectClientType(r) == clientText || r.URL.Query().Get("format") == "text" || strings.Contains(accept, "text/plain") {
+	if detectClientType(r) == clientText || r.URL.Query().Get("format") == "text" || httputil.AcceptsExplicit(accept, "text/plain") {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = fmt.Fprintf(w, "URL: %s\nCode: %s\n", fullURL, code)
 		return
 	}
-	if strings.Contains(accept, "application/json") {
+	if httputil.AcceptsExplicit(accept, "application/json") {
 		state.URL, state.Code = fullURL, code
 		w.Header().Set("Cache-Control", "no-store")
 		apperr.SendOK(w, state)
@@ -68,7 +69,7 @@ func (fd *frontendDeps) preferenceSyncPost(w http.ResponseWriter, r *http.Reques
 		values[key] = append([]string(nil), entries...)
 	}
 	secureRequest := preferenceRequest(r, fd.resolver)
-	result := applyPreferences(w, secureRequest, values)
+	result := applyPreferences(w, secureRequest, values, fd.defaultLanguage())
 	w.Header().Set("Cache-Control", "no-store")
 	target := preferenceRedirectTarget(r.FormValue("redirect"), r.Referer(), r)
 	if target == "/" {
@@ -90,10 +91,10 @@ func (fd *frontendDeps) preferenceSyncImportHandler(w http.ResponseWriter, r *ht
 			values[key] = entries
 		}
 	}
-	result := applyPreferences(w, preferenceRequest(r, fd.resolver), values)
+	result := applyPreferences(w, preferenceRequest(r, fd.resolver), values, fd.defaultLanguage())
 	accept := strings.ToLower(r.Header.Get("Accept"))
-	if !strings.Contains(accept, "application/json") &&
-		(strings.Contains(accept, "text/html") || (accept == "" && detectClientType(r) == clientHTML)) {
+	if !httputil.AcceptsExplicit(accept, "application/json") &&
+		(httputil.AcceptsExplicit(accept, "text/html") || (accept == "" && detectClientType(r) == clientHTML)) {
 		w.Header().Set("Cache-Control", "no-store")
 		target := preferenceRedirectTarget(r.URL.Query().Get("redirect"), r.Referer(), r)
 		if result.ConsentRequired {
@@ -108,7 +109,7 @@ func (fd *frontendDeps) preferenceSyncImportHandler(w http.ResponseWriter, r *ht
 }
 
 func (fd *frontendDeps) preferenceSyncRedirect(w http.ResponseWriter, r *http.Request, values url.Values) {
-	result := applyPreferences(w, preferenceRequest(r, fd.resolver), values)
+	result := applyPreferences(w, preferenceRequest(r, fd.resolver), values, fd.defaultLanguage())
 	w.Header().Set("Cache-Control", "no-store")
 	target := preferenceRedirectTarget(r.FormValue("redirect"), r.Referer(), r)
 	if target == "/" {

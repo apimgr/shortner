@@ -51,6 +51,9 @@ func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler,
 	default:
 		return nil, nil, fmt.Errorf("tls: unsupported server.ssl.min_version %q", cfg.Server.TLS.MinVersion)
 	}
+	letsencrypt := cfg.Server.TLS.LetsEncrypt
+	domains := tlsDomains(letsencrypt.Domains, fqdn.GetFQDN(opts.InternalName))
+	host := domains[0]
 	if cfg.Server.TLS.Cert != "" {
 		certPath, err := resolveConfigPath(opts.ConfigDir, cfg.Server.TLS.Cert)
 		if err != nil {
@@ -60,6 +63,9 @@ func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler,
 		if err != nil {
 			return nil, nil, fmt.Errorf("tls: resolve server.ssl.key: %w", err)
 		}
+		if err := certmgr.ValidateCertificateFiles(certPath, keyPath, domains); err != nil {
+			return nil, nil, fmt.Errorf("tls: configured certificate is invalid: %w", err)
+		}
 		certificate, err := tls.LoadX509KeyPair(certPath, keyPath)
 		if err != nil {
 			return nil, nil, fmt.Errorf("tls: load configured certificate: %w", err)
@@ -67,16 +73,37 @@ func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler,
 		return &tls.Config{MinVersion: minVersion, Certificates: []tls.Certificate{certificate}}, nil, nil
 	}
 
-	host := fqdn.GetFQDN(opts.InternalName)
+	if !letsencrypt.Enabled {
+		found, err := certmgr.FindCertificateForDomains(opts.ConfigDir, domains)
+		if err != nil {
+			return nil, nil, fmt.Errorf("tls: search configured certificates: %w", err)
+		}
+		if found == nil {
+			paths := certmgr.LookupOrder(opts.ConfigDir, host)
+			checked := make([]string, 0, len(paths))
+			for _, candidate := range paths {
+				checked = append(checked, candidate.CertPath)
+			}
+			return nil, nil, fmt.Errorf("tls: no valid certificate found; checked %s; set server.ssl.letsencrypt.enabled to request one", strings.Join(checked, ", "))
+		}
+		certificate, err := tls.LoadX509KeyPair(found.CertPath, found.KeyPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("tls: load certificate from %s: %w", found.CertPath, err)
+		}
+		return &tls.Config{MinVersion: minVersion, Certificates: []tls.Certificate{certificate}}, nil, nil
+	}
 	if fqdn.IsDevTLD(host, opts.InternalName) {
 		return nil, nil, fmt.Errorf("tls: %q is a dev-only TLD, skipping certificate issuance", host)
 	}
-	if cfg.Server.TLS.LetsEncrypt.DNSProvider != "" {
+	if letsencrypt.Challenge == "dns-01" {
+		if letsencrypt.DNSProvider == "" {
+			return nil, nil, fmt.Errorf("tls: server.ssl.letsencrypt.dns_provider is required for dns-01")
+		}
 		credentials, err := config.DNSCredentialValues(cfg)
 		if err != nil {
 			return dnsTLSFailureConfig(err), nil, err
 		}
-		tlsConfig, err := certmgr.NewDNSTLSConfig(opts.ConfigDir, host, cfg.Server.TLS.LetsEncrypt.DNSProvider, credentials, func(notAfter time.Time, renewed bool) {
+		tlsConfig, err := certmgr.NewDNSTLSConfig(opts.ConfigDir, host, letsencrypt.DNSProvider, letsencrypt.Email, credentials, domains, letsencrypt.Staging, func(notAfter time.Time, renewed bool) {
 			stamp := time.Now().UTC().Format(time.RFC3339)
 			if opts.Database != nil {
 				if err := db.SetSecret(context.Background(), opts.Database, db.SecretDNSValidatedAt, stamp); err != nil {
@@ -94,16 +121,47 @@ func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler,
 		return tlsConfig, nil, nil
 	}
 
-	tlsConfig, manager := certmgr.NewTLSConfig(opts.ConfigDir, host, "", func(notAfter time.Time) {
+	tlsConfig, manager := certmgr.NewTLSConfig(opts.ConfigDir, domains, letsencrypt.Email, letsencrypt.Staging, func(notAfter time.Time) {
 		if opts.OnRenewed != nil {
 			opts.OnRenewed(host, notAfter)
 		}
 	})
-	challengeHandler := func(fallback http.Handler) http.Handler {
-		return certmgr.HTTPHandler(manager, fallback)
+	var challengeHandler func(http.Handler) http.Handler
+	if letsencrypt.Challenge == "http-01" {
+		challengeHandler = func(fallback http.Handler) http.Handler {
+			return certmgr.HTTPHandler(manager, fallback)
+		}
+		protocols := tlsConfig.NextProtos[:0]
+		for _, protocol := range tlsConfig.NextProtos {
+			if protocol != "acme-tls/1" {
+				protocols = append(protocols, protocol)
+			}
+		}
+		tlsConfig.NextProtos = protocols
 	}
 	tlsConfig.MinVersion = minVersion
 	return tlsConfig, challengeHandler, nil
+}
+
+func tlsDomains(configured []string, resolved string) []string {
+	if len(configured) > 0 {
+		return append([]string(nil), configured...)
+	}
+	domains := []string{resolved}
+	seen := map[string]struct{}{strings.ToLower(strings.TrimSpace(resolved)): {}}
+	for _, domain := range fqdn.GetAllDomains() {
+		domain = strings.TrimSpace(domain)
+		key := strings.ToLower(domain)
+		if domain == "" {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		domains = append(domains, domain)
+	}
+	return domains
 }
 
 func dnsTimestampFailureMessage(lang, binaryName string) string {

@@ -23,7 +23,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/i2p"
 	"github.com/apimgr/shortner/src/paths"
-	"github.com/apimgr/shortner/src/service"
+	"github.com/apimgr/shortner/src/svcmgr"
 	"github.com/apimgr/shortner/src/tor"
 	"github.com/apimgr/shortner/src/updater"
 )
@@ -295,7 +295,7 @@ func isLocalIP(ip net.IP) bool {
 }
 
 func runWindowsStatus(binaryName string, p paths.Paths, addressOverride, portOverride string) int {
-	manager, err := service.New(serviceParams(p))
+	manager, err := svcmgr.New(serviceParams(p))
 	serviceState := "unknown"
 	if err == nil {
 		serviceState = manager.Status().State

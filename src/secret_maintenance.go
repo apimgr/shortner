@@ -50,7 +50,7 @@ func runSecretMaintenance(binaryName string, p paths.Paths, args []string) int {
 		return maintenanceError(binaryName, err)
 	}
 	defer func() { reportCleanupError(binaryName, "close maintenance database", sqlDB.Close()) }()
-	audit, err := applog.NewAuditLogger(filepath.Join(p.Logs, "audit.log"))
+	audit, err := applog.NewAuditLogger(filepath.Join(p.Logs, config.AuditLogFilename(p.Config)))
 	if err != nil {
 		return maintenanceError(binaryName, err)
 	}

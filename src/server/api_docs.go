@@ -79,17 +79,13 @@ func openAPIHandler(fd *frontendDeps) http.Handler {
 	)
 }
 
-func graphQLHandler(ld *linkDeps, apiRouter http.Handler, registries ...*routecontract.Registry) http.Handler {
+func graphQLHandler(apiRouter http.Handler, registries ...*routecontract.Registry) http.Handler {
 	var registry *routecontract.Registry
 	if len(registries) > 0 {
 		registry = registries[0]
 	}
 	return apiGraphql.Handler(func(r *http.Request) apiGraphql.Resolver {
-		return apiGraphql.LinkResolver{
-			DB:          ld.sqlDB,
-			Request:     r,
-			ExcludedIDs: ld.restrictedLinkIDs(r),
-			BuildURL:    ld.resolver.BuildURL,
+		return apiGraphql.ReadResolver{
 			ReadAPI: func(path string) (any, error) {
 				return graphQLAPIRead(apiRouter, r, path, registry)
 			},
@@ -117,12 +113,31 @@ func graphQLAPIRead(apiRouter http.Handler, original *http.Request, path string,
 	recorder := httptest.NewRecorder()
 	apiRouter.ServeHTTP(recorder, req)
 	if recorder.Code < http.StatusOK || recorder.Code >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("REST read returned HTTP %d", recorder.Code)
+		var failure struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(recorder.Body.Bytes(), &failure)
+		message := failure.Message
+		if message == "" {
+			message = http.StatusText(recorder.Code)
+		}
+		if failure.Error == "" {
+			failure.Error = "INTERNAL_ERROR"
+		}
+		return nil, apiGraphql.RESTFailure{Message: message, Code: failure.Error, Status: recorder.Code}
 	}
 	if strings.Contains(recorder.Header().Get("Content-Type"), "json") {
 		var response any
 		if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 			return nil, fmt.Errorf("decode REST read response: %w", err)
+		}
+		if envelope, ok := response.(map[string]any); ok {
+			if data, exists := envelope["data"]; exists {
+				if success, isSuccess := envelope["ok"].(bool); isSuccess && success {
+					return data, nil
+				}
+			}
 		}
 		return response, nil
 	}

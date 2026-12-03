@@ -10,12 +10,14 @@
 package certmgr
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -34,6 +36,7 @@ const (
 	TierSystemDomain Tier = "system-domain" // /etc/letsencrypt/live/domain/
 	TierSystemFQDN   Tier = "system-fqdn"   // /etc/letsencrypt/live/{fqdn}/
 	TierAppManaged   Tier = "app-managed"   // {config_dir}/ssl/letsencrypt/{fqdn}/
+	TierStaging      Tier = "staging"       // {config_dir}/ssl/letsencrypt/staging/{fqdn}/
 	TierLocal        Tier = "local"         // {config_dir}/ssl/local/{fqdn}/
 )
 
@@ -71,6 +74,12 @@ func AppManagedDir(configDir, fqdn string) string {
 	return filepath.Join(configDir, "ssl", "letsencrypt", fqdn)
 }
 
+// StagingDir keeps test-CA certificates separate from every production lookup
+// path so a staging certificate can never be served after switching modes.
+func StagingDir(configDir, fqdn string) string {
+	return filepath.Join(configDir, "ssl", "letsencrypt", "staging", fqdn)
+}
+
 // LocalDir is {config_dir}/ssl/local/{fqdn}, per AI.md PART 15
 // "Certificate Directory Structure".
 func LocalDir(configDir, fqdn string) string {
@@ -91,20 +100,63 @@ type Found struct {
 // (nil, nil) — not an error — if nothing matches; the caller decides
 // whether to request a new certificate.
 func FindCertificate(configDir, fqdn string) (*Found, error) {
-	for _, c := range LookupOrder(configDir, fqdn) {
-		notAfter, ok := validateCertFiles(c.CertPath, c.KeyPath, fqdn)
-		if ok {
+	return FindCertificateForDomains(configDir, []string{fqdn})
+}
+
+// FindCertificateForDomains finds the first certificate that is valid for
+// every configured name, in the same lookup order as FindCertificate.
+func FindCertificateForDomains(configDir string, domains []string) (*Found, error) {
+	if len(domains) == 0 {
+		return nil, nil
+	}
+	primary := domains[0]
+	for _, c := range LookupOrder(configDir, primary) {
+		notAfter, ok := validateCertFilesForDomains(c.CertPath, c.KeyPath, domains)
+		if ok && !isStagingCertificate(c.CertPath) {
 			return &Found{Tier: c.Tier, CertPath: c.CertPath, KeyPath: c.KeyPath, NotAfter: notAfter}, nil
 		}
 	}
 	return nil, nil
 }
 
-// validateCertFiles reports whether the cert/key pair at these paths is
-// readable, unexpired, and matches fqdn, per AI.md PART 15 "Certificate
-// Validation": "CN or SAN must match ... must not be expired ... both cert
-// and key files must be readable."
-func validateCertFiles(certPath, keyPath, fqdn string) (time.Time, bool) {
+func isStagingCertificate(certPath string) bool {
+	data, err := os.ReadFile(certPath)
+	if err != nil {
+		return false
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return false
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToUpper(cert.Issuer.String()), "(STAGING)")
+}
+
+func findStagingCertificate(configDir string, domains []string) (*Found, error) {
+	if len(domains) == 0 {
+		return nil, nil
+	}
+	dir := StagingDir(configDir, domains[0])
+	certPath := filepath.Join(dir, "fullchain.pem")
+	keyPath := filepath.Join(dir, "privkey.pem")
+	notAfter, ok := validateCertFilesForDomains(certPath, keyPath, domains)
+	if !ok {
+		return nil, nil
+	}
+	return &Found{Tier: TierStaging, CertPath: certPath, KeyPath: keyPath, NotAfter: notAfter}, nil
+}
+
+func findConfiguredCertificate(configDir string, domains []string, staging bool) (*Found, error) {
+	if staging {
+		return findStagingCertificate(configDir, domains)
+	}
+	return FindCertificateForDomains(configDir, domains)
+}
+
+func validateCertFilesForDomains(certPath, keyPath string, domains []string) (time.Time, bool) {
 	certPEM, err := os.ReadFile(certPath)
 	if err != nil {
 		return time.Time{}, false
@@ -124,10 +176,40 @@ func validateCertFiles(certPath, keyPath, fqdn string) (time.Time, bool) {
 	if time.Now().After(cert.NotAfter) {
 		return time.Time{}, false
 	}
-	if err := cert.VerifyHostname(fqdn); err != nil {
-		return time.Time{}, false
+	for _, domain := range domains {
+		if strings.HasPrefix(domain, "*.") {
+			matched := false
+			for _, certificateDomain := range cert.DNSNames {
+				if strings.EqualFold(certificateDomain, domain) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return time.Time{}, false
+			}
+			continue
+		}
+		if err := cert.VerifyHostname(domain); err != nil {
+			return time.Time{}, false
+		}
 	}
 	return cert.NotAfter, true
+}
+
+// ValidateCertificateFiles verifies that a certificate/key pair is readable
+// and covers every configured hostname.
+func ValidateCertificateFiles(certPath, keyPath string, domains []string) error {
+	if len(domains) == 0 {
+		return fmt.Errorf("certmgr: at least one certificate domain is required")
+	}
+	if _, ok := validateCertFilesForDomains(certPath, keyPath, domains); !ok {
+		return fmt.Errorf("certmgr: certificate is unreadable, expired, or does not cover every configured domain")
+	}
+	if _, err := tls.LoadX509KeyPair(certPath, keyPath); err != nil {
+		return fmt.Errorf("certmgr: certificate and key do not form a valid pair")
+	}
+	return nil
 }
 
 // NeedsRenewal reports whether a certificate expiring at notAfter is
@@ -141,7 +223,14 @@ func NeedsRenewal(notAfter time.Time) bool {
 // PART 15 "Certificate Directory Structure". The key file is written 0600
 // (owner-read-only); the certificate is not secret and is written 0644.
 func SaveAppManagedCertificate(configDir, fqdn string, certPEM, keyPEM []byte) (resultErr error) {
-	dir := AppManagedDir(configDir, fqdn)
+	return saveCertificateToDir(AppManagedDir(configDir, fqdn), certPEM, keyPEM)
+}
+
+func saveStagingCertificate(configDir, fqdn string, certPEM, keyPEM []byte) error {
+	return saveCertificateToDir(StagingDir(configDir, fqdn), certPEM, keyPEM)
+}
+
+func saveCertificateToDir(dir string, certPEM, keyPEM []byte) (resultErr error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("certmgr: create %s: %w", dir, err)
 	}

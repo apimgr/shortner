@@ -66,7 +66,7 @@ func (fd *frontendDeps) preferencesHandler(w http.ResponseWriter, r *http.Reques
 }
 
 func (fd *frontendDeps) renderPreferences(w http.ResponseWriter, r *http.Request, status int) {
-	state := readPreferences(r)
+	state := readPreferences(r, fd.defaultLanguage())
 	if lang := langFromContext(r); lang != "" {
 		state.Lang = lang
 		state.LangName = i18n.MetaFor(lang).NativeName
@@ -106,7 +106,7 @@ func (fd *frontendDeps) savePreferences(w http.ResponseWriter, r *http.Request) 
 		secureRequest = preferenceRequestWithPreferenceConsent(secureRequest, lastValue(values, "consent_preferences") == "on" && fd.cfg.Server.Privacy.Cookies.Preferences.Enabled)
 	}
 	if !isThemeOnlyPost(values) {
-		result := applyPreferences(w, secureRequest, values)
+		result := applyPreferences(w, secureRequest, values, fd.defaultLanguage())
 		if r.FormValue("consent_form") == "1" {
 			fd.applyConsentPreferences(w, secureRequest, values, fd.cfg.Server.Privacy.Cookies.Analytics.Enabled, fd.cfg.Server.Privacy.Data.Sold)
 		}
@@ -130,7 +130,7 @@ func (fd *frontendDeps) savePreferences(w http.ResponseWriter, r *http.Request) 
 }
 
 func (fd *frontendDeps) preferenceAPISnapshotHandler(w http.ResponseWriter, r *http.Request) {
-	state := readPreferences(r)
+	state := readPreferences(r, fd.defaultLanguage())
 	w.Header().Set("Cache-Control", "no-store")
 	apperr.SendOK(w, state)
 }
@@ -153,7 +153,7 @@ func (fd *frontendDeps) preferenceAPISaveHandler(w http.ResponseWriter, r *http.
 	} else if err := r.ParseForm(); err == nil {
 		values = cloneValues(r.Form)
 	}
-	result := applyPreferences(w, preferenceRequest(r, fd.resolver), values)
+	result := applyPreferences(w, preferenceRequest(r, fd.resolver), values, fd.defaultLanguage())
 	if result.Valid == 0 && len(values) > 0 {
 		sendError(w, r, apperr.New(apperr.CodeValidationFailed))
 		return
@@ -176,20 +176,32 @@ func (fd *frontendDeps) preferenceExport(r *http.Request, state preferenceSnapsh
 	return "", code
 }
 
-func readPreferences(r *http.Request) preferenceSnapshot {
+func readPreferences(r *http.Request, configuredDefault ...string) preferenceSnapshot {
 	theme := "dark"
 	consented := readConsent(r).Preferences
 	if cookie, err := r.Cookie("theme"); consented && err == nil && isValidTheme(cookie.Value) {
 		theme = cookie.Value
 	}
-	lang := i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
-	if lang == "" {
-		lang = i18n.DefaultLanguage
+	defaultLang := preferenceDefaultLanguage(configuredDefault)
+	languageRequest := r
+	if !consented {
+		languageRequest = r.Clone(r.Context())
+		languageRequest.Header = r.Header.Clone()
+		var kept []string
+		for _, cookie := range r.Cookies() {
+			if cookie.Name != i18n.CookieName {
+				kept = append(kept, cookie.Name+"="+cookie.Value)
+			}
+		}
+		languageRequest.Header.Del("Cookie")
+		if len(kept) > 0 {
+			languageRequest.Header.Set("Cookie", strings.Join(kept, "; "))
+		}
 	}
-	automatic := true
-	if cookie, err := r.Cookie(i18n.CookieName); consented && err == nil {
-		if normalized := normalizePreferenceLang(cookie.Value); normalized != "" {
-			lang = normalized
+	lang := i18n.LangFromRequest(languageRequest, i18n.CookieName, defaultLang)
+	automatic := i18n.QueryLang(r) == ""
+	if cookie, err := r.Cookie(i18n.CookieName); consented && err == nil && i18n.QueryLang(r) == "" && r.URL.Query().Get("lang") == "" {
+		if normalizePreferenceLang(cookie.Value) != "" {
 			automatic = false
 		}
 	}
@@ -202,7 +214,7 @@ func readPreferences(r *http.Request) preferenceSnapshot {
 	return preferenceSnapshot{Theme: theme, Lang: lang, LangAutomatic: automatic, LangName: i18n.MetaFor(lang).NativeName, Prefs: prefs}
 }
 
-func applyPreferences(w http.ResponseWriter, r *http.Request, values url.Values) preferenceApplyResult {
+func applyPreferences(w http.ResponseWriter, r *http.Request, values url.Values, configuredDefault ...string) preferenceApplyResult {
 	result := preferenceApplyResult{Applied: []string{}, Ignored: []string{}}
 	keys := sortedQueryKeys(values)
 	if len(keys) > 32 {
@@ -233,7 +245,7 @@ func applyPreferences(w http.ResponseWriter, r *http.Request, values url.Values)
 		for _, item := range accepted {
 			result.Ignored = append(result.Ignored, item.key)
 		}
-		result.State = readPreferences(r)
+		result.State = readPreferences(r, configuredDefault...)
 	} else {
 		for _, item := range accepted {
 			if item.name == "lang" && item.value == "auto" {
@@ -243,7 +255,7 @@ func applyPreferences(w http.ResponseWriter, r *http.Request, values url.Values)
 			}
 			result.Applied = append(result.Applied, item.key)
 		}
-		result.State = readPreferencesWithValues(r, values)
+		result.State = readPreferencesWithValues(r, values, configuredDefault...)
 	}
 	sort.Strings(result.Applied)
 	sort.Strings(result.Ignored)
@@ -282,8 +294,8 @@ func preferenceRequestWithPreferenceConsent(r *http.Request, granted bool) *http
 	return clone
 }
 
-func readPreferencesWithValues(r *http.Request, values url.Values) preferenceSnapshot {
-	state := readPreferences(r)
+func readPreferencesWithValues(r *http.Request, values url.Values, configuredDefault ...string) preferenceSnapshot {
+	state := readPreferences(r, configuredDefault...)
 	if value := values.Get("theme"); isValidTheme(value) {
 		state.Theme = value
 	}
@@ -292,7 +304,7 @@ func readPreferencesWithValues(r *http.Request, values url.Values) preferenceSna
 			state.LangAutomatic = true
 			state.Lang = i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
 			if state.Lang == "" {
-				state.Lang = i18n.DefaultLanguage
+				state.Lang = preferenceDefaultLanguage(configuredDefault)
 			}
 		} else if lang := normalizePreferenceLang(value); lang != "" {
 			state.Lang = lang
@@ -306,6 +318,22 @@ func readPreferencesWithValues(r *http.Request, values url.Values) preferenceSna
 		}
 	}
 	return state
+}
+
+func preferenceDefaultLanguage(configured []string) string {
+	if len(configured) > 0 {
+		if normalized := normalizePreferenceLang(configured[0]); normalized != "" {
+			return normalized
+		}
+	}
+	return i18n.DefaultLanguage
+}
+
+func (fd *frontendDeps) defaultLanguage() string {
+	if fd == nil || fd.cfg == nil {
+		return ""
+	}
+	return fd.cfg.Server.I18N.DefaultLanguage
 }
 
 func validatePreference(key, value string) (string, string, bool) {

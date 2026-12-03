@@ -38,6 +38,26 @@
         ],
         "type": "object"
       },
+      "AboutPageResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PageContent"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
       "AuthorizationResponse": {
         "properties": {
           "data": {
@@ -147,6 +167,142 @@
         "required": [
           "version",
           "sha256"
+        ],
+        "type": "object"
+      },
+      "CaptchaDescriptor": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "fallback": {
+            "$ref": "#/components/schemas/CaptchaDescriptor"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "site_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "type": "object"
+      },
+      "ContactField": {
+        "properties": {
+          "enum": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_length": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "max_length_when": {
+            "items": {
+              "properties": {
+                "max_length": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "prefix": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "prefix",
+                "max_length"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "required_when": {
+            "properties": {
+              "equals": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required"
+        ],
+        "type": "object"
+      },
+      "ContactFormResponse": {
+        "properties": {
+          "data": {
+            "properties": {
+              "abuse_email": {
+                "type": "string"
+              },
+              "captcha": {
+                "$ref": "#/components/schemas/CaptchaDescriptor"
+              },
+              "fields": {
+                "items": {
+                  "$ref": "#/components/schemas/ContactField"
+                },
+                "type": "array"
+              },
+              "form_token": {
+                "type": "string"
+              },
+              "security_url": {
+                "type": "string"
+              },
+              "types": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "fields",
+              "types",
+              "captcha",
+              "form_token",
+              "security_url",
+              "abuse_email"
+            ],
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
         ],
         "type": "object"
       },
@@ -971,6 +1127,83 @@
         ],
         "type": "object"
       },
+      "MCPHelp": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "auth": {
+            "properties": {
+              "scheme": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scheme"
+            ],
+            "type": "object"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "project": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "description"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "url",
+          "aliases",
+          "auth",
+          "tools",
+          "project"
+        ],
+        "type": "object"
+      },
+      "MCPHelpResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MCPHelp"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
       "OpenAPIDocument": {
         "properties": {
           "components": {
@@ -1022,6 +1255,25 @@
           "info",
           "servers",
           "paths"
+        ],
+        "type": "object"
+      },
+      "PageContent": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "content",
+          "format"
         ],
         "type": "object"
       },
@@ -1363,6 +1615,208 @@
         ],
         "type": "object"
       },
+      "PrivacyPage": {
+        "properties": {
+          "ccpa": {
+            "properties": {
+              "applicable": {
+                "type": "boolean"
+              },
+              "opt_out_url": {
+                "type": "string"
+              },
+              "user_opted_out": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "applicable",
+              "opt_out_url",
+              "user_opted_out"
+            ],
+            "type": "object"
+          },
+          "content": {
+            "properties": {
+              "consent_message": {
+                "type": "string"
+              },
+              "data_collection": {
+                "type": "string"
+              },
+              "data_security": {
+                "type": "string"
+              },
+              "data_usage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "consent_message",
+              "data_collection",
+              "data_usage",
+              "data_security"
+            ],
+            "type": "object"
+          },
+          "cookies": {
+            "properties": {
+              "analytics": {
+                "properties": {
+                  "description": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "description"
+                ],
+                "type": "object"
+              },
+              "essential": {
+                "type": "boolean"
+              },
+              "preferences": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "essential",
+              "preferences",
+              "analytics"
+            ],
+            "type": "object"
+          },
+          "data": {
+            "properties": {
+              "sharing": {
+                "type": "boolean"
+              },
+              "sold": {
+                "type": "boolean"
+              },
+              "stored_on_server": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sold",
+              "stored_on_server",
+              "sharing"
+            ],
+            "type": "object"
+          },
+          "retention": {
+            "properties": {
+              "deletion_available": {
+                "type": "boolean"
+              },
+              "export_available": {
+                "type": "boolean"
+              },
+              "period": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "period",
+              "export_available",
+              "deletion_available"
+            ],
+            "type": "object"
+          },
+          "summary": {
+            "properties": {
+              "data_sold": {
+                "type": "boolean"
+              },
+              "data_stored_on_server": {
+                "type": "boolean"
+              },
+              "user_control": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "data_stored_on_server",
+              "data_sold",
+              "user_control"
+            ],
+            "type": "object"
+          },
+          "third_party": {
+            "properties": {
+              "services": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "services"
+            ],
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tracking": {
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string"
+              },
+              "type_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "enabled",
+              "type",
+              "type_name"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "cookies",
+          "data",
+          "tracking",
+          "retention",
+          "third_party",
+          "ccpa",
+          "content"
+        ],
+        "type": "object"
+      },
+      "PrivacyPageResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PrivacyPage"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
       "ReportPayload": {
         "oneOf": [
           {
@@ -1455,6 +1909,89 @@
         ],
         "type": "object"
       },
+      "SecurityInfo": {
+        "properties": {
+          "contacts": {
+            "items": {
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "expires": {
+            "type": "string"
+          },
+          "pgp": {
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "fingerprint": {
+                "nullable": true,
+                "type": "string"
+              },
+              "url": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "available",
+              "url",
+              "fingerprint"
+            ],
+            "type": "object"
+          },
+          "policy_url": {
+            "type": "string"
+          },
+          "report_url": {
+            "type": "string"
+          },
+          "thanks_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contacts",
+          "expires",
+          "pgp",
+          "policy_url",
+          "thanks_url"
+        ],
+        "type": "object"
+      },
+      "SecurityInfoResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SecurityInfo"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
       "SecurityPolicyResponse": {
         "properties": {
           "data": {
@@ -1467,6 +2004,73 @@
               "policy"
             ],
             "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "SecurityThanksResponse": {
+        "properties": {
+          "data": {
+            "properties": {
+              "entries": {
+                "items": {
+                  "properties": {
+                    "credit": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "severity": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "credit",
+                    "date",
+                    "severity"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "entries"
+            ],
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "TermsPageResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PageContent"
           },
           "error": {
             "type": "string"
@@ -1908,7 +2512,7 @@
           "content": {
             "application/json": {
               "example": {
-                "query": "{ links(limit: 10, offset: 0) { shortCode shortURL destinationURL } getAPIHealth }"
+                "query": "{ links(apiVersion: \"v1\", limit: 10, page: 1) { data { shortCode shortUrl destinationUrl } } health(apiVersion: \"v1\") { status } }"
               },
               "schema": {
                 "$ref": "#/components/schemas/GraphQLRequest"
@@ -2978,7 +3582,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/APIEnvelope"
+                  "$ref": "#/components/schemas/AboutPageResponse"
                 }
               }
             },
@@ -3152,7 +3756,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/APIEnvelope"
+                  "$ref": "#/components/schemas/ContactFormResponse"
                 }
               }
             },
@@ -3505,7 +4109,7 @@
           "content": {
             "application/json": {
               "example": {
-                "query": "{ links(limit: 10, offset: 0) { shortCode shortURL destinationURL } }"
+                "query": "{ links(apiVersion: \"v1\", limit: 10, page: 1) { data { shortCode shortUrl destinationUrl } } }"
               },
               "schema": {
                 "$ref": "#/components/schemas/GraphQLRequest"
@@ -3768,7 +4372,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/APIEnvelope"
+                  "$ref": "#/components/schemas/MCPHelpResponse"
                 }
               }
             },
@@ -5260,7 +5864,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/APIEnvelope"
+                  "$ref": "#/components/schemas/PrivacyPageResponse"
                 }
               }
             },
@@ -5459,7 +6063,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/APIEnvelope"
+                  "$ref": "#/components/schemas/SecurityInfoResponse"
                 }
               }
             },
@@ -5625,7 +6229,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/APIEnvelope"
+                  "$ref": "#/components/schemas/SecurityThanksResponse"
                 }
               }
             },
@@ -5791,7 +6395,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/APIEnvelope"
+                  "$ref": "#/components/schemas/TermsPageResponse"
                 }
               }
             },

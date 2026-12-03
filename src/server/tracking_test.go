@@ -47,6 +47,30 @@ func TestTrackingMarkupRequiresConsentAndNonOverlay(t *testing.T) {
 	}
 }
 
+func TestTrackingNoscriptFollowsToastAndDialogs(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	fd.cfg.Server.Tracking = config.Tracking{Type: "simple"}
+	fd.cfg.Server.Privacy.Cookies.Analytics.Enabled = true
+	consent, err := json.Marshal(consentChoice{Essential: true, Analytics: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(&http.Cookie{Name: consentCookieName, Value: base64.RawURLEncoding.EncodeToString(consent)})
+	rec := httptest.NewRecorder()
+	if err := renderPage(&requestAwareResponseWriter{ResponseWriter: rec, request: req}, http.StatusOK, "home", fd.homepageData(req)); err != nil {
+		t.Fatal(err)
+	}
+	body := rec.Body.String()
+	toast := strings.Index(body, `id="toast-container"`)
+	dialog := strings.Index(body, `<dialog`)
+	pixel := strings.Index(body, "queue.simpleanalyticscdn.com")
+	script := strings.Index(body, `<script src=`)
+	if toast < 0 || toast >= dialog || dialog >= pixel || pixel >= script {
+		t.Fatalf("tracking noscript pixel order is invalid: toast=%d dialog=%d pixel=%d script=%d", toast, dialog, pixel, script)
+	}
+}
+
 func TestTrackingScriptHandlerRequiresConsentAndUsesNoCache(t *testing.T) {
 	fd, _ := testFrontendDeps(t)
 	fd.cfg.Server.Tracking = config.Tracking{Type: "simple"}

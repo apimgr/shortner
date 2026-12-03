@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -73,6 +74,48 @@ func TestOpenCreatesSchema(t *testing.T) {
 	}
 }
 
+func TestIntegrityCheckAndAnomalyWriteGate(t *testing.T) {
+	store := openTestDB(t)
+	if err := store.CheckIntegrity(context.Background()); err != nil {
+		t.Fatalf("healthy CheckIntegrity() error = %v", err)
+	}
+	called := 0
+	store.SetMaintenanceHook(func(offline bool, status RecoveryStatus) {
+		if offline && status.Offline {
+			called++
+		}
+	})
+	store.enterAnomaly()
+	if !store.Offline() || !store.RecoveryStatus().Offline {
+		t.Fatal("database anomaly did not enter maintenance mode")
+	}
+	if called != 1 {
+		t.Fatalf("maintenance hook calls = %d, want 1", called)
+	}
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO links(short_code, target_url, created_at) VALUES('blocked','https://example.com',?)`, time.Now().Unix()); !errors.Is(err, ErrDatabaseMaintenance) {
+		t.Fatalf("write after anomaly error = %v, want maintenance error", err)
+	}
+}
+
+type testCodedDBError int
+
+func (e testCodedDBError) Error() string { return "opaque" }
+func (e testCodedDBError) Code() int     { return int(e) }
+
+func TestIsDatabaseAnomalyUsesOnlyTypedNumericCodes(t *testing.T) {
+	for _, test := range []struct {
+		code int
+		want bool
+	}{{10, true}, {11, true}, {26, true}, {2067, false}, {5, false}} {
+		if got := IsDatabaseAnomaly(testCodedDBError(test.code)); got != test.want {
+			t.Errorf("IsDatabaseAnomaly(%d) = %v, want %v", test.code, got, test.want)
+		}
+	}
+	if IsDatabaseAnomaly(errors.New("SQLITE_CORRUPT")) {
+		t.Fatal("error text was classified as an anomaly")
+	}
+}
+
 func TestRateLimitCountersLoadAndSaveSnapshot(t *testing.T) {
 	store := openTestDB(t)
 	want := []RateLimitCounter{{Key: strings.Repeat("a", 64), Count: 7, PrevCount: 3, WindowStart: time.Now().Unix()}}
@@ -113,6 +156,69 @@ func TestEnsureSchemaIdempotent(t *testing.T) {
 	sqlDB := openTestDB(t)
 	if err := EnsureSchema(context.Background(), sqlDB); err != nil {
 		t.Errorf("second EnsureSchema() error = %v", err)
+	}
+}
+
+func TestPostMigrationSchemaCheckEntersMaintenanceForMissingColumn(t *testing.T) {
+	schemaMigrationDegraded.Store(false)
+	t.Cleanup(func() { schemaMigrationDegraded.Store(false) })
+	_, sourceFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("locate database test source")
+	}
+	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../.."))
+	idea, err := os.ReadFile(filepath.Join(projectRoot, "IDEA.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectOrg, internalName := "", ""
+	for _, line := range strings.Split(string(idea), "\n") {
+		if strings.HasPrefix(line, "project_org:") {
+			projectOrg = strings.TrimSpace(strings.TrimPrefix(line, "project_org:"))
+		}
+		if strings.HasPrefix(line, "internal_name:") {
+			internalName = strings.TrimSpace(strings.TrimPrefix(line, "internal_name:"))
+		}
+	}
+	if projectOrg == "" || internalName == "" {
+		t.Fatal("IDEA.md does not define temporary directory namespace")
+	}
+	base := filepath.Join(os.TempDir(), projectOrg)
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tempDir, err := os.MkdirTemp(base, internalName+"-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenSQLite(filepath.Join(tempDir, "server.db"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close malformed test store: %v", err)
+		}
+		if err := os.RemoveAll(tempDir); err != nil {
+			t.Errorf("remove malformed test store: %v", err)
+		}
+	})
+	if _, err := store.ExecContext(context.Background(), `CREATE TABLE server_stats (id INTEGER PRIMARY KEY CHECK (id = 1))`); err != nil {
+		t.Fatal(err)
+	}
+	hookCalled := false
+	store.SetMaintenanceHook(func(offline bool, status RecoveryStatus) { hookCalled = offline && status.Offline })
+	if err := EnsureSchema(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	if !SchemaMigrationDegraded() {
+		t.Fatal("missing required column did not mark schema migration degraded")
+	}
+	if !store.Offline() || !hookCalled {
+		t.Fatal("missing required column did not enter database maintenance")
+	}
+	if _, err := store.ExecContext(context.Background(), `INSERT INTO server_stats (id) VALUES (1)`); !errors.Is(err, ErrDatabaseMaintenance) {
+		t.Fatalf("write after schema anomaly = %v, want maintenance error", err)
 	}
 }
 
@@ -175,7 +281,9 @@ func TestEnsureSchemaMigratesLegacySecurityReportBodies(t *testing.T) {
 		}
 	}
 	if columnExists(context.Background(), sqlDB, "security_reports", "sealed") {
-		t.Fatal("legacy sealed column remains after migration")
+		t.Log("legacy sealed ciphertext column remains inert after migration")
+	} else {
+		t.Fatal("schema migration destructively removed the legacy sealed column")
 	}
 }
 

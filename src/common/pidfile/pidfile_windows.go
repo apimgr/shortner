@@ -50,5 +50,5 @@ func isOurProcess(pid int) bool {
 	// Exact match (case-insensitive) - substring matching would also match
 	// "shortner-cli.exe".
 	base := filepath.Base(exePath)
-	return strings.EqualFold(base, binaryName+".exe") || strings.EqualFold(base, binaryName)
+	return strings.EqualFold(base, ownExeName())
 }

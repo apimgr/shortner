@@ -64,7 +64,7 @@ export PROJECT_TMP_DIR GO_CACHE GO_BUILD
 PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64,freebsd/amd64,freebsd/arm64
 
 # Docker - Set REGISTRY based on your platform (ghcr.io, registry.gitlab.com, git.example.com)
-REGISTRY ?= ghcr.io/$(PROJECT_ORG)/$(PROJECT_NAME)
+REGISTRY ?= $(shell printf '%s' 'ghcr.io/$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 # Resource limits for build containers
 DOCKER_MEM  ?= 4g

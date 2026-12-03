@@ -15,6 +15,9 @@ The version prefix is `https://csj.lol/api/{api_version}`, which is
 `server.api_version`.
 The versioned API root returns the same discovery envelope as
 `/api/autodiscover`; a trailing slash redirects to the slash-free root.
+GraphQL also exposes the slash-free discovery route as
+`versionedAPIRoot(apiVersion: "v1")`; the trailing-slash redirect is not a
+GraphQL field.
 
 Guest preferences are cookie-only and need no account. The web page at
 `/server/preferences` saves appearance, language, consent, and CCPA choices.
@@ -46,7 +49,7 @@ setup and the live public tool list.
 
 GraphQL exposes one typed query field for each eligible public read. Internal,
 authenticated, binary, cookie-writing, cookie-personalized, stateful, document,
-and redirect-only reads are excluded; health aliases share the single
+compatibility, and redirect-only reads are excluded; health aliases share the single
 `health` field. Other field names come from the OpenAPI operation IDs with a
 leading `get`, `list`, `read`, or
 `fetch` removed. Path and query parameters become typed arguments, dynamic-key

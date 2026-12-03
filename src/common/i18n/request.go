@@ -26,6 +26,10 @@ func LangFromRequest(r *http.Request, cookieName, defaultLang string) string {
 		if code := Normalize(q); IsSupported(code) {
 			return code
 		}
+		if code := Normalize(defaultLang); IsSupported(code) {
+			return code
+		}
+		return DefaultLanguage
 	}
 	if c, err := r.Cookie(cookieName); err == nil && c.Value != "" {
 		if code := Normalize(c.Value); IsSupported(code) {

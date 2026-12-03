@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -38,5 +39,18 @@ func TestPeekAuditLogGroupMalformedOrMissingIsUnset(t *testing.T) {
 	}
 	if got, err := PeekAuditLogGroup(dir); err != nil || got != "" {
 		t.Fatalf("malformed group = %q, %v; want unset", got, err)
+	}
+}
+
+func TestValidAuditLogFilename(t *testing.T) {
+	for _, value := range []string{"audit.log", "Audit_2-final.log", "a"} {
+		if !ValidAuditLogFilename(value) {
+			t.Errorf("ValidAuditLogFilename(%q) = false", value)
+		}
+	}
+	for _, value := range []string{"", "../audit.log", ".audit.log", "a/b", strings.Repeat("a", 65), "bad name"} {
+		if ValidAuditLogFilename(value) {
+			t.Errorf("ValidAuditLogFilename(%q) = true", value)
+		}
 	}
 }

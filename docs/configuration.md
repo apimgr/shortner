@@ -504,7 +504,9 @@ HTTPS uses the first valid certificate found by the configured certificate
 search order. If none is available, issuance occurs only when
 `server.ssl.letsencrypt.enabled` is true. `domains` selects the names used for
 certificate issuance; an empty list uses the resolved FQDN followed by every
-`DOMAIN` value. `staging: true` uses the Let's Encrypt staging service.
+`DOMAIN` value. `staging: true` uses the Let's Encrypt staging service and
+stores its certificates separately from production certificates; staging
+certificates are not publicly trusted and are never served in production mode.
 `challenge` accepts `http-01`, `tls-alpn-01`, or `dns-01`; the DNS challenge
 also requires `dns_provider` and its credentials.
 

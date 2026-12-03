@@ -333,6 +333,9 @@ written. The provider is constructed with those values only for the duration
 of the constructor call; values are not returned by APIs or written to a
 separate credential file. A DNS provider error fails the TLS certificate
 request without falling back to another challenge type.
+Let's Encrypt staging certificates stay in a separate directory and are
+excluded from production certificate selection, including previously stored
+staging-issued certificates.
 
 ## Backup Security
 

@@ -44,6 +44,37 @@ self.addEventListener("activate", (event) => {
 });
 
 const NAV_TIMEOUT_MS = 8000;
+const OFFLINE_PREFIX = new URL(self.registration.scope).pathname + "__offline/";
+const VARIANT_KEY = OFFLINE_PREFIX + "current-variant";
+const validVariant = (value) => /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value);
+
+function offlineKey(variant, url) {
+  return new Request(new URL(OFFLINE_PREFIX + variant + url.pathname + url.search, self.location.origin));
+}
+
+async function currentVariant(cache) {
+  const stored = await cache.match(VARIANT_KEY);
+  return stored ? stored.text() : "";
+}
+
+async function deletePageVariants(cache, request) {
+  const wanted = new URL(request.url);
+  const keys = await cache.keys();
+  await Promise.all(keys.filter((key) => {
+    const path = new URL(key.url).pathname;
+    if (!path.startsWith(OFFLINE_PREFIX)) return false;
+    const rest = path.slice(OFFLINE_PREFIX.length);
+    const slash = rest.indexOf("/");
+    return slash > 0 && rest.slice(slash) + new URL(key.url).search === wanted.pathname + wanted.search;
+  }).map((key) => cache.delete(key)));
+}
+
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (data.type === "OFFLINE_VARIANT" && validVariant(data.variant || "")) {
+    event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(VARIANT_KEY, new Response(data.variant))));
+  }
+});
 
 function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
@@ -69,13 +100,18 @@ self.addEventListener("fetch", (event) => {
         event.waitUntil(caches.open(CACHE_NAME).then((cache) => deletePageVariants(cache, request)).catch(() => false));
         return response;
       }
-      if (response.ok && !response.redirected && response.headers.get("X-Offline-Cache") === "public") {
-        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())).catch(() => false));
+      const variant = response.headers.get("X-Offline-Variant") || "";
+      if (response.ok && response.headers.get("X-Offline-Cache") === "public" && validVariant(variant)) {
+        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(offlineKey(variant, url), response.clone())).catch(() => false));
       } else {
         event.waitUntil(caches.open(CACHE_NAME).then((cache) => deletePageVariants(cache, request)).catch(() => false));
       }
       return response;
-    }).catch(async () => (await cachedResponse(request)) || offlineFallbackResponse()).catch(() => offlineFallbackResponse()));
+    }).catch(async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const variant = await currentVariant(cache);
+      return (variant && await cache.match(offlineKey(variant, url))) || offlineFallbackResponse();
+    }).catch(() => offlineFallbackResponse()));
     return;
   }
 
@@ -91,11 +127,6 @@ self.addEventListener("fetch", (event) => {
 async function cachedResponse(request) {
   const response = await (await caches.open(CACHE_NAME)).match(request);
   return response && response.ok && !response.redirected ? response : null;
-}
-
-async function deletePageVariants(cache, request) {
-  const keys = await cache.keys();
-  await Promise.all(keys.filter((key) => key.url === request.url).map((key) => cache.delete(key)));
 }
 
 const STRINGS_CACHE = "shortner-offline-strings";

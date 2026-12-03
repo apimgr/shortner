@@ -2,7 +2,7 @@
 <header class="page-header"><h1 class="page-title">{{t .Base.Lang "list.title"}}</h1><p class="page-lead">{{tf .Base.Lang "list.intro" "site" .Base.SiteName}}</p></header>
 
 {{if .Links}}
-<div class="table-wrapper">
+<div class="table-wrapper" role="region" tabindex="0" aria-label="{{t $lang "list.title"}}">
 <table>
 <thead><tr><th>{{t .Base.Lang "list.column_slug"}}</th><th>{{t .Base.Lang "list.column_target"}}</th><th>{{t .Base.Lang "list.column_clicks"}}</th><th>{{t .Base.Lang "list.column_created"}}</th></tr></thead>
 <tbody>

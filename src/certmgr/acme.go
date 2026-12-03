@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/acme"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -30,12 +31,24 @@ func AutocertCacheDir(configDir string) string {
 // it returns is also bridged into the app-managed certbot-mirroring layout
 // required by AI.md PART 15 "Certificate Directory Structure". Configured
 // DNS-01 issuance uses the separate lego integration in dns.go.
-func NewTLSConfig(configDir, fqdn, email string, onRenewed func(time.Time)) (*tls.Config, *autocert.Manager) {
+
+func NewTLSConfig(configDir string, domains []string, email string, staging bool, onRenewed func(time.Time)) (*tls.Config, *autocert.Manager) {
+	if len(domains) == 0 {
+		return nil, nil
+	}
+	fqdn := domains[0]
+	cacheDir := AutocertCacheDir(configDir)
+	if staging {
+		cacheDir = filepath.Join(configDir, "ssl", "letsencrypt", "staging", "autocert-cache")
+	}
 	mgr := &autocert.Manager{
 		Prompt:     autocert.AcceptTOS,
-		HostPolicy: autocert.HostWhitelist(fqdn),
-		Cache:      autocert.DirCache(AutocertCacheDir(configDir)),
+		HostPolicy: autocert.HostWhitelist(domains...),
+		Cache:      autocert.DirCache(cacheDir),
 		Email:      email,
+	}
+	if staging {
+		mgr.Client = &acme.Client{DirectoryURL: "https://acme-staging-v02.api.letsencrypt.org/directory"}
 	}
 
 	tlsCfg := mgr.TLSConfig()
@@ -43,19 +56,23 @@ func NewTLSConfig(configDir, fqdn, email string, onRenewed func(time.Time)) (*tl
 	var renewalMu sync.Mutex
 	var lastNotified time.Time
 	tlsCfg.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-		if found, err := FindCertificate(configDir, fqdn); err == nil && found != nil && !NeedsRenewal(found.NotAfter) {
+		serverName := hello.ServerName
+		if serverName == "" {
+			serverName = fqdn
+		}
+		if found, err := findConfiguredCertificate(configDir, []string{serverName}, staging); err == nil && found != nil && !NeedsRenewal(found.NotAfter) {
 			if cert, cerr := tls.LoadX509KeyPair(found.CertPath, found.KeyPath); cerr == nil {
 				return &cert, nil
 			}
 		}
 		renewalMu.Lock()
 		defer renewalMu.Unlock()
-		previous, _ := FindCertificate(configDir, fqdn)
+		previous, _ := findConfiguredCertificate(configDir, []string{serverName}, staging)
 		cert, err := baseGetCert(hello)
 		if err != nil {
 			return nil, err
 		}
-		if err := SaveAutocertCertificate(configDir, fqdn, cert); err != nil {
+		if err := saveAutocertCertificate(configDir, serverName, cert, staging); err != nil {
 			return nil, fmt.Errorf("certmgr: persist ACME certificate: %w", err)
 		}
 		if notAfter, renewed := renewedCertificateExpiry(previous, cert); renewed && !notAfter.Equal(lastNotified) {
@@ -92,6 +109,10 @@ func renewedCertificateExpiry(previous *Found, cert *tls.Certificate) (time.Time
 // account and ACME state; the mirrored pair is used by certificate lookup
 // and the PART 18 renewal task.
 func SaveAutocertCertificate(configDir, fqdn string, cert *tls.Certificate) error {
+	return saveAutocertCertificate(configDir, fqdn, cert, false)
+}
+
+func saveAutocertCertificate(configDir, fqdn string, cert *tls.Certificate, staging bool) error {
 	if cert == nil || len(cert.Certificate) == 0 || cert.PrivateKey == nil {
 		return fmt.Errorf("certmgr: ACME returned an incomplete certificate")
 	}
@@ -104,6 +125,9 @@ func SaveAutocertCertificate(configDir, fqdn string, cert *tls.Certificate) erro
 		return fmt.Errorf("certmgr: marshal ACME private key: %w", err)
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	if staging {
+		return saveStagingCertificate(configDir, fqdn, certPEM, keyPEM)
+	}
 	return SaveAppManagedCertificate(configDir, fqdn, certPEM, keyPEM)
 }
 

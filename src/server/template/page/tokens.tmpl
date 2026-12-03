@@ -26,7 +26,7 @@
 <section class="section-card" id="primary" aria-labelledby="primary-heading">
 <h2 class="section-card-title" id="primary-heading">{{t .Base.Lang "token_page.primary_title"}}</h2>
 <p><span class="token-status token-status-active">{{t .Base.Lang "token_page.active"}}</span></p>
-{{if .Primary.Last4Available}}<code class="copy-value">{{if .Primary.Revealed}}{{.Primary.Revealed}}{{else}}{{.Primary.Masked}}{{end}}</code>{{else}}<p role="status">{{t .Base.Lang "token_page.last4_unavailable"}}</p>{{end}}{{if .Primary.Revealed}} <button type="button" data-copy-visible-token>{{t .Base.Lang "common.copy"}}</button>{{end}}
+{{if .Primary.Last4Available}}<code class="copy-value">{{if .Primary.Revealed}}{{.Primary.Revealed}}{{else}}{{.Primary.Masked}}{{end}}</code>{{else}}<p role="status">{{t .Base.Lang "token_page.last4_unavailable"}}</p>{{end}}{{if .Primary.Revealed}} <button type="button" data-copy-visible-token hidden>{{t .Base.Lang "common.copy"}}</button>{{end}}
 <p>{{t .Base.Lang "token_page.primary_help"}}</p>
 {{if .Primary.Revealed}}<p>{{t .Base.Lang "token_page.revealed_once"}}</p>{{end}}
 <div class="token-actions">
@@ -42,7 +42,7 @@
 {{range .Linked}}
 <article class="linked-token-card" id="token-{{.ID}}">
 <h3 class="section-card-title">{{.Name}}</h3><p><span class="token-status token-status-{{.Status}}">{{if eq .Status "active"}}{{t $.Base.Lang "token_page.active"}}{{else if eq .Status "expired"}}{{t $.Base.Lang "token_page.expired"}}{{else}}{{t $.Base.Lang "token_page.revoked"}}{{end}}</span></p>
-{{if .Last4Available}}<code class="copy-value">{{if .Revealed}}{{.Revealed}}{{else}}{{.Masked}}{{end}}</code>{{else}}<p role="status">{{t $.Base.Lang "token_page.last4_unavailable"}}</p>{{end}}{{if .Revealed}} <button type="button" data-copy-visible-token>{{t $.Base.Lang "common.copy"}}</button>{{end}}
+{{if .Last4Available}}<code class="copy-value">{{if .Revealed}}{{.Revealed}}{{else}}{{.Masked}}{{end}}</code>{{else}}<p role="status">{{t $.Base.Lang "token_page.last4_unavailable"}}</p>{{end}}{{if .Revealed}} <button type="button" data-copy-visible-token hidden>{{t $.Base.Lang "common.copy"}}</button>{{end}}
 <dl><dt>{{t $.Base.Lang "token_page.scope"}}</dt><dd>{{.Scope}}</dd><dt>{{t $.Base.Lang "token_page.created"}}</dt><dd>{{.Created}}</dd><dt>{{t $.Base.Lang "token_page.last_used"}}</dt><dd>{{.LastUsed}}</dd><dt>{{t $.Base.Lang "token_page.expires"}}</dt><dd>{{.Expires}}</dd></dl>
 <div class="token-actions">
 {{if .RevealAvailable}}<form method="post" action="{{path (printf "/server/preferences/tokens/%s/reveal" .ID)}}"><input type="hidden" name="csrf_token" value="{{$.Base.CSRFToken}}"><button type="submit">{{t $.Base.Lang "token_page.reveal"}}</button></form>{{else}}<p role="status">{{t $.Base.Lang "token_page.reveal_unavailable"}}</p>{{end}}

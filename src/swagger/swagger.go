@@ -140,6 +140,19 @@ func DocumentWithRegistry(registry *routecontract.Registry, serverURL string, la
 			},
 			"schemas": map[string]any{
 				"HomepageResponse":               envelopeSchema(objectSchema(map[string]any{"title": stringSchema(), "description": stringSchema(), "tagline": stringSchema(), "site_name": stringSchema(), "canonical_url": stringSchema()}, "title", "description", "tagline", "site_name", "canonical_url")),
+				"AboutPageResponse":              envelopeSchema(refSchema("PageContent")),
+				"TermsPageResponse":              envelopeSchema(refSchema("PageContent")),
+				"PageContent":                    objectSchema(map[string]any{"title": stringSchema(), "content": stringSchema(), "format": stringSchema()}, "title", "content", "format"),
+				"PrivacyPageResponse":            envelopeSchema(refSchema("PrivacyPage")),
+				"PrivacyPage":                    privacyPageSchema(),
+				"MCPHelpResponse":                envelopeSchema(refSchema("MCPHelp")),
+				"MCPHelp":                        objectSchema(map[string]any{"enabled": map[string]string{"type": "boolean"}, "url": stringSchema(), "aliases": map[string]any{"type": "array", "items": stringSchema()}, "auth": objectSchema(map[string]any{"scheme": stringSchema()}, "scheme"), "tools": map[string]any{"type": "array", "items": objectSchema(map[string]any{"name": stringSchema(), "description": stringSchema()}, "name", "description")}, "project": stringSchema()}, "enabled", "url", "aliases", "auth", "tools", "project"),
+				"SecurityInfoResponse":           envelopeSchema(refSchema("SecurityInfo")),
+				"SecurityInfo":                   objectSchema(map[string]any{"contacts": map[string]any{"type": "array", "items": objectSchema(map[string]any{"type": stringSchema(), "value": stringSchema()}, "type", "value")}, "expires": stringSchema(), "pgp": objectSchema(map[string]any{"available": map[string]string{"type": "boolean"}, "url": map[string]any{"type": "string", "nullable": true}, "fingerprint": map[string]any{"type": "string", "nullable": true}}, "available", "url", "fingerprint"), "policy_url": stringSchema(), "thanks_url": stringSchema(), "report_url": stringSchema()}, "contacts", "expires", "pgp", "policy_url", "thanks_url"),
+				"SecurityThanksResponse":         envelopeSchema(objectSchema(map[string]any{"entries": map[string]any{"type": "array", "items": objectSchema(map[string]any{"credit": stringSchema(), "date": stringSchema(), "severity": stringSchema()}, "credit", "date", "severity")}}, "entries")),
+				"ContactFormResponse":            envelopeSchema(objectSchema(map[string]any{"fields": map[string]any{"type": "array", "items": refSchema("ContactField")}, "types": map[string]any{"type": "array", "items": stringSchema()}, "captcha": refSchema("CaptchaDescriptor"), "form_token": stringSchema(), "security_url": stringSchema(), "abuse_email": stringSchema()}, "fields", "types", "captcha", "form_token", "security_url", "abuse_email")),
+				"ContactField":                   objectSchema(map[string]any{"name": stringSchema(), "type": stringSchema(), "required": map[string]string{"type": "boolean"}, "max_length": map[string]any{"type": "integer", "nullable": true}, "max_length_when": map[string]any{"type": "array", "items": objectSchema(map[string]any{"prefix": stringSchema(), "max_length": integerSchema()}, "prefix", "max_length")}, "enum": map[string]any{"type": "array", "items": stringSchema()}, "required_when": map[string]any{"type": "object", "properties": map[string]any{"field": stringSchema(), "equals": stringSchema()}}}, "name", "type", "required"),
+				"CaptchaDescriptor":              objectSchema(map[string]any{"provider": stringSchema(), "challenge_id": stringSchema(), "question": stringSchema(), "site_key": stringSchema(), "fallback": refSchema("CaptchaDescriptor")}, "provider"),
 				"APIError":                       map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": map[string]string{"type": "string"}, "message": map[string]string{"type": "string"}, "details": map[string]any{"type": "object", "additionalProperties": true}}},
 				"APIEnvelope":                    objectSchema(map[string]any{"ok": map[string]string{"type": "boolean"}, "data": map[string]any{}, "error": map[string]string{"type": "string"}, "message": map[string]string{"type": "string"}}, "ok"),
 				"Link":                           objectSchema(map[string]any{"short_code": stringSchema(), "short_url": stringSchema(), "destination_url": stringSchema(), "created_at": dateTimeSchema(), "expires_at": map[string]any{"type": "string", "format": "date-time", "nullable": true}, "click_count": map[string]string{"type": "integer", "format": "int64"}}, "short_code", "short_url", "destination_url", "created_at", "click_count"),
@@ -226,6 +239,20 @@ func healthSchema() map[string]any {
 		"version": stringSchema(), "go_version": stringSchema(), "build": build, "uptime": stringSchema(), "mode": stringSchema(), "timestamp": dateTimeSchema(), "features": features, "checks": checks, "stats": stats,
 	}, "project", "status", "version", "go_version", "build", "uptime", "mode", "timestamp", "features", "checks", "stats")
 	return data
+}
+
+func privacyPageSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"title":       stringSchema(),
+		"summary":     objectSchema(map[string]any{"data_stored_on_server": map[string]string{"type": "boolean"}, "data_sold": map[string]string{"type": "boolean"}, "user_control": map[string]string{"type": "boolean"}}, "data_stored_on_server", "data_sold", "user_control"),
+		"cookies":     objectSchema(map[string]any{"essential": map[string]string{"type": "boolean"}, "preferences": map[string]string{"type": "boolean"}, "analytics": objectSchema(map[string]any{"enabled": map[string]string{"type": "boolean"}, "description": stringSchema()}, "enabled", "description")}, "essential", "preferences", "analytics"),
+		"data":        objectSchema(map[string]any{"sold": map[string]string{"type": "boolean"}, "stored_on_server": map[string]string{"type": "boolean"}, "sharing": map[string]string{"type": "boolean"}}, "sold", "stored_on_server", "sharing"),
+		"tracking":    objectSchema(map[string]any{"enabled": map[string]string{"type": "boolean"}, "type": stringSchema(), "type_name": stringSchema()}, "enabled", "type", "type_name"),
+		"retention":   objectSchema(map[string]any{"period": stringSchema(), "export_available": map[string]string{"type": "boolean"}, "deletion_available": map[string]string{"type": "boolean"}}, "period", "export_available", "deletion_available"),
+		"third_party": objectSchema(map[string]any{"services": map[string]any{"type": "array", "items": stringSchema()}}, "services"),
+		"ccpa":        objectSchema(map[string]any{"applicable": map[string]string{"type": "boolean"}, "opt_out_url": stringSchema(), "user_opted_out": map[string]string{"type": "boolean"}}, "applicable", "opt_out_url", "user_opted_out"),
+		"content":     objectSchema(map[string]any{"consent_message": stringSchema(), "data_collection": stringSchema(), "data_usage": stringSchema(), "data_security": stringSchema()}, "consent_message", "data_collection", "data_usage", "data_security"),
+	}, "title", "summary", "cookies", "data", "tracking", "retention", "third_party", "ccpa", "content")
 }
 
 func envelopeSchema(data any) map[string]any {

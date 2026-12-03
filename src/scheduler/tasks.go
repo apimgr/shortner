@@ -189,6 +189,11 @@ func redactDatabaseProbeError(err error) string {
 func databaseCheckTask(deps Deps) TaskFunc {
 	state := &databaseProbeState{}
 	return func(ctx context.Context) error {
+		if integrity, ok := deps.DB.(interface{ CheckIntegrity(context.Context) error }); ok {
+			if err := integrity.CheckIntegrity(ctx); err != nil {
+				return err
+			}
+		}
 		if !deps.DatabaseError.Enabled {
 			return nil
 		}

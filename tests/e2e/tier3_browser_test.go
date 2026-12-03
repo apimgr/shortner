@@ -218,17 +218,48 @@ func TestTier3ServerPageCrawl(t *testing.T) {
 		t.Run(strings.ReplaceAll(path, "/", "_"), func(t *testing.T) {
 			var title string
 			var pageTitle string
+			var fits320 bool
+			var overflowDetails string
 			err := chromedp.Run(ctx,
+				emulation.SetDeviceMetricsOverride(320, 740, 1, false),
 				chromedp.Navigate(browserBaseURL+path),
 				chromedp.WaitReady("body", chromedp.ByQuery),
 				chromedp.Title(&title),
 				chromedp.Text("h1.page-title", &pageTitle, chromedp.ByQuery),
+				chromedp.Evaluate(`(() => {
+					const style = document.createElement("style");
+					style.textContent = "html, body { overflow-x: visible !important; }";
+					document.head.appendChild(style);
+					const width = window.innerWidth;
+					const elements = [...document.body.querySelectorAll("*")].filter((element) => {
+						const bounds = element.getBoundingClientRect();
+						const css = getComputedStyle(element);
+						const scrollContainer = element.closest(".code-block, .table-wrapper");
+						return css.display !== "none" && css.visibility !== "hidden" && !element.closest("[hidden], .skip-link") && !(scrollContainer && scrollContainer !== element) && (bounds.left < -1 || bounds.right > width + 1);
+					}).slice(0, 8).map((element) => {
+						const bounds = element.getBoundingClientRect();
+						return {tag: element.tagName, id: element.id, className: element.className, left: Math.round(bounds.left), right: Math.round(bounds.right), width: Math.round(bounds.width)};
+					});
+					const fractionalOverflow = [...document.body.querySelectorAll("*")].filter((element) => {
+						const bounds = element.getBoundingClientRect();
+						const css = getComputedStyle(element);
+						return css.display !== "none" && css.visibility !== "hidden" && !element.closest("[hidden], .skip-link") && !(element.closest(".code-block, .table-wrapper")) && (bounds.left < 0 || bounds.right > width);
+					}).slice(0, 8).map((element) => {
+						const bounds = element.getBoundingClientRect();
+						return {tag: element.tagName, id: element.id, className: element.className, left: bounds.left, right: bounds.right, width: bounds.width};
+					});
+					return JSON.stringify({documentWidth: document.documentElement.scrollWidth, viewportWidth: width, elements, fractionalOverflow});
+				})()`, &overflowDetails),
+				chromedp.Evaluate(`document.documentElement.scrollWidth <= window.innerWidth`, &fits320),
 			)
 			if err != nil {
 				t.Fatalf("loading %s: %v", path, err)
 			}
 			if title == "" || pageTitle == "" {
 				t.Errorf("%s did not render a document title and page heading", path)
+			}
+			if !fits320 {
+				t.Errorf("%s has horizontal overflow at 320px: %s", path, overflowDetails)
 			}
 		})
 	}
@@ -399,7 +430,7 @@ func TestTier3APIDocsInteractions(t *testing.T) {
 		)
 		t.Fatalf("running GraphQL query from the docs page: %v; status %q; response %q; browser errors %q", err, graphQLStatus, result, browserErrs.list())
 	}
-	if !strings.Contains(result, `"getAPIHealth"`) || !strings.Contains(result, `"links"`) {
+	if !strings.Contains(result, `"health"`) || !strings.Contains(result, `"links"`) {
 		t.Errorf("GraphQL docs response = %q, want link and health results", result)
 	}
 	if errs := browserErrs.list(); len(errs) > 0 {

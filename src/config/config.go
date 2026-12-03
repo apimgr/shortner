@@ -872,6 +872,11 @@ type TLS struct {
 
 // LetsEncryptTLS holds ACME DNS-01 provider configuration.
 type LetsEncryptTLS struct {
+	Enabled   bool     `yaml:"enabled"`
+	Email     string   `yaml:"email"`
+	Challenge string   `yaml:"challenge"`
+	Staging   bool     `yaml:"staging"`
+	Domains   []string `yaml:"domains"`
 	// DNSProvider is a lego provider name, such as cloudflare or route53.
 	DNSProvider string `yaml:"dns_provider"`
 	// DNSCredentials maps lego environment variable names to encrypted values.
@@ -1010,6 +1015,7 @@ type LogDefaults struct {
 type LogKind struct {
 	Enabled  *bool  `yaml:"enabled,omitempty"`
 	Group    string `yaml:"group,omitempty"`
+	Filename string `yaml:"filename,omitempty"`
 	Format   string `yaml:"format,omitempty"`
 	Custom   string `yaml:"custom,omitempty"`
 	Rotate   string `yaml:"rotate,omitempty"`
@@ -1161,6 +1167,9 @@ func Default(dbPath string) *Config {
 			TLS: TLS{
 				Enabled:    false,
 				MinVersion: "TLS1.2",
+				LetsEncrypt: LetsEncryptTLS{
+					Challenge: "http-01",
+				},
 			},
 			CORS: CORS{
 				AllowedOrigins:   []string{"*"},
@@ -1946,7 +1955,8 @@ type startupProbe struct {
 		} `yaml:"i18n"`
 		Logs struct {
 			Audit struct {
-				Group *string `yaml:"group"`
+				Group    *string `yaml:"group"`
+				Filename *string `yaml:"filename"`
 			} `yaml:"audit"`
 		} `yaml:"logs"`
 	} `yaml:"server"`
@@ -1994,6 +2004,9 @@ func peekServerStartupProbe(path string) startupProbe {
 		}
 		if overlay.Server.Logs.Audit.Group != nil {
 			probe.Server.Logs.Audit.Group = overlay.Server.Logs.Audit.Group
+		}
+		if overlay.Server.Logs.Audit.Filename != nil {
+			probe.Server.Logs.Audit.Filename = overlay.Server.Logs.Audit.Filename
 		}
 	}
 	return probe

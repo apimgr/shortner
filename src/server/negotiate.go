@@ -20,13 +20,13 @@ func wantsText(req *http.Request) bool {
 	// 14: `Accept: application/json` must return JSON even to curl, and
 	// PART 28's content-negotiation matrix tests exactly that.
 	accept := req.Header.Get("Accept")
-	if strings.Contains(accept, "application/json") {
+	if httputil.AcceptsExplicit(accept, "application/json") {
 		return false
 	}
-	if strings.Contains(accept, "text/html") {
+	if httputil.AcceptsExplicit(accept, "text/html") {
 		return false
 	}
-	if strings.Contains(accept, "text/plain") {
+	if httputil.AcceptsExplicit(accept, "text/plain") {
 		return true
 	}
 	return isHTTPTool(req)
@@ -63,11 +63,11 @@ func detectClientType(req *http.Request) clientType {
 
 	accept := req.Header.Get("Accept")
 	switch {
-	case strings.Contains(accept, "application/json"):
+	case httputil.AcceptsExplicit(accept, "application/json"):
 		return clientJSON
-	case strings.Contains(accept, "text/html"):
+	case httputil.AcceptsExplicit(accept, "text/html"):
 		return clientHTML
-	case strings.Contains(accept, "text/plain"):
+	case httputil.AcceptsExplicit(accept, "text/plain"):
 		return clientText
 	}
 

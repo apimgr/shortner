@@ -36,8 +36,9 @@ func isOurProcess(pid int) bool {
 		// On macOS/BSD, use ps command.
 		return isOurProcessDarwin(pid)
 	}
-	// Exact match - substring matching would also match "shortner-cli".
-	return filepath.Base(exePath) == binaryName
+	// Linux appends this suffix when the executable has been replaced.
+	exePath = strings.TrimSuffix(exePath, " (deleted)")
+	return filepath.Base(exePath) == ownExeName()
 }
 
 // isOurProcessDarwin checks the process name on macOS/BSD.
@@ -47,6 +48,5 @@ func isOurProcessDarwin(pid int) bool {
 	if err != nil {
 		return false
 	}
-	// Exact match - substring matching would also match "shortner-cli".
-	return strings.TrimSpace(string(output)) == binaryName
+	return filepath.Base(strings.TrimSpace(string(output))) == ownExeName()
 }

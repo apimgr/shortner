@@ -28,22 +28,22 @@ pipeline {
         GIT_FQDN = 'github.com'
         // Jenkins credentials ID; bind only inside trusted registry publishing steps
         GIT_TOKEN_CREDENTIALS = 'github-token'
-        REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+        REGISTRY = "ghcr.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- GITEA / FORGEJO (self-hosted) -----
         // GIT_FQDN = 'git.example.com'  // Your Gitea/Forgejo domain
         // GIT_TOKEN_CREDENTIALS = 'gitea-token'  // Jenkins credentials ID
-        // REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- GITLAB (gitlab.com or self-hosted) -----
         // GIT_FQDN = 'gitlab.com'  // or your self-hosted GitLab domain
         // GIT_TOKEN_CREDENTIALS = 'gitlab-token'  // Jenkins credentials ID
-        // REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "registry.${GIT_FQDN}/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // ----- DOCKER HUB -----
         // GIT_FQDN = 'github.com'  // Git provider (separate from registry)
         // GIT_TOKEN_CREDENTIALS = 'github-token'
-        // REGISTRY = "docker.io/${PROJECT_ORG}/${INTERNAL_NAME}"
+        // REGISTRY = "docker.io/${PROJECT_ORG}/${INTERNAL_NAME}".toLowerCase()
 
         // =========================================================================
     }

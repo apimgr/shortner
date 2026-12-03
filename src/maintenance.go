@@ -15,7 +15,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/paths"
-	"github.com/apimgr/shortner/src/service"
+	"github.com/apimgr/shortner/src/svcmgr"
 )
 
 // maintenanceOptions carries the resolved runtime state the implemented
@@ -116,7 +116,7 @@ func runModeMaintenance(binaryName string, p paths.Paths, value string) int {
 }
 
 func authorizeModeMaintenance(operatorToken string) error {
-	if service.IsElevated() {
+	if svcmgr.IsElevated() {
 		return nil
 	}
 	current, err := user.Current()
@@ -151,11 +151,11 @@ func runSetupMaintenance(binaryName string, p paths.Paths) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	if resources > 0 && !service.IsElevated() {
+	if resources > 0 && !svcmgr.IsElevated() {
 		fmt.Fprintln(os.Stderr, cliT("cli.maintenance.setup_done"))
 		return 1
 	}
-	if service.IsElevated() {
+	if svcmgr.IsElevated() {
 		answer, promptErr := promptLine(cliT("cli.prompt.reset_config"))
 		if promptErr != nil || !isAffirmative(answer) {
 			fmt.Fprintln(os.Stderr, cliT("cli.maintenance.setup_cancelled"))
@@ -184,7 +184,7 @@ func runSetupMaintenance(binaryName string, p paths.Paths) int {
 }
 
 func authorizeMaintenance(binaryName, operatorToken string) error {
-	if service.IsElevated() {
+	if svcmgr.IsElevated() {
 		return nil
 	}
 	entered, err := promptPassword(cliT("cli.prompt.operator_token"))

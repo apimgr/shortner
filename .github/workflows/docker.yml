@@ -92,6 +92,8 @@ jobs:
 
       - name: Set build info
         run: |
+          IMAGE_NAME="${IMAGE_NAME,,}"
+          echo "IMAGE_NAME=${IMAGE_NAME}" >> "$GITHUB_ENV"
           COMMIT_ID="$(git rev-parse --short=7 HEAD)"
           echo "COMMIT_ID=${COMMIT_ID}" >> "$GITHUB_ENV"
           YYMM="$(date -u +'%y%m')"

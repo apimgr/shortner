@@ -12,9 +12,14 @@ import (
 	"strings"
 )
 
-// binaryName is the exact process name used to verify PID ownership.
-// Substring matching would also match "shortner-cli".
-const binaryName = "shortner"
+// ownExeName returns the installed executable name, including user renames.
+func ownExeName() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "shortner"
+	}
+	return filepath.Base(exe)
+}
 
 // CheckPIDFile checks whether pidPath exists and whether the process it
 // names is still running. A stale or corrupt PID file is removed.
@@ -165,7 +170,7 @@ func isContainer() bool {
 	switch getParentProcessName() {
 	case "tini", "dumb-init", "s6-svscan", "runsv", "runsvdir", "catatonit":
 		return true
-	case binaryName:
+	case ownExeName():
 		// Parent is our own binary - likely container entrypoint.
 		return true
 	}

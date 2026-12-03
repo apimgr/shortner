@@ -1,4 +1,5 @@
 {{define "content"}}
+<div class="swagger-docs">
 <header class="page-header"><h1 class="page-title">{{t .Base.Lang "api_docs.swagger_title"}}</h1><p class="page-lead">{{t .Base.Lang "api_docs.openapi_json"}}: <a href="{{.Endpoint}}">{{.Endpoint}}</a></p></header>
 <noscript><section class="section-card" aria-labelledby="openapi-noscript-title"><h2 class="section-card-title" id="openapi-noscript-title">{{t .Base.Lang "api_docs.operation_js_note"}}</h2><p><a href="{{.Endpoint}}">{{t .Base.Lang "api_docs.openapi_json"}}</a></p></section></noscript>
 <section class="section-card" aria-labelledby="openapi-title">
@@ -33,4 +34,5 @@
 </div></section>
 <p>{{t .Base.Lang "api_docs.openapi_client_note"}}</p>
 <script src="{{asset "/static/js/swagger-docs.js" .Base.AssetStamp}}" defer></script>
+</div>
 {{end}}

@@ -17,52 +17,8 @@ import (
 	"github.com/graphql-go/graphql/language/visitor"
 )
 
-// Link is the read-only public link representation exposed by GraphQL.
-type Link struct {
-	ID             int64   `json:"-"`
-	ShortCode      string  `json:"shortCode"`
-	ShortURL       string  `json:"shortURL"`
-	DestinationURL string  `json:"destinationURL"`
-	CreatedAt      string  `json:"createdAt"`
-	ExpiresAt      *string `json:"expiresAt"`
-	ClickCount     int64   `json:"clickCount"`
-}
-
-// LinkStats mirrors the public analytics response for a short link.
-type LinkStats struct {
-	ShortCode   string      `json:"shortCode"`
-	TotalClicks int64       `json:"totalClicks"`
-	Referrers   []Referrer  `json:"referrers"`
-	TimeSeries  []DayCount  `json:"timeSeries"`
-	Recent      []ClickInfo `json:"recent"`
-}
-
-// Referrer is one referrer count in link analytics.
-type Referrer struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-}
-
-// DayCount is one UTC date and its click count.
-type DayCount struct {
-	Date  string `json:"date"`
-	Count int    `json:"count"`
-}
-
-// ClickInfo is an anonymized recent click record.
-type ClickInfo struct {
-	Timestamp string  `json:"timestamp"`
-	IP        string  `json:"ip"`
-	Referrer  *string `json:"referrer"`
-	Country   *string `json:"country"`
-	Region    *string `json:"region"`
-}
-
 // Resolver supplies only read operations; GraphQL cannot mutate data.
 type Resolver interface {
-	Link(slug string) (*Link, error)
-	Links(limit, offset int) ([]Link, error)
-	LinkStats(slug string) (*LinkStats, error)
 	APIRead(path string) (any, error)
 }
 
@@ -79,6 +35,19 @@ type request struct {
 	Query         string         `json:"query"`
 	Variables     map[string]any `json:"variables"`
 	OperationName string         `json:"operationName"`
+}
+
+// RESTFailure preserves the public REST error code and HTTP status in GraphQL.
+type RESTFailure struct {
+	Message string
+	Code    string
+	Status  int
+}
+
+func (e RESTFailure) Error() string { return e.Message }
+
+func (e RESTFailure) Extensions() map[string]interface{} {
+	return map[string]interface{}{"code": e.Code, "status": e.Status}
 }
 
 const maxQueryFields = 100

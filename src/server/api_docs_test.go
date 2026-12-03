@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,7 +35,7 @@ func TestGraphQLAPIReadUsesDocumentedReadRoute(t *testing.T) {
 			t.Errorf("Accept-Encoding = %q, want encoding negotiation disabled for the internal read", r.Header.Get("Accept-Encoding"))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte(`{"ok":true,"data":{"snake_case":"yes"}}`))
 	})
 	original := httptest.NewRequest(http.MethodPost, "/api/graphql", nil)
 	original.Header.Set("Authorization", "Bearer test-token")
@@ -43,8 +44,27 @@ func TestGraphQLAPIReadUsesDocumentedReadRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := result.(map[string]any); !ok || got["ok"] != true {
-		t.Errorf("result = %#v, want decoded JSON response", result)
+	if got, ok := result.(map[string]any); !ok || got["snake_case"] != "yes" {
+		t.Errorf("result = %#v, want unwrapped REST data object with original keys", result)
+	}
+}
+
+func TestGraphQLAPIReadPreservesRESTErrorCodeAndStatus(t *testing.T) {
+	apiRouter := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"not_found","message":"missing"}`))
+	})
+	_, err := graphQLAPIRead(apiRouter, httptest.NewRequest(http.MethodPost, "/api/graphql", nil), "/api/v1/server/healthz")
+	var failure interface {
+		error
+		Extensions() map[string]interface{}
+	}
+	if !errors.As(err, &failure) {
+		t.Fatalf("error = %v, want structured GraphQL REST error", err)
+	}
+	if got := failure.Extensions(); got["code"] != "not_found" || got["status"] != http.StatusNotFound {
+		t.Errorf("extensions = %#v, want REST code and HTTP status", got)
 	}
 }
 
@@ -124,11 +144,13 @@ func TestGraphQLPageListsSchemaFieldsAndFormControls(t *testing.T) {
 		"id=\"graphql-token\"",
 		"id=\"graphql-schema\"",
 		"/api/v1/server/graphql",
-		"getAPIHealth",
+		"health(apiVersion",
+		"shortUrl",
 		"linkStats",
 		"type Query {",
-		"scalar JSON",
-		"REST-backed fields return JSON scalar values",
+		"type Link {",
+		"type LinkStatsReferrersEntry",
+		"GraphQL fields return typed REST response data",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("GraphQL page does not include %q", want)

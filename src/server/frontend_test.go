@@ -221,6 +221,15 @@ func TestHomeHandler_POSTCreatesLink(t *testing.T) {
 	for _, cookie := range rec.Result().Cookies() {
 		get.AddCookie(cookie)
 	}
+	head := htmlRequest(http.MethodHead, "/", nil)
+	for _, cookie := range rec.Result().Cookies() {
+		head.AddCookie(cookie)
+	}
+	headResult := httptest.NewRecorder()
+	fd.homeHandler(headResult, head)
+	if headResult.Code != http.StatusOK {
+		t.Fatalf("HEAD status = %d, want 200", headResult.Code)
+	}
 	result := httptest.NewRecorder()
 	fd.homeHandler(result, get)
 	if result.Code != http.StatusOK {
@@ -230,10 +239,43 @@ func TestHomeHandler_POSTCreatesLink(t *testing.T) {
 	if !strings.Contains(body, "Success") || !strings.Contains(body, "api-token") {
 		t.Errorf("expected success state with owner token, got: %s", body)
 	}
+	tokenCard := strings.Index(body, `id="home-token-title"`)
+	successCard := strings.Index(body, `id="home-success-title"`)
+	if tokenCard < 0 || successCard < 0 || tokenCard >= successCard {
+		t.Errorf("one-time token card must precede the resource result: %s", body)
+	}
+	for _, want := range []string{`data-copy-visible-token hidden`, "Saved in this browser. Shown once, on this page load.", "/server/preferences/tokens"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("one-time token card is missing %q", want)
+		}
+	}
 	second := httptest.NewRecorder()
 	fd.homeHandler(second, htmlRequest(http.MethodGet, "/", nil))
 	if strings.Contains(second.Body.String(), "api-token") {
 		t.Error("one-time owner token was shown again after consuming the result")
+	}
+}
+
+func TestHomeHandler_POSTInvalidURLPreservesSavedTokenState(t *testing.T) {
+	fd, ld := testFrontendDeps(t)
+	ownerID, err := db.CreateOwner(context.Background(), ld.sqlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _, err := db.CreatePrimaryToken(context.Background(), ld.sqlDB, ownerID, ld.tokenKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := htmlRequest(http.MethodPost, "/", url.Values{"url": {"not-a-url"}})
+	req.AddCookie(&http.Cookie{Name: ownerTokenCookieName, Value: raw})
+	rec := httptest.NewRecorder()
+	fd.homeHandler(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+	masked := db.MaskAPIToken(&db.APIToken{TokenLast4: raw[len(raw)-4:]})
+	if !strings.Contains(rec.Body.String(), masked) || !strings.Contains(rec.Body.String(), "Saved in this browser") {
+		t.Fatalf("validation error page lost saved-token state %q: %s", masked, rec.Body.String())
 	}
 }
 

@@ -347,12 +347,12 @@ func runComplianceReport(binaryName string, p paths.Paths) (exitCode int) {
 	} else {
 		fmt.Println(cliT("cli.data.last_backup_never"))
 	}
-	fmt.Println(cliTF("cli.data.compliance_events", map[string]string{"count": fmt.Sprint(countComplianceEvents(p.Logs, time.Now().UTC().Add(-30*24*time.Hour)))}))
+	fmt.Println(cliTF("cli.data.compliance_events", map[string]string{"count": fmt.Sprint(countComplianceEvents(p.Logs, config.AuditLogFilename(p.Config), time.Now().UTC().Add(-30*24*time.Hour)))}))
 	return 0
 }
 
-func countComplianceEvents(logDir string, since time.Time) int {
-	files, err := filepath.Glob(filepath.Join(logDir, "audit.log*"))
+func countComplianceEvents(logDir, filename string, since time.Time) int {
+	files, err := filepath.Glob(filepath.Join(logDir, filename+"*"))
 	if err != nil {
 		return 0
 	}
@@ -397,7 +397,7 @@ func writeMaintenanceAuditDetails(p paths.Paths, event, ownerID, result string, 
 	if err := paths.EnsureDir(p.Logs); err != nil {
 		return err
 	}
-	a, err := applog.NewAuditLogger(filepath.Join(p.Logs, "audit.log"))
+	a, err := applog.NewAuditLogger(filepath.Join(p.Logs, config.AuditLogFilename(p.Config)))
 	if err != nil {
 		return err
 	}

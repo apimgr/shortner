@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/apimgr/shortner/src/apperr"
+	"github.com/apimgr/shortner/src/common/httputil"
 )
 
 type frontendErrorRendererKey struct{}
@@ -100,7 +101,7 @@ func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
 			path = r.URL.Path
 		}
 	}
-	if strings.Contains(accept, "application/json") || strings.HasPrefix(path, "/api/") {
+	if httputil.AcceptsExplicit(accept, "application/json") || strings.HasPrefix(path, "/api/") {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = fmt.Fprintf(w, "{\"ok\":false,\"error\":\"SERVER_ERROR\",\"message\":%q}\n", http.StatusText(status))

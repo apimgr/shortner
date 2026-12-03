@@ -63,13 +63,11 @@ func TestCheckPIDFileStalePID(t *testing.T) {
 	}
 }
 
-// TestCheckPIDFileRunningButNotOurProcess covers the "PID reused by
-// another process" branch: the current test binary's own PID is a real,
-// running process, but it is never named "shortner", so isOurProcess must
-// return false and the file must be treated as stale.
-func TestCheckPIDFileRunningButNotOurProcess(t *testing.T) {
+// TestCheckPIDFileRunningCurrentExecutable confirms the running executable
+// is recognized by its installed name, including test and renamed binaries.
+func TestCheckPIDFileRunningCurrentExecutable(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "reused.pid")
+	path := filepath.Join(dir, "current.pid")
 	ownPID := os.Getpid()
 	if err := os.WriteFile(path, []byte(strconv.Itoa(ownPID)), 0o644); err != nil {
 		t.Fatalf("setup: %v", err)
@@ -79,8 +77,8 @@ func TestCheckPIDFileRunningButNotOurProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckPIDFile() error = %v, want nil", err)
 	}
-	if running || pid != 0 {
-		t.Errorf("got running=%v pid=%d, want false/0 (PID belongs to test binary, not %q)", running, pid, binaryName)
+	if !running || pid != ownPID {
+		t.Errorf("got running=%v pid=%d, want true/%d for executable %q", running, pid, ownPID, ownExeName())
 	}
 }
 

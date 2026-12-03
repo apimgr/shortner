@@ -66,6 +66,33 @@ func TestRemovedPreferenceImportAndExportRoutesAreNotRegistered(t *testing.T) {
 	}
 }
 
+func TestPreferencePostWithoutValuesRedirectsOnlyAfterCSRFValidation(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	d := testDeps(t)
+	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token"}
+	current, _ := d.secretKeys.CSRFKeys()
+	token := signCSRFCookie(current, "", make([]byte, 32))
+	handler := d.csrfMiddleware(http.HandlerFunc(fd.preferencesHandler))
+
+	missing := httptest.NewRecorder()
+	handler.ServeHTTP(missing, httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("")))
+	if missing.Code != http.StatusForbidden {
+		t.Fatalf("missing CSRF POST status = %d, want 403", missing.Code)
+	}
+
+	for _, body := range []string{"", "csrf_token=" + url.QueryEscape(token), "csrf_token=" + url.QueryEscape(token) + "&code=invalid"} {
+		req := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-CSRF-Token", token)
+		req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusSeeOther {
+			t.Errorf("no-op preference POST status = %d, want 303 (body %q)", rec.Code, body)
+		}
+	}
+}
+
 func TestHelpPageRegistryHasRoutableHubEntries(t *testing.T) {
 	fd, _ := testFrontendDeps(t)
 	router := chi.NewRouter()
@@ -208,6 +235,23 @@ func TestApplyAutomaticLanguageExpiresOverrideCookie(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("language override cookie was not cleared")
+	}
+}
+
+func TestReadPreferencesUsesConfiguredLanguageFallback(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/server/preferences", nil)
+	if got := readPreferences(req, "fr").Lang; got != "fr" {
+		t.Fatalf("configured fallback language = %q, want fr", got)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/server/preferences?lang=invalid", nil)
+	if got := readPreferences(req, "fr").Lang; got != "fr" {
+		t.Fatalf("invalid query language fallback = %q, want configured fr", got)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/server/preferences", nil)
+	req.AddCookie(&http.Cookie{Name: i18n.CookieName, Value: "de"})
+	req.Header.Set("Accept-Language", "es")
+	if got := readPreferences(req, "fr").Lang; got != "es" {
+		t.Fatalf("unconsented language cookie was used: got %q, want Accept-Language es", got)
 	}
 }
 

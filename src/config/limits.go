@@ -31,6 +31,32 @@ func ParseDuration(s string, def time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
+func validCertificateDomain(value string, allowWildcard bool) bool {
+	if strings.HasPrefix(value, "*.") {
+		if !allowWildcard {
+			return false
+		}
+		value = strings.TrimPrefix(value, "*.")
+	}
+	if value == "" || len(value) > 253 || strings.ContainsAny(value, "/\\?#@ :") {
+		return false
+	}
+	if net.ParseIP(value) != nil {
+		return true
+	}
+	for _, label := range strings.Split(value, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // sizeUnits maps case-insensitive byte-size suffixes to their multiplier.
 // Longer suffixes are checked first so "MB" is not misread as "B". The
 // single-letter forms exist because AI.md PART 21 writes the backup size
@@ -159,6 +185,40 @@ func Validate(cfg *Config) []string {
 	default:
 		warnings = append(warnings, "invalid server.ssl.min_version, using TLS1.2")
 		cfg.Server.TLS.MinVersion = defaults.Server.TLS.MinVersion
+	}
+	letsencrypt := &cfg.Server.TLS.LetsEncrypt
+	defaultLetsEncrypt := defaults.Server.TLS.LetsEncrypt
+	letsencrypt.Challenge = strings.ToLower(strings.TrimSpace(letsencrypt.Challenge))
+	switch letsencrypt.Challenge {
+	case "", "http-01", "tls-alpn-01", "dns-01":
+		if letsencrypt.Challenge == "" {
+			letsencrypt.Challenge = defaultLetsEncrypt.Challenge
+		}
+	default:
+		warnings = append(warnings, "invalid server.ssl.letsencrypt.challenge, using default http-01")
+		letsencrypt.Challenge = defaultLetsEncrypt.Challenge
+	}
+	letsencrypt.Email = strings.TrimSpace(letsencrypt.Email)
+	seenCertificateDomains := make(map[string]struct{}, len(letsencrypt.Domains))
+	normalizedDomains := make([]string, 0, len(letsencrypt.Domains))
+	for _, domain := range letsencrypt.Domains {
+		domain = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(domain, ".")))
+		if !validCertificateDomain(domain, letsencrypt.Challenge == "dns-01") {
+			warnings = append(warnings, "invalid server.ssl.letsencrypt.domains, using the resolved FQDN and DOMAIN values")
+			normalizedDomains = nil
+			break
+		}
+		if _, exists := seenCertificateDomains[domain]; exists {
+			warnings = append(warnings, "duplicate server.ssl.letsencrypt.domains entry, removing duplicate")
+			continue
+		}
+		seenCertificateDomains[domain] = struct{}{}
+		normalizedDomains = append(normalizedDomains, domain)
+	}
+	letsencrypt.Domains = normalizedDomains
+	if letsencrypt.Challenge == "dns-01" && strings.TrimSpace(letsencrypt.DNSProvider) == "" {
+		warnings = append(warnings, "server.ssl.letsencrypt.dns_provider is required for dns-01; certificate issuance is disabled")
+		letsencrypt.Enabled = false
 	}
 	contactCaptcha := strings.ToLower(strings.TrimSpace(cfg.Server.Pages.Contact.Captcha))
 	switch contactCaptcha {
@@ -963,8 +1023,8 @@ func validateSecurity(cfg *Config, defaults *Config) []string {
 		}
 		parsedURL, urlErr := url.Parse(source.URL)
 		validURL := urlErr == nil && parsedURL.Scheme == "https" && parsedURL.Host != "" && parsedURL.User == nil
-		if !validID || seenSources[source.ID] || (source.Type != "ip" && source.Type != "domain") || !validURL {
-			warnings = append(warnings, fmt.Sprintf("invalid server.security.blocklists.extra_sources entry %q: id must be unique a-z0-9_, type must be ip or domain, and url must be HTTPS; entry ignored", source.ID))
+		if !validID || seenSources[source.ID] || (source.Type != "ip" && source.Type != "domain") || !validBlocklistFormat(source.Format, source.Type) || !validURL {
+			warnings = append(warnings, fmt.Sprintf("invalid server.security.blocklists.extra_sources entry %q: id, type, format, and HTTPS url are invalid or incompatible; entry ignored", source.ID))
 			continue
 		}
 		seenSources[source.ID] = true
@@ -1286,5 +1346,19 @@ func defaultRateLimitClass(name string, defaults *Config) RateLimitClass {
 		return defaults.Server.RateLimit.AuthFailures
 	default:
 		return defaults.Server.RateLimit.Health
+	}
+}
+
+func validBlocklistFormat(format, kind string) bool {
+	if format == "" {
+		format = "auto"
+	}
+	switch format {
+	case "auto", "plain", "cidr":
+		return true
+	case "hosts":
+		return kind == "ip"
+	default:
+		return false
 	}
 }

@@ -82,10 +82,10 @@ func apiWantsText(r *http.Request) bool {
 		return true
 	}
 	accept := r.Header.Get("Accept")
-	if strings.Contains(accept, "application/json") {
+	if httputil.AcceptsExplicit(accept, "application/json") {
 		return false
 	}
-	if strings.Contains(accept, "text/plain") {
+	if httputil.AcceptsExplicit(accept, "text/plain") {
 		return true
 	}
 	return isHTTPTool(r) || httputil.IsTextBrowser(r)

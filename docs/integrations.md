@@ -455,9 +455,12 @@ HTML navigations explicitly marked `X-Offline-Cache: public`. The current
 public-page set is the link list and stats pages, security information and
 acknowledgments, and the DPO contact page. Eligible responses remain
 `Cache-Control: no-store` and include `Vary: Cookie, Accept-Language`; the
-Cache API honors those values so each stored copy matches its request's
-preference cookies and language. A cache miss for a different variant shows
-the synthesized offline page. Authenticated pages, pages with their own forms,
+response also carries an opaque theme/language/consent variant. The page posts
+that variant to the worker on each online load; the worker stores each page
+under a synthetic `/__offline/{variant}{path}{query}` key because it cannot
+read the browser's Cookie header and Cache API `Vary` matching cannot separate
+those cookie variants. A cache miss for a different variant shows the
+synthesized offline page. Authenticated pages, pages with their own forms,
 and other personalized pages stay network-only. A later private response
 removes all cached variants of that URL, and API responses are always
 network-only.

@@ -15,8 +15,8 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/mode"
 	"github.com/apimgr/shortner/src/server"
-	"github.com/apimgr/shortner/src/service"
 	"github.com/apimgr/shortner/src/ssl"
+	"github.com/apimgr/shortner/src/svcmgr"
 )
 
 // captureOutput redirects both os.Stdout and os.Stderr for the duration of
@@ -84,8 +84,8 @@ func isolateRuntimePrivilegeHooks(t *testing.T) {
 	t.Helper()
 	oldCreate, oldOwnership, oldDrop, oldBind := createServiceAccount, setRuntimeOwnership, dropPrivileges, bindPrivilegedPorts
 	oldGeoIPDownload := downloadGeoIP
-	createServiceAccount = func(service.Params) (int, error) { return os.Getuid(), nil }
-	setRuntimeOwnership = func(service.Params, int) error { return nil }
+	createServiceAccount = func(svcmgr.Params) (int, error) { return os.Getuid(), nil }
+	setRuntimeOwnership = func(svcmgr.Params, int) error { return nil }
 	dropPrivileges = func(int) error { return nil }
 	bindPrivilegedPorts = func(string, string) (map[string]net.Listener, error) { return nil, nil }
 	downloadGeoIP = func(context.Context, string, config.GeoIPDatabases) error { return nil }

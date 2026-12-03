@@ -46,9 +46,9 @@ import (
 	"github.com/apimgr/shortner/src/scheduler"
 	"github.com/apimgr/shortner/src/security"
 	"github.com/apimgr/shortner/src/server"
-	"github.com/apimgr/shortner/src/service"
 	"github.com/apimgr/shortner/src/signal"
 	"github.com/apimgr/shortner/src/ssl"
+	"github.com/apimgr/shortner/src/svcmgr"
 	"github.com/apimgr/shortner/src/tor"
 	"github.com/apimgr/shortner/src/updater"
 )
@@ -140,7 +140,7 @@ func initializeRemoteDatabase(ctx context.Context, store db.Handle, tokenKey []b
 			return fmt.Errorf("previous encryption key is invalid")
 		}
 		if err := db.ReencryptStoredData(ctx, store, previousKey, tokenKey); err != nil {
-			logStartupDecryptFailure(logDir, err)
+			logStartupDecryptFailure(logDir, filepath.Dir(configFile), err)
 			return fmt.Errorf("unfinished encryption-key rotation failed: %w", err)
 		}
 	} else if !errors.Is(err, db.ErrNotFound) {
@@ -218,12 +218,12 @@ func maintainProjectSecrets(ctx context.Context, sqlDB db.Handle, audit *applog.
 	})
 }
 
-func logStartupDecryptFailure(logDir string, err error) {
+func logStartupDecryptFailure(logDir, configDir string, err error) {
 	var failure *db.DecryptFailure
 	if !errors.As(err, &failure) {
 		return
 	}
-	audit, openErr := applog.NewAuditLogger(filepath.Join(logDir, "audit.log"))
+	audit, openErr := applog.NewAuditLogger(filepath.Join(logDir, config.AuditLogFilename(configDir)))
 	if openErr != nil {
 		return
 	}
@@ -264,14 +264,14 @@ var startHTTPServer = func(srv *server.Server) error {
 	return srv.Start()
 }
 
-var createServiceAccount = service.CreateServiceAccount
-var setRuntimeOwnership = service.SetRuntimeOwnership
-var dropPrivileges = service.DropPrivileges
+var createServiceAccount = svcmgr.CreateServiceAccount
+var setRuntimeOwnership = svcmgr.SetRuntimeOwnership
+var dropPrivileges = svcmgr.DropPrivileges
 var bindPrivilegedPorts = bindRootPorts
 var downloadGeoIP = geoip.Download
 var ipv4FallbackWarning sync.Once
 
-func prepareAuditLogPermissions(logDir string, serviceUID, readerGID int) error {
+func prepareAuditLogPermissions(logDir, filename string, serviceUID, readerGID int) error {
 	dirMode := os.FileMode(0o755)
 	fileMode := os.FileMode(0o600)
 	if readerGID >= 0 {
@@ -289,7 +289,7 @@ func prepareAuditLogPermissions(logDir string, serviceUID, readerGID int) error 
 	if err := os.Chmod(logDir, dirMode); err != nil {
 		return fmt.Errorf("set audit log directory mode: %w", err)
 	}
-	path := filepath.Join(logDir, "audit.log")
+	path := filepath.Join(logDir, filename)
 	if info, err := os.Lstat(path); err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular()) {
 		return fmt.Errorf("refusing non-regular audit log %s", path)
 	} else if err != nil && !os.IsNotExist(err) {
@@ -497,7 +497,7 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
-	} else if err := service.EnforceRuntimeModes(serviceParams(p), false); err != nil {
+	} else if err := svcmgr.EnforceRuntimeModes(serviceParams(p), false); err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
@@ -507,18 +507,22 @@ func run(args []string) int {
 	}
 	auditLogMode := os.FileMode(0o600)
 	auditReaderGID := -1
+	auditLogFilename := "audit.log"
 	if paths.IsPrivileged() {
-		groupName, peekErr := config.PeekAuditLogGroup(p.Config)
+		groupName, filename, peekErr := config.PeekAuditLogSettings(p.Config)
 		if peekErr != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": peekErr.Error()}))
 			return 1
 		}
+		if config.ValidAuditLogFilename(filename) {
+			auditLogFilename = filename
+		}
 		if groupName != "" {
 			group, lookupErr := user.LookupGroup(groupName)
 			if lookupErr != nil {
-				fmt.Fprintln(os.Stderr, cliWarning(binaryName, "unknown audit log reader group; audit.log will remain private"))
+				fmt.Fprintln(os.Stderr, cliWarning(binaryName, "unknown audit log reader group; configured audit log will remain private"))
 			} else if gid, parseErr := strconv.Atoi(group.Gid); parseErr != nil {
-				fmt.Fprintln(os.Stderr, cliWarning(binaryName, "invalid audit log reader group; audit.log will remain private"))
+				fmt.Fprintln(os.Stderr, cliWarning(binaryName, "invalid audit log reader group; configured audit log will remain private"))
 			} else {
 				auditReaderGID = gid
 				auditLogMode = 0o640
@@ -575,11 +579,11 @@ func run(args []string) int {
 	}
 	if !paths.IsPrivileged() {
 		if err := validateUnprivilegedPortSetting(portSetting); err != nil {
-			if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) && service.CanEscalate() {
+			if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) && svcmgr.CanEscalate() {
 				fmt.Println(cliTF("cli.prompt.admin_required", map[string]string{"action": "Binding a privileged port"}))
 				answer, promptErr := promptLine(cliT("cli.prompt.elevate"))
 				if promptErr == nil && isAffirmative(answer) {
-					if elevateErr := service.ExecElevated(os.Args[1:]); elevateErr != nil {
+					if elevateErr := svcmgr.ExecElevated(os.Args[1:]); elevateErr != nil {
 						fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": elevateErr.Error()}))
 						return 1
 					}
@@ -631,6 +635,14 @@ func run(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
+	}
+	if cfg.Server.Logs.Audit.Filename != "" {
+		if config.ValidAuditLogFilename(cfg.Server.Logs.Audit.Filename) {
+			auditLogFilename = cfg.Server.Logs.Audit.Filename
+		} else {
+			fmt.Fprintln(os.Stderr, cliWarning(binaryName, "invalid server.logs.audit.filename; using audit.log"))
+			auditLogFilename = "audit.log"
+		}
 	}
 	if err := config.MigrateLegacyDNSCredentials(p.ConfigFile, cfg); err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
@@ -744,7 +756,7 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
-		if err := prepareAuditLogPermissions(p.Logs, serviceUID, auditReaderGID); err != nil {
+		if err := prepareAuditLogPermissions(p.Logs, auditLogFilename, serviceUID, auditReaderGID); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
@@ -953,7 +965,7 @@ func run(args []string) int {
 
 	// Audit log (AI.md PART 11 "Audit Log Format"), consumed by the PART 21
 	// backup events.
-	auditLog, err := applog.NewAuditLoggerWithMode(filepath.Join(p.Logs, "audit.log"), auditLogMode)
+	auditLog, err := applog.NewAuditLoggerWithMode(filepath.Join(p.Logs, auditLogFilename), auditLogMode)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1

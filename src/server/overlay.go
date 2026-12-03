@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/apimgr/shortner/src/common/httputil"
 	"github.com/apimgr/shortner/src/common/netutil"
 )
 
@@ -262,7 +263,7 @@ func isTopLevelNavigation(req *http.Request) bool {
 	if dest := req.Header.Get("Sec-Fetch-Dest"); dest != "" {
 		return strings.EqualFold(dest, "document")
 	}
-	return strings.Contains(strings.ToLower(req.Header.Get("Accept")), "text/html")
+	return httputil.AcceptsExplicit(req.Header.Get("Accept"), "text/html")
 }
 
 // onionLocationMiddleware advertises the hidden service on clearnet HTML

@@ -21,7 +21,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/scheduler"
-	"github.com/apimgr/shortner/src/service"
+	"github.com/apimgr/shortner/src/svcmgr"
 )
 
 // backupEnv is the resolved state both backup subcommands need: paths from
@@ -33,7 +33,7 @@ type backupEnv struct {
 	dbPath string
 }
 
-func requireStoppedService(manager interface{ Status() service.Status }) error {
+func requireStoppedService(manager interface{ Status() svcmgr.Status }) error {
 	if manager == nil {
 		return nil
 	}
@@ -81,7 +81,7 @@ func newBackupEnv(p paths.Paths) (*backupEnv, error) {
 		return nil, err
 	}
 	env := &backupEnv{paths: p, cfg: cfg, dbPath: dbPath}
-	if logger, err := applog.NewAuditLogger(filepath.Join(p.Logs, "audit.log")); err == nil {
+	if logger, err := applog.NewAuditLogger(filepath.Join(p.Logs, config.AuditLogFilename(p.Config))); err == nil {
 		env.audit = logger
 	}
 	return env, nil
@@ -302,8 +302,8 @@ func runBackupRestore(binaryName string, p paths.Paths, file string) int {
 	}
 	fmt.Println(cliT("cli.backup.ok"))
 
-	manager, managerErr := service.New(serviceParams(p))
-	if managerErr != nil && !errors.Is(managerErr, service.ErrUnsupported) {
+	manager, managerErr := svcmgr.New(serviceParams(p))
+	if managerErr != nil && !errors.Is(managerErr, svcmgr.ErrUnsupported) {
 		fmt.Fprintln(os.Stderr, cliTF("cli.backup.service_detect_failed", map[string]string{"binary_name": binaryName, "error": managerErr.Error()}))
 		return 1
 	}

@@ -1,7 +1,10 @@
 package blocklist
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -176,5 +179,41 @@ func TestLoadCachedWithoutPerSourceTimestampIsDegraded(t *testing.T) {
 	stats := m.Status()["feed"]
 	if stats.Status != "degraded" || !stats.Updated.IsZero() {
 		t.Errorf("source status = %+v, want loaded but degraded without a timestamp", stats)
+	}
+}
+
+func TestParseHostsFormatUsesOnlyAddressColumn(t *testing.T) {
+	got, skipped, err := parseFeedFormat("203.0.113.7 host.example alias.example # note\n127.0.0.1 localhost\n2001:db8::7 host6.example\n", "ip", "hosts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || skipped != 1 {
+		t.Fatalf("parseFeedFormat() entries/skipped = %d/%d, want 2/1", len(got), skipped)
+	}
+}
+
+func TestParseHostsFormatRejectsDomainSource(t *testing.T) {
+	if _, _, err := parseFeedFormat("example.com host", "domain", "hosts"); err == nil {
+		t.Fatal("parseFeedFormat(hosts, domain) error = nil, want error")
+	}
+}
+
+func TestReadFeedBodyEnforcesTransferredAndExpandedLimits(t *testing.T) {
+	var encoded bytes.Buffer
+	writer := gzip.NewWriter(&encoded)
+	if _, err := writer.Write([]byte(strings.Repeat("x", 32))); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFeedBody(bytes.NewReader(encoded.Bytes()), "gzip", int64(encoded.Len()), 32); err != nil {
+		t.Fatalf("readFeedBody() at limits: %v", err)
+	}
+	if _, err := readFeedBody(bytes.NewReader(encoded.Bytes()), "gzip", int64(encoded.Len()-1), 32); !errors.Is(err, errFeedTooLarge) {
+		t.Fatalf("compressed limit error = %v, want too_large", err)
+	}
+	if _, err := readFeedBody(bytes.NewReader(encoded.Bytes()), "gzip", int64(encoded.Len()), 31); !errors.Is(err, errFeedTooLarge) {
+		t.Fatalf("expanded limit error = %v, want too_large", err)
 	}
 }

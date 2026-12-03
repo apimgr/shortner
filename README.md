@@ -33,7 +33,8 @@ the originating IP anonymized for privacy-respecting analytics.
   with review and confirmation, origin checks, single-use tokens and CAPTCHA,
   rate limits, content filtering, strike bans, and silent honeypot drops
 - HTTPS service worker with cached static assets and a synthesized translated
-  offline fallback
+  offline fallback; public pages cache separately by saved theme, language,
+  and consent preferences
 - Scheduled backups with optional encryption and exclusive yearly, monthly,
   weekly, and daily retention categories; see the
   [configuration guide](docs/configuration.md#backup)

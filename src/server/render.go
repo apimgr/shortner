@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"html/template"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 )
@@ -100,13 +101,40 @@ func renderPage(w http.ResponseWriter, status int, name string, data any) error 
 		w.Header().Set("ETag", buildETag(stamp))
 	}
 	if status == http.StatusOK && offlineCacheEligible(requestFromResponseWriter(w), name) {
-		w.Header().Set("X-Offline-Cache", "public")
-		addVary(w, "Cookie")
-		addVary(w, "Accept-Language")
+		if value := offlineCacheVariant(data); value != "" {
+			w.Header().Set("X-Offline-Cache", "public")
+			w.Header().Set("X-Offline-Variant", value)
+			addVary(w, "Cookie")
+			addVary(w, "Accept-Language")
+		}
 	}
 	w.WriteHeader(status)
 	_, err = buf.WriteTo(w)
 	return err
+}
+
+func offlineCacheVariant(data any) string {
+	value := reflect.ValueOf(data)
+	if !value.IsValid() {
+		return ""
+	}
+	if value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return ""
+		}
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Struct {
+		return ""
+	}
+	if base := value.FieldByName("Base"); base.IsValid() && base.Kind() == reflect.Struct {
+		value = base
+	}
+	variant := value.FieldByName("OfflineVariant")
+	if variant.IsValid() && variant.Kind() == reflect.String {
+		return variant.String()
+	}
+	return ""
 }
 
 func offlineCacheEligible(r *http.Request, page string) bool {

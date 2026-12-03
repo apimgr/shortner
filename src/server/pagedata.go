@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -61,6 +62,7 @@ type PageData struct {
 	RepoURL                string
 	CurrentYear            int
 	Theme                  string
+	OfflineVariant         string
 	CurrentPath            string
 	BaseURL                string
 	CSRFToken              string
@@ -182,6 +184,20 @@ func (fd *frontendDeps) setContactAntispam(settings config.ContactAntispam) {
 	fd.antispam.Store(&copy)
 }
 
+func offlineVariant(theme, lang, consent string) string {
+	for _, value := range []string{theme, lang, consent} {
+		if value == "" {
+			return ""
+		}
+		for _, r := range value {
+			if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' {
+				return ""
+			}
+		}
+	}
+	return theme + "." + lang + "." + consent
+}
+
 // newPageData builds the common PageData for one request, using r's
 // csrf_token cookie (set by csrfMiddleware on every GET) as the value a
 // same-origin POST form must echo back, and r's theme cookie (falling
@@ -201,6 +217,11 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 	}
 	overlay := resolver.IsOverlay(r)
 	consent := readConsent(r).Analytics && cfg.Server.Privacy.Cookies.Analytics.Enabled
+	consentState := readConsent(r)
+	consentVariant := "none"
+	if hasConsentCookie(r) {
+		consentVariant = "e-p" + strconv.FormatBool(consentState.Preferences) + "-a" + strconv.FormatBool(consentState.Analytics)
+	}
 	siteName := firstNonEmpty(brandConfig.Title, projectInfo.Name)
 	tagline := brandConfig.Tagline
 	if tagline == "" {
@@ -294,6 +315,7 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 		RepoURL:                footerRepoURL,
 		CurrentYear:            i18n.TimeInRequestZone(r, time.Now()).Year(),
 		Theme:                  requestThemeDefault(r, settings.Theme),
+		OfflineVariant:         offlineVariant(requestThemeDefault(r, settings.Theme), lang, consentVariant),
 		CurrentPath:            currentPath,
 		BaseURL:                resolver.ResolveBaseURL(r),
 		CSRFToken:              csrfToken,

@@ -447,6 +447,7 @@ func New(opts Options) *Server {
 			s.servers = []*http.Server{s.httpServer}
 			break
 		}
+		httpHandler = dualPortRedirectMiddleware(ports[1], opts.BinaryName, httpHandler)
 		s.httpServer = newHTTPServer(ports[0], httpHandler, nil)
 		s.servers = []*http.Server{s.httpServer, newHTTPServer(ports[1], appHandler, opts.TLSConfig)}
 	case len(ports) == 1 && ports[0] == "443" && opts.TLSConfig == nil:
@@ -567,7 +568,7 @@ func (s *Server) RefreshStartupOrigin() {
 // route metadata is declared once by swagger.RouteRegistry; this map contains
 // only the runtime dependencies needed to serve those contracts.
 func apiRouteHandlers(fd *frontendDeps, hd *healthDeps, ld *linkDeps, rd *reportDeps, cfg *config.Config, opts Options, apiRouter, middlewareHandler http.Handler, registry *routecontract.Registry) map[string]http.HandlerFunc {
-	graphql := graphQLHandler(ld, apiRouter, registry)
+	graphql := graphQLHandler(apiRouter, registry)
 	binaryDir := cfg.CLI.BinaryDownload.Dir
 	if binaryDir == "" {
 		binaryDir = filepath.Join(opts.DataDir, "cli")

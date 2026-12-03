@@ -99,6 +99,17 @@ func TestPWAServiceWorkerUsesBuildStampAndNoCache(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `deletePageVariants(cache, request)`) {
 		t.Errorf("service worker does not remove a stale cached copy of a private page")
 	}
+	for _, required := range []string{
+		`const VARIANT_KEY = OFFLINE_PREFIX + "current-variant"`,
+		`data.type === "OFFLINE_VARIANT"`,
+		`validVariant(variant)`,
+		`cache.put(offlineKey(variant, url), response.clone())`,
+		`cache.match(offlineKey(variant, url))`,
+	} {
+		if !strings.Contains(rec.Body.String(), required) {
+			t.Errorf("service worker is missing offline variant behavior %q", required)
+		}
+	}
 	if !strings.Contains(rec.Body.String(), `shortner-offline-strings`) || !strings.Contains(rec.Body.String(), `offline-strings.json`) {
 		t.Errorf("service worker does not load translated offline strings")
 	}
@@ -112,9 +123,9 @@ func TestPWAServiceWorkerUsesBuildStampAndNoCache(t *testing.T) {
 		"return response;",
 		"response.ok && !response.redirected",
 		"if (!response.ok || response.redirected) throw",
-		"await (await caches.open(CACHE_NAME)).match(request)",
+		"await currentVariant(cache)",
 		"return response && response.ok && !response.redirected ? response : null",
-		"key.url === request.url",
+		"rest.slice(slash) + new URL(key.url).search === wanted.pathname + wanted.search",
 		"cache.delete(key)",
 		"/static/favicon.ico?v=1.2.3-abc1234",
 		"/static/images/shortner-og.png?v=1.2.3-abc1234",
@@ -222,10 +233,28 @@ func TestPWAUpdateReloadsOnlyAfterAcceptanceAndHasFallback(t *testing.T) {
 	for _, required := range []string{
 		`if (updateAccepted) reloadOnce();`,
 		`window.setTimeout(reloadOnce, 5000);`,
-		`waitingWorker.postMessage({ type: "SKIP_WAITING" });`,
+		`registration.waiting.postMessage({ type: "SKIP_WAITING" });`,
 	} {
 		if !strings.Contains(script, required) {
 			t.Errorf("PWA update script missing required behavior %q", required)
+		}
+	}
+}
+
+func TestPWAReportsOfflineVariantToActiveWorkerOnOnlineLoads(t *testing.T) {
+	appJS, err := fs.ReadFile(StaticFS, "static/js/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(appJS)
+	for _, required := range []string{
+		`meta[name="offline-variant"]`,
+		`navigator.onLine`,
+		`navigator.serviceWorker.ready.then`,
+		`worker.postMessage({ type: "OFFLINE_VARIANT", variant: variant })`,
+	} {
+		if !strings.Contains(script, required) {
+			t.Errorf("application script is missing offline variant reporting %q", required)
 		}
 	}
 }

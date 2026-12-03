@@ -99,7 +99,7 @@ func TestTier1ServerSideRendering(t *testing.T) {
 	if graphqlResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /server/docs/graphql = %d, want 200", graphqlResp.StatusCode)
 	}
-	for _, field := range []string{"linkStats", "getAPIHealth", `name="variables"`} {
+	for _, field := range []string{"linkStats", "health", `name="variables"`} {
 		if !strings.Contains(graphqlBody, field) {
 			t.Errorf("server-rendered GraphQL docs omitted %q", field)
 		}

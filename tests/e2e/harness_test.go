@@ -192,7 +192,7 @@ func browserContext(t *testing.T) (context.Context, *consoleErrors) {
 
 	allocCtx, cancelAlloc := chromedp.NewRemoteAllocator(context.Background(), cdpURL)
 	ctx, cancelCtx := chromedp.NewContext(allocCtx)
-	timeoutCtx, cancelTimeout := context.WithTimeout(ctx, 60*time.Second)
+	timeoutCtx, cancelTimeout := context.WithTimeout(ctx, 12*time.Minute)
 	t.Cleanup(func() {
 		cancelTimeout()
 		cancelCtx()

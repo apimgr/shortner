@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/apimgr/shortner/src/service"
+	"github.com/apimgr/shortner/src/svcmgr"
 )
 
 type fakeRestoreService struct {
-	status service.Status
+	status svcmgr.Status
 }
 
 func TestPrintRestoreCompletion(t *testing.T) {
@@ -44,17 +44,17 @@ func TestPrintRestoreCompletion(t *testing.T) {
 	}
 }
 
-func (f *fakeRestoreService) Status() service.Status { return f.status }
+func (f *fakeRestoreService) Status() svcmgr.Status { return f.status }
 
 func TestRequireStoppedService(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		status  service.Status
+		status  svcmgr.Status
 		wantErr bool
 	}{
-		{name: "running service is rejected", status: service.Status{Installed: true, State: "running"}, wantErr: true},
-		{name: "stopped service is accepted", status: service.Status{Installed: true, State: "stopped"}},
-		{name: "missing service is accepted", status: service.Status{State: "stopped"}},
+		{name: "running service is rejected", status: svcmgr.Status{Installed: true, State: "running"}, wantErr: true},
+		{name: "stopped service is accepted", status: svcmgr.Status{Installed: true, State: "stopped"}},
+		{name: "missing service is accepted", status: svcmgr.Status{State: "stopped"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := requireStoppedService(&fakeRestoreService{status: tc.status})

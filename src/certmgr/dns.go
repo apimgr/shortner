@@ -127,7 +127,10 @@ func dnsProviderCredentials(provider string, credentials map[string]string) map[
 // NewDNSTLSConfig returns a TLS config that issues and renews certificates
 // using lego's DNS-01 solver. Provider validation occurs at construction and
 // again immediately before each certificate request.
-func NewDNSTLSConfig(configDir, fqdn, providerName string, credentials map[string]string, onIssued func(time.Time, bool)) (*tls.Config, error) {
+func NewDNSTLSConfig(configDir, fqdn, providerName, email string, credentials map[string]string, domains []string, staging bool, onIssued func(time.Time, bool)) (*tls.Config, error) {
+	if len(domains) == 0 {
+		domains = []string{fqdn}
+	}
 	providerCredentials, err := dnsProviderCredentialsForConfig(configDir, providerName, credentials)
 	if err != nil {
 		return nil, err
@@ -140,7 +143,7 @@ func NewDNSTLSConfig(configDir, fqdn, providerName string, credentials map[strin
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			if found, err := FindCertificate(configDir, fqdn); err == nil && found != nil && !NeedsRenewal(found.NotAfter) {
+			if found, err := findConfiguredCertificate(configDir, domains, staging); err == nil && found != nil && !NeedsRenewal(found.NotAfter) {
 				cert, loadErr := tls.LoadX509KeyPair(found.CertPath, found.KeyPath)
 				if loadErr == nil {
 					return &cert, nil
@@ -148,12 +151,18 @@ func NewDNSTLSConfig(configDir, fqdn, providerName string, credentials map[strin
 			}
 			issueMu.Lock()
 			defer issueMu.Unlock()
-			previous, _ := FindCertificate(configDir, fqdn)
-			resource, err := obtainDNSCertificate(configDir, fqdn, providerName, providerCredentials)
+			previous, _ := findConfiguredCertificate(configDir, domains, staging)
+			resource, err := obtainDNSCertificate(configDir, providerName, email, providerCredentials, domains, staging)
 			if err != nil {
 				return nil, err
 			}
-			if err := SaveAppManagedCertificate(configDir, fqdn, resource.Certificate, resource.PrivateKey); err != nil {
+			var saveErr error
+			if staging {
+				saveErr = saveStagingCertificate(configDir, fqdn, resource.Certificate, resource.PrivateKey)
+			} else {
+				saveErr = SaveAppManagedCertificate(configDir, fqdn, resource.Certificate, resource.PrivateKey)
+			}
+			if saveErr != nil {
 				return nil, fmt.Errorf("certmgr: persist DNS ACME certificate")
 			}
 			cert, err := tls.X509KeyPair(resource.Certificate, resource.PrivateKey)
@@ -192,9 +201,10 @@ func (u *dnsACMEUser) GetPrivateKey() crypto.Signer { return u.privateKey }
 type dnsACMEAccount struct {
 	Registration *acme.ExtendedAccount `json:"registration"`
 	PrivateKey   []byte                `json:"private_key"`
+	Email        string                `json:"email,omitempty"`
 }
 
-func obtainDNSCertificate(configDir, fqdn, providerName string, credentials map[string]string) (*certificate.Resource, error) {
+func obtainDNSCertificate(configDir, providerName, email string, credentials map[string]string, domains []string, staging bool) (*certificate.Resource, error) {
 	providerCredentials, err := dnsProviderCredentialsForConfig(configDir, providerName, credentials)
 	if err != nil {
 		return nil, err
@@ -203,16 +213,24 @@ func obtainDNSCertificate(configDir, fqdn, providerName string, credentials map[
 	if err != nil {
 		return nil, err
 	}
-	accountPath := filepath.Join(AutocertCacheDir(configDir), "dns-account.json")
+	accountName := "dns-account.json"
+	if staging {
+		accountName = "dns-account-staging.json"
+	}
+	accountPath := filepath.Join(AutocertCacheDir(configDir), accountName)
 	if err := os.MkdirAll(filepath.Dir(accountPath), 0o700); err != nil {
 		return nil, fmt.Errorf("certmgr: create private ACME account directory")
 	}
 	_ = os.Chmod(filepath.Dir(accountPath), 0o700)
-	user, err := loadDNSACMEUser(accountPath)
+	user, err := loadDNSACMEUser(accountPath, email)
 	if err != nil {
 		return nil, err
 	}
-	client, err := lego.NewClient(lego.NewConfig(user))
+	legoConfig := lego.NewConfig(user)
+	if staging {
+		legoConfig.CADirURL = lego.DirectoryURLLetsEncryptStaging
+	}
+	client, err := lego.NewClient(legoConfig)
 	if err != nil {
 		return nil, fmt.Errorf("certmgr: initialize DNS ACME client")
 	}
@@ -232,7 +250,7 @@ func obtainDNSCertificate(configDir, fqdn, providerName string, credentials map[
 		}
 	}
 	resource, err := client.Certificate.Obtain(ctx, certificate.ObtainRequest{
-		Domains: []string{fqdn},
+		Domains: domains,
 		Bundle:  true,
 		KeyType: certcrypto.EC256,
 	})
@@ -263,14 +281,14 @@ func dnsProviderCredentialsForConfig(configDir, provider string, credentials map
 	return values, nil
 }
 
-func loadDNSACMEUser(path string) (*dnsACMEUser, error) {
+func loadDNSACMEUser(path, email string) (*dnsACMEUser, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		key, keyErr := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if keyErr != nil {
 			return nil, fmt.Errorf("certmgr: generate DNS ACME account key")
 		}
-		return &dnsACMEUser{privateKey: key}, nil
+		return &dnsACMEUser{email: email, privateKey: key}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("certmgr: read DNS ACME account")
@@ -291,7 +309,10 @@ func loadDNSACMEUser(path string) (*dnsACMEUser, error) {
 	if !ok {
 		return nil, fmt.Errorf("certmgr: unsupported DNS ACME account key")
 	}
-	return &dnsACMEUser{privateKey: signer, registration: account.Registration}, nil
+	if account.Email != "" {
+		email = account.Email
+	}
+	return &dnsACMEUser{email: email, privateKey: signer, registration: account.Registration}, nil
 }
 
 func saveDNSACMEUser(path string, user *dnsACMEUser) (resultErr error) {
@@ -302,6 +323,7 @@ func saveDNSACMEUser(path string, user *dnsACMEUser) (resultErr error) {
 	data, err := json.Marshal(dnsACMEAccount{
 		Registration: user.registration,
 		PrivateKey:   pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
+		Email:        user.email,
 	})
 	if err != nil {
 		return fmt.Errorf("certmgr: encode DNS ACME account")

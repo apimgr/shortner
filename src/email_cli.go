@@ -101,7 +101,7 @@ func runEmailTest(binaryName string, p paths.Paths, arg string) int {
 // reaches a human, so AI.md PART 17 requires it in the audit log; the
 // recipient is operator-supplied, never visitor PII.
 func auditEmailTest(p paths.Paths, to, subject string, result applog.Result, sendErr error) {
-	audit, err := applog.NewAuditLogger(filepath.Join(p.Logs, "audit.log"))
+	audit, err := applog.NewAuditLogger(filepath.Join(p.Logs, config.AuditLogFilename(p.Config)))
 	if err != nil {
 		return
 	}

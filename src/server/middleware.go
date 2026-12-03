@@ -9,6 +9,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -728,6 +729,7 @@ func (d *deps) logGeoIPDenial(r *http.Request, selector, sourceIP string) {
 // handlers/future middleware to consult.
 func (d *deps) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
 		token := ExtractToken(r)
 		isOperator := security.CompareServerToken(token, d.operatorTok)
 		var ownerToken *db.APIToken
@@ -750,8 +752,119 @@ func (d *deps) authMiddleware(next http.Handler) http.Handler {
 			ctx = context.WithValue(ctx, authOwnerContextKey{}, ownerToken.OwnerID)
 			ctx = context.WithValue(ctx, authTokenContextKey{}, ownerToken)
 		}
-		next.ServeHTTP(w, r.WithContext(ctx))
+		if token == "" {
+			response := &authResponseBuffer{destination: w, header: make(http.Header), started: started, maxBytes: 64 << 10, padUnauthorizedOnly: true}
+			next.ServeHTTP(response, r.WithContext(ctx))
+			response.finish()
+			return
+		}
+		response := &authResponseBuffer{destination: w, header: make(http.Header), started: started, maxBytes: 64 << 10}
+		next.ServeHTTP(response, r.WithContext(ctx))
+		response.finish()
 	})
+}
+
+type authResponseBuffer struct {
+	destination http.ResponseWriter
+	header      http.Header
+	status      int
+	body        bytes.Buffer
+	started     time.Time
+	maxBytes    int
+	passthrough bool
+	padUnauthorizedOnly bool
+}
+
+func (w *authResponseBuffer) Header() http.Header {
+	if w.passthrough {
+		return w.destination.Header()
+	}
+	return w.header
+}
+
+func (w *authResponseBuffer) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+		if status == http.StatusTooManyRequests {
+			_ = w.flush()
+		}
+	}
+}
+
+func (w *authResponseBuffer) Write(body []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	if w.passthrough {
+		return w.destination.Write(body)
+	}
+	if w.body.Len()+len(body) > w.maxBytes {
+		if err := w.flush(); err != nil {
+			return 0, err
+		}
+		return w.destination.Write(body)
+	}
+	return w.body.Write(body)
+}
+
+func (w *authResponseBuffer) Unwrap() http.ResponseWriter { return w.destination }
+
+func (w *authResponseBuffer) Flush() { _ = w.FlushError() }
+
+func (w *authResponseBuffer) FlushError() error {
+	if err := w.flush(); err != nil {
+		return err
+	}
+	if flusher, ok := w.destination.(http.Flusher); ok {
+		flusher.Flush()
+		return nil
+	}
+	return http.ErrNotSupported
+}
+
+func (w *authResponseBuffer) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if err := w.flush(); err != nil {
+		return nil, nil, err
+	}
+	hijacker, ok := w.destination.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	return hijacker.Hijack()
+}
+
+func (w *authResponseBuffer) flush() error {
+	if w.passthrough {
+		return nil
+	}
+	for key, values := range w.header {
+		destination := w.destination.Header()
+		destination.Del(key)
+		for _, value := range values {
+			destination.Add(key, value)
+		}
+	}
+	if w.status != 0 {
+		w.destination.WriteHeader(w.status)
+	}
+	if w.body.Len() > 0 {
+		if _, err := w.destination.Write(w.body.Bytes()); err != nil {
+			return err
+		}
+	}
+	w.body.Reset()
+	w.passthrough = true
+	return nil
+}
+
+func (w *authResponseBuffer) finish() {
+	shouldPad := !w.padUnauthorizedOnly || w.status == http.StatusUnauthorized
+	if !w.passthrough && shouldPad && w.status != http.StatusTooManyRequests {
+		if remaining := 100*time.Millisecond - time.Since(w.started); remaining > 0 {
+			time.Sleep(remaining)
+		}
+	}
+	_ = w.flush()
 }
 
 // ExtractToken returns the auth token carried by req, checking headers in

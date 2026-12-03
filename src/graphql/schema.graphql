@@ -2,108 +2,580 @@ schema {
   query: Query
 }
 
-type ClickInfo {
-  country: String
-  ip: String!
-  referrer: String
-  region: String
-  timestamp: String!
+"Typed result of a documented public API read."
+type CLIBinaryVersion {
+  "Public API response field: sha256."
+  sha256: String!
+  "Public API response field: version."
+  version: String!
 }
 
-type DayCount {
-  count: Int!
+"Typed result of a documented public API read."
+type GetCLIAutodiscoverResult {
+  "Public API response field: api."
+  api: GetCLIAutodiscoverResultApi!
+  "Public API response field: cliMinVersion."
+  cliMinVersion: String!
+  "Public API response field: cliVersions."
+  cliVersions: [GetCLIAutodiscoverResultCliVersionsEntry!]!
+  "Public API response field: i2p."
+  i2p: String
+  "Public API response field: name."
+  name: String!
+  "Public API response field: onion."
+  onion: String
+  "Public API response field: urls."
+  urls: [String!]!
+  "Public API response field: version."
+  version: String!
+}
+
+"Typed result of a documented public API read."
+type GetCLIAutodiscoverResultApi {
+  "Public API response field: currentVersion."
+  currentVersion: String!
+}
+
+"Typed result of a documented public API read."
+type GetCLIAutodiscoverResultCliVersionsEntry {
+  "Public API response field: key."
+  key: String!
+  "Public API response field: cliVersions."
+  value: CLIBinaryVersion
+}
+
+"Typed result of a documented public API read."
+type GetDPOResult {
+  "Public API response field: email."
+  email: String!
+  "Public API response field: name."
+  name: String!
+  "Public API response field: privacyUrl."
+  privacyUrl: String
+}
+
+"Typed result of a documented public API read."
+type GetHomepageResult {
+  "Public API response field: canonicalUrl."
+  canonicalUrl: String!
+  "Public API response field: description."
+  description: String!
+  "Public API response field: siteName."
+  siteName: String!
+  "Public API response field: tagline."
+  tagline: String!
+  "Public API response field: title."
+  title: String!
+}
+
+"Typed result of a documented public API read."
+type GetSecurityPolicyResult {
+  "Public API response field: policy."
+  policy: String!
+}
+
+"Typed result of a documented public API read."
+type GetSecurityThanksResult {
+  "Public API response field: entries."
+  entries: [GetSecurityThanksResultEntriesItem!]!
+}
+
+"Typed result of a documented public API read."
+type GetSecurityThanksResultEntriesItem {
+  "Public API response field: credit."
+  credit: String!
+  "Public API response field: date."
+  date: String!
+  "Public API response field: severity."
+  severity: String!
+}
+
+"Typed result of a documented public API read."
+type GetVersionedAPIRootResult {
+  "Public API response field: api."
+  api: GetVersionedAPIRootResultApi!
+  "Public API response field: cliMinVersion."
+  cliMinVersion: String!
+  "Public API response field: cliVersions."
+  cliVersions: [GetVersionedAPIRootResultCliVersionsEntry!]!
+  "Public API response field: i2p."
+  i2p: String
+  "Public API response field: name."
+  name: String!
+  "Public API response field: onion."
+  onion: String
+  "Public API response field: urls."
+  urls: [String!]!
+  "Public API response field: version."
+  version: String!
+}
+
+"Typed result of a documented public API read."
+type GetVersionedAPIRootResultApi {
+  "Public API response field: currentVersion."
+  currentVersion: String!
+}
+
+"Typed result of a documented public API read."
+type GetVersionedAPIRootResultCliVersionsEntry {
+  "Public API response field: key."
+  key: String!
+  "Public API response field: cliVersions."
+  value: CLIBinaryVersion
+}
+
+"Typed result of a documented public API read."
+type Health {
+  "Public API response field: build."
+  build: HealthBuild!
+  "Public API response field: checks."
+  checks: [HealthCheck!]!
+  "Public API response field: features."
+  features: HealthFeatures!
+  "Public API response field: goVersion."
+  goVersion: String!
+  "Public API response field: maintenance."
+  maintenance: HealthMaintenance
+  "Public API response field: mode."
+  mode: String!
+  "Public API response field: pendingRestart."
+  pendingRestart: Boolean
+  "Public API response field: project."
+  project: HealthProject!
+  "Public API response field: restartReason."
+  restartReason: [String!]
+  "Public API response field: stats."
+  stats: [HealthStat!]!
+  "Public API response field: status."
+  status: String!
+  "Public API response field: timestamp."
+  timestamp: String!
+  "Public API response field: uptime."
+  uptime: String!
+  "Public API response field: version."
+  version: String!
+}
+
+"Typed result of a documented public API read."
+type HealthBuild {
+  "Public API response field: commit."
+  commit: String!
+  "Public API response field: date."
   date: String!
 }
 
-"A JSON value returned by a documented read-only REST endpoint."
-scalar JSON
+"A named health check reported by the server."
+type HealthCheck {
+  "Human-readable health check detail."
+  message: String!
+  "Name of the health check."
+  name: String!
+  "Current status of the health check."
+  status: String!
+}
 
-"A publicly readable shortened link."
+"Typed result of a documented public API read."
+type HealthFeatures {
+  "Public API response field: geoip."
+  geoip: Boolean!
+  "Public API response field: i2p."
+  i2p: HealthFeaturesI2p!
+  "Public API response field: tor."
+  tor: HealthFeaturesTor!
+}
+
+"Typed result of a documented public API read."
+type HealthFeaturesI2p {
+  "Public API response field: enabled."
+  enabled: Boolean!
+  "Public API response field: hostname."
+  hostname: String!
+  "Public API response field: provider."
+  provider: String!
+  "Public API response field: running."
+  running: Boolean!
+  "Public API response field: state."
+  state: String!
+  "Public API response field: status."
+  status: String!
+}
+
+"Typed result of a documented public API read."
+type HealthFeaturesTor {
+  "Public API response field: enabled."
+  enabled: Boolean!
+  "Public API response field: hostname."
+  hostname: String!
+  "Public API response field: running."
+  running: Boolean!
+  "Public API response field: state."
+  state: String!
+  "Public API response field: status."
+  status: String!
+}
+
+"Typed result of a documented public API read."
+type HealthMaintenance {
+  "Public API response field: message."
+  message: String!
+  "Public API response field: reason."
+  reason: String!
+  "Public API response field: selfHealing."
+  selfHealing: HealthMaintenanceSelfHealing!
+  "Public API response field: since."
+  since: String!
+}
+
+"Typed result of a documented public API read."
+type HealthMaintenanceSelfHealing {
+  "Public API response field: attempts."
+  attempts: Int!
+  "Public API response field: enabled."
+  enabled: Boolean!
+  "Public API response field: exhausted."
+  exhausted: Boolean!
+  "Public API response field: lastAttempt."
+  lastAttempt: String
+  "Public API response field: nextAttempt."
+  nextAttempt: String
+}
+
+"Typed result of a documented public API read."
+type HealthProject {
+  "Public API response field: description."
+  description: String!
+  "Public API response field: name."
+  name: String!
+  "Public API response field: tagline."
+  tagline: String!
+}
+
+"A named numeric server health statistic."
+type HealthStat {
+  "Name of the statistic."
+  name: String!
+  "Current numeric value of the statistic."
+  value: Int!
+}
+
+"Typed result of a documented public API read."
+type HelpPage {
+  "Public API response field: content."
+  content: String!
+  "Public API response field: format."
+  format: String!
+  "Public API response field: pages."
+  pages: [HelpPageEntry!]!
+  "Public API response field: title."
+  title: String!
+}
+
+"Typed result of a documented public API read."
+type HelpPageEntry {
+  "Public API response field: description."
+  description: String!
+  "Public API response field: order."
+  order: Int!
+  "Public API response field: path."
+  path: String!
+  "Public API response field: title."
+  title: String!
+}
+
+"Typed result of a documented public API read."
 type Link {
   "Total recorded clicks."
   clickCount: Int!
   "Creation timestamp in RFC 3339 UTC format."
   createdAt: String!
   "The destination URL."
-  destinationURL: String!
+  destinationUrl: String!
   "Expiration timestamp in RFC 3339 UTC format, or null."
   expiresAt: String
   "The short URL path code."
   shortCode: String!
   "The absolute short URL, using the request origin."
-  shortURL: String!
+  shortUrl: String!
 }
 
-"Public click analytics for a short link."
+"Typed result of a documented public API read."
+type LinkList {
+  "Public API response field: data."
+  data: [Link!]!
+  "Public API response field: pagination."
+  pagination: Pagination!
+}
+
+"Typed result of a documented public API read."
 type LinkStats {
-  recent: [ClickInfo!]!
-  referrers: [ReferrerCount!]!
+  "Public API response field: recent."
+  recent: [LinkStatsRecentItem!]!
+  "Public API response field: referrers."
+  referrers: [LinkStatsReferrersEntry!]!
+  "The short URL path code."
   shortCode: String!
-  timeSeries: [DayCount!]!
+  "Public API response field: timeSeries."
+  timeSeries: [LinkStatsTimeSeriesItem!]!
+  "Public API response field: totalClicks."
   totalClicks: Int!
+}
+
+"Typed result of a documented public API read."
+type LinkStatsRecentItem {
+  "Public API response field: country."
+  country: String
+  "Public API response field: ip."
+  ip: String!
+  "Public API response field: referrer."
+  referrer: String
+  "Public API response field: region."
+  region: String
+  "Public API response field: timestamp."
+  timestamp: String!
+}
+
+"Typed result of a documented public API read."
+type LinkStatsReferrersEntry {
+  "Public API response field: key."
+  key: String!
+  "Public API response field: referrers."
+  value: Int
+}
+
+"Typed result of a documented public API read."
+type LinkStatsTimeSeriesItem {
+  "Public API response field: count."
+  count: Int!
+  "Public API response field: date."
+  date: String!
+}
+
+"Typed result of a documented public API read."
+type MCPHelp {
+  "Public API response field: aliases."
+  aliases: [String!]!
+  "Public API response field: auth."
+  auth: MCPHelpAuth!
+  "Public API response field: enabled."
+  enabled: Boolean!
+  "Public API response field: project."
+  project: String!
+  "Public API response field: tools."
+  tools: [MCPHelpToolsItem!]!
+  "Public API response field: url."
+  url: String!
+}
+
+"Typed result of a documented public API read."
+type MCPHelpAuth {
+  "Public API response field: scheme."
+  scheme: String!
+}
+
+"Typed result of a documented public API read."
+type MCPHelpToolsItem {
+  "Public API response field: description."
+  description: String!
+  "Public API response field: name."
+  name: String!
+}
+
+"Typed result of a documented public API read."
+type PageContent {
+  "Public API response field: content."
+  content: String!
+  "Public API response field: format."
+  format: String!
+  "Public API response field: title."
+  title: String!
+}
+
+"Typed result of a documented public API read."
+type Pagination {
+  "Public API response field: limit."
+  limit: Int!
+  "Public API response field: page."
+  page: Int!
+  "Public API response field: pages."
+  pages: Int!
+  "Public API response field: total."
+  total: Int!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPage {
+  "Public API response field: ccpa."
+  ccpa: PrivacyPageCcpa!
+  "Public API response field: content."
+  content: PrivacyPageContent!
+  "Public API response field: cookies."
+  cookies: PrivacyPageCookies!
+  "Public API response field: data."
+  data: PrivacyPageData!
+  "Public API response field: retention."
+  retention: PrivacyPageRetention!
+  "Public API response field: summary."
+  summary: PrivacyPageSummary!
+  "Public API response field: thirdParty."
+  thirdParty: PrivacyPageThirdParty!
+  "Public API response field: title."
+  title: String!
+  "Public API response field: tracking."
+  tracking: PrivacyPageTracking!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageCcpa {
+  "Public API response field: applicable."
+  applicable: Boolean!
+  "Public API response field: optOutUrl."
+  optOutUrl: String!
+  "Public API response field: userOptedOut."
+  userOptedOut: Boolean!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageContent {
+  "Public API response field: consentMessage."
+  consentMessage: String!
+  "Public API response field: dataCollection."
+  dataCollection: String!
+  "Public API response field: dataSecurity."
+  dataSecurity: String!
+  "Public API response field: dataUsage."
+  dataUsage: String!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageCookies {
+  "Public API response field: analytics."
+  analytics: PrivacyPageCookiesAnalytics!
+  "Public API response field: essential."
+  essential: Boolean!
+  "Public API response field: preferences."
+  preferences: Boolean!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageCookiesAnalytics {
+  "Public API response field: description."
+  description: String!
+  "Public API response field: enabled."
+  enabled: Boolean!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageData {
+  "Public API response field: sharing."
+  sharing: Boolean!
+  "Public API response field: sold."
+  sold: Boolean!
+  "Public API response field: storedOnServer."
+  storedOnServer: Boolean!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageRetention {
+  "Public API response field: deletionAvailable."
+  deletionAvailable: Boolean!
+  "Public API response field: exportAvailable."
+  exportAvailable: Boolean!
+  "Public API response field: period."
+  period: String!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageSummary {
+  "Public API response field: dataSold."
+  dataSold: Boolean!
+  "Public API response field: dataStoredOnServer."
+  dataStoredOnServer: Boolean!
+  "Public API response field: userControl."
+  userControl: Boolean!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageThirdParty {
+  "Public API response field: services."
+  services: [String!]!
+}
+
+"Typed result of a documented public API read."
+type PrivacyPageTracking {
+  "Public API response field: enabled."
+  enabled: Boolean!
+  "Public API response field: type."
+  type: String!
+  "Public API response field: typeName."
+  typeName: String!
 }
 
 "Read-only queries for documented REST reads. REST writes remain available only through REST."
 type Query {
-  "Check service health"
-  getAPIHealth: JSON
-  "Read about this service"
-  getAboutPage(api_version: String!): JSON
-  "Discover compatible CLI versions"
-  getCLIAutodiscover: JSON
-  "Read contact form information"
-  getContactForm(api_version: String!): JSON
-  "Read data protection contact information"
-  getDPO(api_version: String!): JSON
-  "Check service health"
-  getHealth(api_version: String!): JSON
-  "Read help content"
-  getHelpPage(api_version: String!): JSON
-  "Read the homepage"
-  getHomepage(api_version: String!): JSON
-  "Read a shortened link"
-  getLink(api_version: String!, slug: String!): JSON
-  "Get link statistics"
-  getLinkStats(api_version: String!, slug: String!): JSON
-  "Read link statistics"
-  getLinkStatsPage(slug: String!): JSON
-  "Read MCP setup help"
-  getMCPHelp(api_version: String!): JSON
-  "Read the OpenAPI specification"
-  getOpenAPI(api_version: String!): JSON
-  "Read the OpenAPI specification"
-  getOpenAPIAlias: JSON
-  "Read preferences"
-  getPreferences(api_version: String!): JSON
-  "Read privacy information"
-  getPrivacyPage(api_version: String!): JSON
-  "Check service health"
-  getRootHealth: JSON
-  "Read security information"
-  getSecurityInfo(api_version: String!): JSON
-  "Read the security policy"
-  getSecurityPolicy(api_version: String!): JSON
-  "Read security information"
-  getSecurityThanks(api_version: String!): JSON
-  "Read the terms of service"
-  getTermsPage(api_version: String!): JSON
-  "Discover compatible CLI versions"
-  getVersionedAPIRoot(api_version: String!): JSON
+  "Read-only REST operation."
+  aboutPage(apiVersion: String!): PageContent
+  "Read-only REST operation."
+  cliAutodiscover: GetCLIAutodiscoverResult
+  "Read-only REST operation."
+  dpo(apiVersion: String!): GetDPOResult
+  "Read-only REST operation."
+  health(apiVersion: String!): Health
+  "Read-only REST operation."
+  helpPage(apiVersion: String!): HelpPage
+  "Read-only REST operation."
+  homepage(apiVersion: String!): GetHomepageResult
   "Read one link by its short code."
-  link(slug: String!): Link
+  link(apiVersion: String!, slug: String!): Link
   "Read click statistics for a link."
-  linkStats(slug: String!): LinkStats
+  linkStats(apiVersion: String!, slug: String!): LinkStats
   "List links ordered by the REST API default ordering."
-  links(limit: Int = 50, offset: Int = 0): [Link!]
-  "List shortened links"
-  listLinks(api_version: String!): JSON
-  "Read service metrics"
-  redirectShortLink(slug: String!): JSON
-  "Export preferences for cross-device sync"
-  syncPreferences(api_version: String!): JSON
+  links(apiVersion: String!, limit: Int, page: Int): LinkList
+  "Read-only REST operation."
+  mcpHelp(apiVersion: String!): MCPHelp
+  "Read-only REST operation."
+  privacyPage(apiVersion: String!): PrivacyPage
+  "Read-only REST operation."
+  securityInfo(apiVersion: String!): SecurityInfo
+  "Read-only REST operation."
+  securityPolicy(apiVersion: String!): GetSecurityPolicyResult
+  "Read-only REST operation."
+  securityThanks(apiVersion: String!): GetSecurityThanksResult
+  "Read-only REST operation."
+  termsPage(apiVersion: String!): PageContent
+  "Read-only REST operation."
+  versionedAPIRoot(apiVersion: String!): GetVersionedAPIRootResult
 }
 
-type ReferrerCount {
-  count: Int!
-  name: String!
+"Typed result of a documented public API read."
+type SecurityInfo {
+  "Public API response field: contacts."
+  contacts: [SecurityInfoContactsItem!]!
+  "Public API response field: expires."
+  expires: String!
+  "Public API response field: pgp."
+  pgp: SecurityInfoPgp!
+  "Public API response field: policyUrl."
+  policyUrl: String!
+  "Public API response field: reportUrl."
+  reportUrl: String
+  "Public API response field: thanksUrl."
+  thanksUrl: String!
+}
+
+"Typed result of a documented public API read."
+type SecurityInfoContactsItem {
+  "Public API response field: type."
+  type: String!
+  "Public API response field: value."
+  value: String!
+}
+
+"Typed result of a documented public API read."
+type SecurityInfoPgp {
+  "Public API response field: available."
+  available: Boolean!
+  "Public API response field: fingerprint."
+  fingerprint: String
+  "Public API response field: url."
+  url: String
 }

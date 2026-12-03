@@ -2,9 +2,12 @@ package server
 
 import (
 	"html/template"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +24,7 @@ func (healthyPageTestScheduler) Healthy() bool { return true }
 // TestRegisteredServerPagesConform checks every static frontend page plus the
 // registry-backed preference/help pages and representative not-found pages.
 func TestRegisteredServerPagesConform(t *testing.T) {
+	assertPageCSSConformance(t)
 	fd, ld := testFrontendDeps(t)
 	fd.cfg.Server.Privacy.Data.Sold = true
 	fd.cfg.Server.Compliance.GDPR = true
@@ -39,7 +43,11 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 	paths := pageConformanceInventory(fd)
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, path, nil)
+			requestPath := path
+			if path == "/server/contact" {
+				requestPath += "?type=abuse"
+			}
+			req := httptest.NewRequest(http.MethodGet, requestPath, nil)
 			req.Header.Set("Accept", "text/html")
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
@@ -57,6 +65,9 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 				t.Fatalf("parse %s: %v", path, err)
 			}
 			assertPageConformance(t, router, root, path)
+			if path == "/server/contact" {
+				assertContactHoneypotConformance(t, root)
+			}
 		})
 	}
 	for _, path := range []string{"/not-a-real-short-code", "/server/security/report/not-a-real-report", "/server/not-registered"} {
@@ -91,6 +102,101 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 				t.Errorf("hub %s must link registered page %s exactly once", hub, entry.Path)
 			}
 		}
+	}
+}
+
+func assertContactHoneypotConformance(t *testing.T, root *html.Node) {
+	t.Helper()
+	var honeypot, hiddenContainer, label *html.Node
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node.Type == html.ElementNode {
+			if node.Data == "input" && attrValue(node, "name") == "website" && attrValue(node, "type") == "text" {
+				honeypot = node
+			}
+			if node.Data == "label" && attrValue(node, "for") == "contact-website" {
+				label = node
+			}
+			if attrValue(node, "class") == "contact-honeypot" && attrValue(node, "aria-hidden") == "true" {
+				hiddenContainer = node
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(root)
+	if honeypot == nil || hiddenContainer == nil || !isDescendantOf(honeypot, hiddenContainer) {
+		t.Fatal("contact website honeypot must be inside the aria-hidden contact-honeypot container")
+	}
+	labelText := ""
+	if label != nil {
+		labelText = strings.TrimSpace(nodeText(label))
+	}
+	if labelText != "Leave this field empty" {
+		t.Errorf("contact website honeypot label = %q, want %q", labelText, "Leave this field empty")
+	}
+	for _, attribute := range []string{"tabindex", "autocomplete"} {
+		if attribute == "tabindex" && attrValue(honeypot, attribute) != "-1" || attribute == "autocomplete" && attrValue(honeypot, attribute) != "off" {
+			t.Errorf("honeypot %s = %q", attribute, attrValue(honeypot, attribute))
+		}
+	}
+	if hasAttribute(honeypot, "disabled") {
+		t.Error("honeypot must remain enabled so it is submitted")
+	}
+	var focusable int
+	var countFocusable func(*html.Node)
+	countFocusable = func(node *html.Node) {
+		if node.Type == html.ElementNode && node != hiddenContainer && node != honeypot {
+			if node.Data == "a" && attrValue(node, "href") != "" || node.Data == "button" || node.Data == "input" && attrValue(node, "type") != "hidden" || node.Data == "select" || node.Data == "textarea" || hasAttribute(node, "tabindex") && attrValue(node, "tabindex") != "-1" {
+				focusable++
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			countFocusable(child)
+		}
+	}
+	countFocusable(hiddenContainer)
+	if focusable != 0 {
+		t.Errorf("aria-hidden honeypot container has %d additional focusable descendants", focusable)
+	}
+}
+
+func isDescendantOf(node, ancestor *html.Node) bool {
+	for current := node; current != nil; current = current.Parent {
+		if current == ancestor {
+			return true
+		}
+	}
+	return false
+}
+
+func assertPageCSSConformance(t *testing.T) {
+	t.Helper()
+	var css strings.Builder
+	for _, path := range []string{"static/css/common.css", "static/css/components.css", "static/css/public.css"} {
+		data, err := fs.ReadFile(StaticFS, path)
+		if err != nil {
+			t.Fatalf("read embedded stylesheet %s: %v", path, err)
+		}
+		css.Write(data)
+	}
+	styles := css.String()
+	bareChrome := regexp.MustCompile(`(?m)(^|[,}])\s*(?:header|footer|nav|main)(?:\s*[,>{+~.#:[\]]|\s*$)`)
+	if match := bareChrome.FindString(styles); match != "" {
+		t.Errorf("stylesheet contains bare chrome element selector %q", strings.TrimSpace(match))
+	}
+	if strings.Contains(styles, "body{overflow-x:hidden") || strings.Contains(styles, "body { overflow-x: hidden") {
+		t.Error("body hides horizontal overflow instead of preventing wide page content")
+	}
+	for _, rule := range []string{"body", "#main-content", ".site-header", ".site-footer", ".nav-panel", ".nav-overlay", ".nav-checkbox:checked"} {
+		if !strings.Contains(styles, rule) {
+			t.Errorf("shared stylesheet is missing required layout or drawer selector %q", rule)
+		}
+	}
+	honeypotRule := regexp.MustCompile(`(?s)\.contact-honeypot\s*\{[^}]*position:\s*absolute;[^}]*left:\s*-10000px;[^}]*\}`)
+	if !honeypotRule.MatchString(styles) {
+		t.Error("contact honeypot must remain off-screen with absolute positioning")
 	}
 }
 
@@ -264,23 +370,15 @@ func assertPageConformance(t *testing.T, router chi.Router, root *html.Node, pat
 	if count("main") != 1 || count("h1") != 1 {
 		t.Errorf("%s has %d main elements and %d h1 elements; want one each", path, count("main"), count("h1"))
 	}
-	main := findByID(all, "main-content")
-	installBanner := findByID(all, "pwa-install-banner")
-	if installBanner == nil || installBanner.Data != "section" {
-		t.Errorf("%s has no server-rendered PWA install section", path)
+	assertInstallActionScope(t, all, path)
+	toastRegion := findByID(all, "toast-container")
+	if toastRegion == nil || attrValue(toastRegion, "role") != "region" || attrValue(toastRegion, "aria-live") != "polite" {
+		t.Errorf("%s toast container must be a polite live region", path)
 	} else {
-		insideMain := false
-		insideHeaderOrFooter := false
-		for ancestor := installBanner.Parent; ancestor != nil; ancestor = ancestor.Parent {
-			if ancestor == main {
-				insideMain = true
+		for _, name := range []string{"data-toast-duration", "data-toast-warning-duration"} {
+			if _, err := strconv.Atoi(attrValue(toastRegion, name)); err != nil {
+				t.Errorf("%s toast container %s is not an integer duration", path, name)
 			}
-			if ancestor.Type == html.ElementNode && (ancestor.Data == "header" || ancestor.Data == "footer") {
-				insideHeaderOrFooter = true
-			}
-		}
-		if !insideMain || insideHeaderOrFooter {
-			t.Errorf("%s PWA install section must appear in the page body inside main, never in the header or footer", path)
 		}
 	}
 	pageHeaders, pageLeads := 0, 0
@@ -360,6 +458,7 @@ func assertPageConformance(t *testing.T, router chi.Router, root *html.Node, pat
 		}
 	}
 	assertSkipLinkOrder(t, all, path)
+	assertBodyChromeConformance(t, all, path)
 	assertPageBreadcrumb(t, all, path)
 	assertHeaderConformance(t, all, path)
 	assertInternalLinks(t, router, all, path)
@@ -425,26 +524,8 @@ func assertHeaderConformance(t *testing.T, nodes []*html.Node, path string) {
 			children = append(children, child)
 		}
 	}
-	if len(children) != 4 || children[0].Data != "a" || !nodeHasClass(children[0], "brand") || children[1].Data != "nav" || !nodeHasClass(children[1], "nav-links") || children[2].Data != "label" || !nodeHasClass(children[2], "nav-toggle") || children[3].Data != "div" || !nodeHasClass(children[3], "header-actions") {
+	if len(children) != 4 || children[0].Data != "a" || !nodeHasClass(children[0], "site-brand") || children[1].Data != "nav" || !nodeHasClass(children[1], "nav-links") || children[2].Data != "label" || !nodeHasClass(children[2], "nav-toggle") || children[3].Data != "div" || !nodeHasClass(children[3], "site-header-actions") {
 		t.Errorf("%s shared header elements do not follow brand, navigation, hamburger, actions order", path)
-	}
-	for _, node := range nodes {
-		if node.Type == html.ElementNode && node.Data == "a" {
-			var href, current, class string
-			for _, attr := range node.Attr {
-				switch attr.Key {
-				case "href":
-					href = attr.Val
-				case "aria-current":
-					current = attr.Val
-				case "class":
-					class = attr.Val
-				}
-			}
-			if current == "page" && !containsClass(class, "active") {
-				t.Errorf("%s current navigation link %q lacks .active", path, href)
-			}
-		}
 	}
 	var nav *html.Node
 	for _, node := range nodes {
@@ -468,12 +549,158 @@ func assertHeaderConformance(t *testing.T, nodes []*html.Node, path string) {
 	if (path == "/" || path == "/list") && !activeFound {
 		t.Errorf("%s navigation has no active current-page link", path)
 	}
-	if !hasDescendantInput(header, "csrf_token") || !hasDescendantNamedSubmit(header, "theme") {
+	themeForm := findDescendantByClass(header, "theme-toggle-form")
+	if !hasDescendantInput(header, "csrf_token") || !hasDescendantInput(header, "theme") || themeForm == nil || attrValue(themeForm, "action") != "/server/preferences" || !strings.EqualFold(attrValue(themeForm, "method"), http.MethodPost) {
 		t.Errorf("%s header theme switch is not a CSRF-protected POST form", path)
+	}
+	if !nodeHasClass(children[3], "site-header-actions") || findDescendantByClass(header, "theme-button") == nil || findDescendantByClass(header, "site-header-link") == nil {
+		t.Errorf("%s shared header is missing a required header vocabulary class", path)
 	}
 	if attrValue(findByID(nodes, "nav-toggle"), "type") != "checkbox" || !hasLabelFor(nodes, "nav-toggle") {
 		t.Errorf("%s mobile navigation toggle is not a labeled checkbox", path)
 	}
+	checkbox := findByID(nodes, "nav-toggle")
+	if checkbox != nil {
+		allowed := map[string]bool{"type": true, "id": true, "class": true, "aria-label": true}
+		for _, attr := range checkbox.Attr {
+			if !allowed[attr.Key] {
+				t.Errorf("%s nav checkbox has forbidden %s attribute", path, attr.Key)
+			}
+		}
+		if attrValue(checkbox, "aria-label") == "" {
+			t.Errorf("%s nav checkbox has no aria-label", path)
+		}
+	}
+	for _, class := range []string{"nav-checkbox", "site-header", "site-brand", "nav-links", "nav-toggle", "site-header-actions", "site-header-link", "theme-toggle-form", "theme-button", "nav-panel", "nav-close", "nav-overlay"} {
+		if !cssContainsClassRule(t, class) {
+			t.Errorf("%s shared CSS has no rule for .%s", path, class)
+		}
+	}
+}
+
+func assertBodyChromeConformance(t *testing.T, nodes []*html.Node, path string) {
+	t.Helper()
+	body := nearestElement(findByID(nodes, "main-content"), "body")
+	if body == nil {
+		t.Errorf("%s has no body", path)
+		return
+	}
+	if len(body.Attr) != 1 || body.Attr[0].Key != "class" {
+		t.Errorf("%s body attributes = %#v, want only class", path, body.Attr)
+	}
+	var children []*html.Node
+	for child := body.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode {
+			children = append(children, child)
+		}
+	}
+	index := 0
+	consume := func(ok bool, name string) {
+		if !ok || index >= len(children) {
+			t.Errorf("%s body child %d is not %s", path, index, name)
+			return
+		}
+		index++
+	}
+	consume(len(children) > 0 && children[0].Data == "a" && nodeHasClass(children[0], "skip-link"), "first skip link")
+	consume(index < len(children) && children[index].Data == "a" && nodeHasClass(children[index], "skip-link"), "second skip link")
+	if index < len(children) && nodeHasClass(children[index], "site-banner") {
+		index++
+	}
+	consume(index < len(children) && children[index].Data == "div" && nodeHasID(children[index], "banner-dock"), "banner dock")
+	consume(index < len(children) && children[index].Data == "input" && nodeHasID(children[index], "nav-toggle"), "nav checkbox")
+	consume(index < len(children) && children[index].Data == "header" && nodeHasClass(children[index], "site-header"), "site header")
+	consume(index < len(children) && children[index].Data == "main" && nodeHasID(children[index], "main-content"), "main content")
+	consume(index < len(children) && children[index].Data == "footer" && nodeHasClass(children[index], "site-footer"), "site footer")
+	consume(index < len(children) && children[index].Data == "div" && nodeHasID(children[index], "nav-panel"), "navigation panel")
+	consume(index < len(children) && children[index].Data == "label" && nodeHasClass(children[index], "nav-overlay"), "navigation overlay")
+	consume(index < len(children) && children[index].Data == "div" && nodeHasID(children[index], "toast-container"), "toast region")
+	consume(index < len(children) && children[index].Data == "dialog", "dialog")
+	if index < len(children) && children[index].Data == "noscript" {
+		index++
+	}
+	consume(index < len(children) && children[index].Data == "script", "final script")
+	if index != len(children) {
+		t.Errorf("%s body has %d unexpected child elements after required shell", path, len(children)-index)
+	}
+	if index == len(children) && len(children) > 0 && children[len(children)-1].Data != "script" {
+		t.Errorf("%s script is not the final body child", path)
+	}
+}
+
+func assertInstallActionScope(t *testing.T, nodes []*html.Node, path string) {
+	t.Helper()
+	help := path == "/server/help"
+	install := findByID(nodes, "install")
+	var action *html.Node
+	for _, node := range nodes {
+		if node.Type == html.ElementNode && hasAttribute(node, "data-install-action") {
+			action = node
+		}
+		text := strings.ToLower(strings.TrimSpace(node.Data))
+		if node.Type == html.TextNode && strings.Contains(text, "install") {
+			if !help || !hasIDAncestor(node, "install") {
+				t.Errorf("%s contains install wording outside Help #install", path)
+			}
+		}
+	}
+	if help {
+		if install == nil || install.Data != "section" || action == nil || !hasIDAncestor(action, "install") {
+			t.Errorf("%s must contain the Help #install section and its install action", path)
+		}
+	} else if install != nil || action != nil {
+		t.Errorf("%s contains Help-only install markup", path)
+	}
+}
+
+func hasIDAncestor(node *html.Node, id string) bool {
+	for parent := node.Parent; parent != nil; parent = parent.Parent {
+		if attrValue(parent, "id") == id {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAttribute(node *html.Node, key string) bool {
+	if node == nil {
+		return false
+	}
+	for _, attr := range node.Attr {
+		if attr.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func findDescendantByClass(node *html.Node, class string) *html.Node {
+	if node == nil {
+		return nil
+	}
+	if node.Type == html.ElementNode && nodeHasClass(node, class) {
+		return node
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if found := findDescendantByClass(child, class); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func cssContainsClassRule(t *testing.T, class string) bool {
+	t.Helper()
+	for _, file := range []string{"static/css/common.css", "static/css/components.css", "static/css/public.css"} {
+		data, err := fs.ReadFile(StaticFS, file)
+		if err != nil {
+			t.Fatalf("read embedded stylesheet %s: %v", file, err)
+		}
+		if strings.Contains(string(data), "."+class) {
+			return true
+		}
+	}
+	return false
 }
 
 func findByID(nodes []*html.Node, id string) *html.Node {
@@ -488,18 +715,6 @@ func findByID(nodes []*html.Node, id string) *html.Node {
 func hasLabelFor(nodes []*html.Node, id string) bool {
 	for _, node := range nodes {
 		if node.Type == html.ElementNode && node.Data == "label" && attrValue(node, "for") == id {
-			return true
-		}
-	}
-	return false
-}
-
-func hasDescendantNamedSubmit(node *html.Node, name string) bool {
-	if node.Type == html.ElementNode && node.Data == "button" && attrValue(node, "name") == name && attrValue(node, "type") == "submit" {
-		return true
-	}
-	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		if hasDescendantNamedSubmit(child, name) {
 			return true
 		}
 	}

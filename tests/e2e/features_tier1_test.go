@@ -211,7 +211,7 @@ func TestTier1OwnerManagementCoversAPICRUDAndWebTokenForms(t *testing.T) {
 		t.Fatalf("build restored token page request: %v", err)
 	}
 	pageReq.Header.Set("Accept", "text/html")
-	setOwnerCookie(t, client, created.Data.OwnerToken)
+	pageReq.AddCookie(&http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
 	page, err := client.Do(pageReq)
 	if err != nil {
 		t.Fatalf("get restored token page: %v", err)
@@ -228,17 +228,19 @@ func TestTier1OwnerManagementCoversAPICRUDAndWebTokenForms(t *testing.T) {
 	createLinked := postFormWithCookie(t, client, "/server/preferences/tokens", url.Values{
 		"csrf_token": {csrf[1]}, "name": {"browser integration"}, "expiry": {"never"},
 	}, &http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
-	_ = createLinked.Body.Close()
 	if createLinked.StatusCode != http.StatusSeeOther {
-		t.Fatalf("create linked token form = %d, want 303", createLinked.StatusCode)
+		body, _ := io.ReadAll(createLinked.Body)
+		_ = createLinked.Body.Close()
+		t.Fatalf("create linked token form = %d, want 303: %s", createLinked.StatusCode, body)
 	}
+	_ = createLinked.Body.Close()
 
 	pageReq, err = http.NewRequest(http.MethodGet, httpBaseURL+"/server/preferences/tokens", nil)
 	if err != nil {
 		t.Fatalf("build linked token page request: %v", err)
 	}
 	pageReq.Header.Set("Accept", "text/html")
-	setOwnerCookie(t, client, created.Data.OwnerToken)
+	pageReq.AddCookie(&http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
 	page, err = client.Do(pageReq)
 	if err != nil {
 		t.Fatalf("get linked token page: %v", err)
@@ -256,16 +258,18 @@ func TestTier1OwnerManagementCoversAPICRUDAndWebTokenForms(t *testing.T) {
 	updateLinked := postFormWithCookie(t, client, "/server/preferences/tokens/"+idMatch[1]+"/update", url.Values{
 		"csrf_token": {csrf[1]}, "name": {"browser renamed"}, "expiry": {"never"},
 	}, &http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
-	_ = updateLinked.Body.Close()
 	if updateLinked.StatusCode != http.StatusSeeOther {
-		t.Fatalf("rename linked token form = %d, want 303", updateLinked.StatusCode)
+		body, _ := io.ReadAll(updateLinked.Body)
+		_ = updateLinked.Body.Close()
+		t.Fatalf("rename linked token form = %d, want 303: %s", updateLinked.StatusCode, body)
 	}
+	_ = updateLinked.Body.Close()
 	pageReq, err = http.NewRequest(http.MethodGet, httpBaseURL+"/server/preferences/tokens", nil)
 	if err != nil {
 		t.Fatalf("build updated linked-token page request: %v", err)
 	}
 	pageReq.Header.Set("Accept", "text/html")
-	setOwnerCookie(t, client, created.Data.OwnerToken)
+	pageReq.AddCookie(&http.Cookie{Name: "shortner_owner_token_zgnygola", Value: created.Data.OwnerToken})
 	page, err = client.Do(pageReq)
 	if err != nil {
 		t.Fatalf("get updated linked-token page: %v", err)
@@ -305,6 +309,29 @@ func apiRequest(t *testing.T, client *http.Client, method, path, body, token str
 	return resp
 }
 
+func postFormWithJarCookies(client *http.Client, req *http.Request, values url.Values, ownerCookie *http.Cookie) (*http.Response, error) {
+	if client.Jar != nil {
+		for _, cookie := range client.Jar.Cookies(req.URL) {
+			if cookie.Name != "csrf_token" && (ownerCookie == nil || cookie.Name != ownerCookie.Name) {
+				req.AddCookie(cookie)
+			}
+		}
+	}
+	if ownerCookie != nil {
+		req.AddCookie(ownerCookie)
+	}
+	if token := values.Get("csrf_token"); token != "" {
+		req.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
+	}
+	clientWithoutJar := *client
+	clientWithoutJar.Jar = nil
+	resp, err := clientWithoutJar.Do(req)
+	if err == nil && client.Jar != nil {
+		client.Jar.SetCookies(req.URL, resp.Cookies())
+	}
+	return resp, err
+}
+
 func postFormWithCookie(t *testing.T, client *http.Client, path string, values url.Values, cookie *http.Cookie) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, httpBaseURL+path, strings.NewReader(values.Encode()))
@@ -314,23 +341,11 @@ func postFormWithCookie(t *testing.T, client *http.Client, path string, values u
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "text/html")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
-	setOwnerCookie(t, client, cookie.Value)
-	resp, err := client.Do(req)
+	resp, err := postFormWithJarCookies(client, req, values, cookie)
 	if err != nil {
 		t.Fatalf("POST %s: %v", path, err)
 	}
 	return resp
-}
-
-func setOwnerCookie(t *testing.T, client *http.Client, token string) {
-	t.Helper()
-	baseURL, err := url.Parse(httpBaseURL)
-	if err != nil {
-		t.Fatalf("parse test base URL: %v", err)
-	}
-	cookies := client.Jar.Cookies(baseURL)
-	cookies = append(cookies, &http.Cookie{Name: "shortner_owner_token_zgnygola", Value: token, Path: "/"})
-	client.Jar.SetCookies(baseURL, cookies)
 }
 
 // TestTier1SlugValidationErrors verifies that malformed, reserved, and
@@ -394,7 +409,7 @@ func postForm(t *testing.T, client *http.Client, path string, values url.Values)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "text/html")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
-	resp, err := client.Do(req)
+	resp, err := postFormWithJarCookies(client, req, values, nil)
 	if err != nil {
 		t.Fatalf("POST %s: %v", path, err)
 	}

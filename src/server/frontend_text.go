@@ -14,8 +14,8 @@ func frontendTextMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		accept := r.Header.Get("Accept")
 		if (r.Method != http.MethodGet && r.Method != http.MethodPost) || !frontendPagePath(r.URL.Path) ||
-			!httputil.IsHTTPTool(r) || strings.Contains(accept, "application/json") ||
-			strings.Contains(accept, "text/html") {
+			!httputil.IsHTTPTool(r) || httputil.AcceptsExplicit(accept, "application/json") ||
+			httputil.AcceptsExplicit(accept, "text/html") {
 			next.ServeHTTP(w, r)
 			return
 		}

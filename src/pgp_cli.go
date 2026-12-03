@@ -65,7 +65,7 @@ func newPGPEnv(p paths.Paths) (*pgpEnv, error) {
 		store:         pgp.NewStore(p.Config),
 		installSecret: secret,
 	}
-	if logger, err := applog.NewAuditLogger(filepath.Join(p.Logs, "audit.log")); err == nil {
+	if logger, err := applog.NewAuditLogger(filepath.Join(p.Logs, config.AuditLogFilename(p.Config))); err == nil {
 		env.audit = logger
 	}
 	return env, nil

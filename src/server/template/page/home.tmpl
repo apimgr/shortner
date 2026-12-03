@@ -1,11 +1,19 @@
 {{define "content"}}<div>
 <header class="page-header">
 <img src="{{if .Base.LogoURL}}{{.Base.LogoURL}}{{else if .Base.FaviconURL}}{{.Base.FaviconURL}}{{else}}/favicon.ico{{end}}"{{if .Base.LogoURL}} srcset="{{.Base.LogoURL}}?width=50 50w, {{.Base.LogoURL}}?width=200 200w" sizes="96px"{{end}} alt="{{.Base.SiteName}}" class="home-logo" width="96" height="96">
-<h1 class="page-title">{{.Base.SiteName}}</h1>
+<h1 class="page-title">{{t .Base.Lang "home.title"}}</h1>
 </header>
 <p class="page-lead">{{if .Base.Tagline}}{{.Base.Tagline}}{{else}}{{.Base.Description}}{{end}}</p>
 
 {{if .Link}}
+{{if .Link.OwnerToken}}
+<section class="section-card" aria-labelledby="home-token-title">
+<h2 class="section-card-title" id="home-token-title">{{t .Base.Lang "home.your_token"}}</h2>
+<div class="long-string monospace-data api-token"><code class="copy-value">{{.Link.OwnerToken}}</code><button type="button" class="copy-btn" data-copy-visible-token hidden aria-label="{{t .Base.Lang "home.copy_owner_token"}}">{{t .Base.Lang "common.copy"}}</button></div>
+<p>{{t .Base.Lang "home.token_shown_once"}}</p>
+<a href="{{path "/server/preferences/tokens"}}">{{t .Base.Lang "header.manage_tokens"}}</a>
+</section>
+{{end}}
 <section class="section-card" aria-labelledby="home-success-title">
 <h2 class="section-card-title" id="home-success-title">{{t .Base.Lang "home.success"}}</h2>
 <div class="result-row">
@@ -17,18 +25,22 @@
 </button>
 </div>
 </div>
-{{if .Link.OwnerToken}}
-<div class="result-row">
-<span class="result-label">{{t .Base.Lang "home.owner_token_label"}}</span>
-<div class="long-string monospace-data api-token">{{.Link.OwnerToken}}</div>
-</div>
-{{end}}
 <a href="{{path "/"}}" class="btn btn-secondary">{{t .Base.Lang "home.create_another"}}</a>
  </section>
 {{else}}
 <section class="section-card" aria-labelledby="home-create-title"><h2 class="section-card-title" id="home-create-title">{{t .Base.Lang "home.submit"}}</h2><form method="POST" action="{{path "/"}}" data-action="create-link-form" novalidate>
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+{{if .OwnerTokenMasked}}
+<div class="form-group token-field-state">
+<span class="form-label">{{t .Base.Lang "home.owner_token_label"}}</span>
+<span class="copy-value api-token">{{.OwnerTokenMasked}}</span>
+<span class="status status-ok">{{t .Base.Lang "token_page.saved_in_browser"}}</span>
+<a href="{{path "/server/preferences/tokens"}}">{{t .Base.Lang "header.manage_tokens"}}</a>
+</div>
+{{else}}
+<p class="field-help">{{t .Base.Lang "home.token_created_note"}}</p>
+{{end}}
 <div class="form-group">
 <label for="url">{{t .Base.Lang "home.url_label"}} <span class="form-required">{{t .Base.Lang "form.required_field"}}</span></label>
 <input type="url" id="url" name="url" required aria-required="true" placeholder="{{t .Base.Lang "home.url_placeholder"}}" value="{{.Destination}}" class="input-field" aria-describedby="url-help">

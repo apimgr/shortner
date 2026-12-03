@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -16,7 +17,7 @@ import (
 
 // generateTestCert returns PEM-encoded cert+key for host, valid from now
 // until notAfter.
-func generateTestCert(t *testing.T, host string, notAfter time.Time) (certPEM, keyPEM []byte) {
+func generateTestCert(t *testing.T, host string, notAfter time.Time, additionalDomains ...string) (certPEM, keyPEM []byte) {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -25,7 +26,7 @@ func generateTestCert(t *testing.T, host string, notAfter time.Time) (certPEM, k
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: host},
-		DNSNames:     []string{host},
+		DNSNames:     append([]string{host}, additionalDomains...),
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -43,6 +44,105 @@ func generateTestCert(t *testing.T, host string, notAfter time.Time) (certPEM, k
 	}
 	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 	return certPEM, keyPEM
+}
+
+func generateStagingTestCert(t *testing.T, host string, notAfter time.Time) (certPEM, keyPEM []byte) {
+	t.Helper()
+	issuerKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate staging issuer key: %v", err)
+	}
+	issuerTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(2),
+		Subject:               pkix.Name{CommonName: "(STAGING) Pseudo Plum E5"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              notAfter,
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	issuerDER, err := x509.CreateCertificate(rand.Reader, issuerTemplate, issuerTemplate, &issuerKey.PublicKey, issuerKey)
+	if err != nil {
+		t.Fatalf("create staging issuer: %v", err)
+	}
+	issuer, err := x509.ParseCertificate(issuerDER)
+	if err != nil {
+		t.Fatalf("parse staging issuer: %v", err)
+	}
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate staging leaf key: %v", err)
+	}
+	leafTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(3),
+		Subject:      pkix.Name{CommonName: host},
+		DNSNames:     []string{host},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     notAfter,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTemplate, issuer, &leafKey.PublicKey, issuerKey)
+	if err != nil {
+		t.Fatalf("create staging leaf: %v", err)
+	}
+	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER})
+	keyDER, err := x509.MarshalECPrivateKey(leafKey)
+	if err != nil {
+		t.Fatalf("marshal staging key: %v", err)
+	}
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	return certPEM, keyPEM
+}
+
+func TestFindCertificateForDomainsRequiresEveryConfiguredName(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := generateTestCert(t, "example.com", time.Now().Add(24*time.Hour), "alias.example.com")
+	if err := SaveAppManagedCertificate(dir, "example.com", cert, key); err != nil {
+		t.Fatal(err)
+	}
+	found, err := FindCertificateForDomains(dir, []string{"example.com", "alias.example.com"})
+	if err != nil || found == nil {
+		t.Fatalf("FindCertificateForDomains() = (%v, %v), want a valid SAN certificate", found, err)
+	}
+	found, err = FindCertificateForDomains(dir, []string{"example.com", "other.example.com"})
+	if err != nil || found != nil {
+		t.Fatalf("FindCertificateForDomains() = (%v, %v), want no incomplete certificate", found, err)
+	}
+}
+
+func TestFindCertificateSkipsPreviouslyStoredStagingCertificate(t *testing.T) {
+	dir := t.TempDir()
+	certPEM, keyPEM := generateStagingTestCert(t, "example.com", time.Now().Add(90*24*time.Hour))
+	if err := SaveAppManagedCertificate(dir, "example.com", certPEM, keyPEM); err != nil {
+		t.Fatal(err)
+	}
+	found, err := FindCertificate(dir, "example.com")
+	if err != nil || found != nil {
+		t.Fatalf("production lookup = (%+v, %v), want no staging certificate", found, err)
+	}
+}
+
+func TestStagingCertificateIsNeverVisibleToProductionLookup(t *testing.T) {
+	dir := t.TempDir()
+	certPEM, keyPEM := generateTestCert(t, "example.com", time.Now().Add(90*24*time.Hour))
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatalf("load generated certificate: %v", err)
+	}
+	if err := saveAutocertCertificate(dir, "example.com", &cert, true); err != nil {
+		t.Fatalf("save autocert staging certificate: %v", err)
+	}
+	if got, err := FindCertificate(dir, "example.com"); err != nil || got != nil {
+		t.Fatalf("production lookup = (%+v, %v), want no staging certificate", got, err)
+	}
+	got, err := findStagingCertificate(dir, []string{"example.com"})
+	if err != nil || got == nil || got.Tier != TierStaging {
+		t.Fatalf("staging lookup = (%+v, %v), want staging certificate", got, err)
+	}
+	if got, err := findConfiguredCertificate(dir, []string{"example.com"}, false); err != nil || got != nil {
+		t.Fatalf("production mode lookup = (%+v, %v), want no staging certificate", got, err)
+	}
 }
 
 func TestLookupOrder(t *testing.T) {
@@ -74,7 +174,7 @@ func TestManagesRenewal(t *testing.T) {
 	if !TierAppManaged.ManagesRenewal() {
 		t.Error("app-managed tier should manage renewal")
 	}
-	for _, tier := range []Tier{TierSystemDomain, TierSystemFQDN, TierLocal} {
+	for _, tier := range []Tier{TierSystemDomain, TierSystemFQDN, TierStaging, TierLocal} {
 		if tier.ManagesRenewal() {
 			t.Errorf("%v should not manage renewal", tier)
 		}

@@ -53,7 +53,7 @@ func runTokenMaintenance(binaryName string, resolved paths.Paths, args []string)
 			fmt.Fprintln(os.Stderr, cliTF("cli.token.find_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
-		audit, err := applog.NewAuditLogger(filepath.Join(resolved.Logs, "audit.log"))
+		audit, err := applog.NewAuditLogger(filepath.Join(resolved.Logs, config.AuditLogFilename(resolved.Config)))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.token.audit_open_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1

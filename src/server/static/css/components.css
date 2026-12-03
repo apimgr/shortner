@@ -135,7 +135,7 @@
 }
 
 /* Theme + nav toggles: plain icon buttons, touch-friendly (>=44px). */
-.theme-toggle,
+.theme-button,
 .nav-toggle,
 .copy-btn {
   display: inline-flex;
@@ -158,24 +158,9 @@
 
 .nav-links {
   list-style: none;
-  display: none;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-/* CSS-only mobile menu, per AI.md PART 16 "CSS-Only Mobile Menu (NO
-   JavaScript)" — the checkbox/label pair in nav.tmpl toggles this with
-   zero script dependency, so navigation still works with JS disabled. */
-.nav-checkbox:checked ~ .nav-links {
   display: flex;
-}
-
-@media (min-width: 768px) {
-  .nav-links {
-    display: flex;
-    flex-direction: row;
-    gap: 1.25rem;
-  }
+  flex-direction: row;
+  gap: var(--space-3);
 }
 
 .nav-links a {
@@ -371,6 +356,22 @@
   width: 100%;
 }
 
+pre.code-block {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
+  -webkit-overflow-scrolling: touch;
+}
+
+.code-block pre {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .code-content {
   display: block;
   flex: 1;
@@ -403,20 +404,13 @@
   }
 }
 
-/* Cookie consent banner, per AI.md PART 16 "Banner styles": fixed bottom
-   (an intentional position: fixed exception), purple/magenta background,
-   white text. Mobile-first — stacked and centered, side-by-side from
-   601px up. The banner is server-rendered only when no cookie_consent
-   cookie exists, so it never needs a hidden/reveal state. */
+/* Cookie consent stays in document flow inside the fixed banner dock. */
 .cookie-banner {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  width: 100%;
-  background: #7c5295;
-  color: #ffffff;
-  z-index: var(--z-banner);
+  width: min(100%, 70rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-fg);
 }
 
 .cookie-banner-content {
@@ -436,7 +430,7 @@
 }
 
 .cookie-banner .policy-link {
-  color: #ffffff;
+  color: var(--color-link);
   text-decoration: underline;
 }
 
@@ -456,8 +450,9 @@
 .cookie-banner .btn-preferences,
 .cookie-banner .btn-decline {
   background: transparent;
-  border: none;
-  color: #ffffff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
   min-height: 44px;
   padding: 0.625rem 1.5rem;
   cursor: pointer;
@@ -470,9 +465,10 @@
 }
 
 .cookie-banner .btn-accept {
-  background: #ffffff;
-  border: none;
-  color: #7c5295;
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  color: var(--color-bg);
   min-height: 44px;
   padding: 0.625rem 1.5rem;
   cursor: pointer;
@@ -485,7 +481,7 @@
 }
 
 .cookie-banner :focus-visible {
-  outline: 2px solid #ffffff;
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 

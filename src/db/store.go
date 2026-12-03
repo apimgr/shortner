@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -17,12 +18,15 @@ import (
 
 // Store owns the independent read and write pools for one SQLite file.
 type Store struct {
-	w            *sql.DB
-	r            *sql.DB
-	busyObserver func(time.Duration, string)
-	readOnly     bool
-	cache        *readCache
-	route        atomic.Pointer[Store]
+	w               *sql.DB
+	r               *sql.DB
+	busyObserver    func(time.Duration, string)
+	readOnly        bool
+	cache           *readCache
+	route           atomic.Pointer[Store]
+	anomalous       atomic.Bool
+	hookMu          sync.RWMutex
+	maintenanceHook func(bool, RecoveryStatus)
 }
 
 func (s *Store) current() *Store {
@@ -110,7 +114,7 @@ func (s *Store) PingContext(ctx context.Context) error {
 // Offline reports that the remote database connection is unavailable.
 func (s *Store) Offline() bool {
 	s = s.current()
-	return s != nil && s.cache != nil && s.cache.remoteUnavailable.Load()
+	return s != nil && (s.anomalous.Load() || s.cache != nil && s.cache.remoteUnavailable.Load())
 }
 
 // RecoveryStatus exposes public-safe retry state for health reporting.
@@ -128,24 +132,92 @@ type RecoveryStatus struct {
 // RecoveryStatus reports remote database availability and retry progress.
 func (s *Store) RecoveryStatus() RecoveryStatus {
 	s = s.current()
-	if s == nil || s.cache == nil {
+	if s == nil {
 		return RecoveryStatus{}
 	}
 	status := RecoveryStatus{
-		Offline:     s.cache.remoteUnavailable.Load(),
-		CacheUsable: s.cache.offlineMode && s.cache.usable.Load(),
-		Enabled:     !s.cache.recoveryExhausted.Load(),
-		Exhausted:   s.cache.recoveryExhausted.Load(),
-		Attempts:    s.cache.retryAttempts.Load(),
+		Offline:     s.anomalous.Load() || s.cache != nil && s.cache.remoteUnavailable.Load(),
+		CacheUsable: s.cache != nil && s.cache.offlineMode && s.cache.usable.Load(),
+		Enabled:     s.cache == nil || !s.cache.recoveryExhausted.Load(),
+		Exhausted:   s.cache != nil && s.cache.recoveryExhausted.Load(),
 	}
-	if seconds := s.cache.offlineSince.Load(); seconds > 0 {
-		status.Since = time.Unix(seconds, 0).UTC()
+	if s.cache != nil {
+		status.Attempts = s.cache.retryAttempts.Load()
+		if seconds := s.cache.offlineSince.Load(); seconds > 0 {
+			status.Since = time.Unix(seconds, 0).UTC()
+		}
+		if seconds := s.cache.lastAttempt.Load(); seconds > 0 {
+			status.LastAttempt = time.Unix(seconds, 0).UTC()
+		}
+		status.RetryInterval = s.cache.retryInterval
 	}
-	if seconds := s.cache.lastAttempt.Load(); seconds > 0 {
-		status.LastAttempt = time.Unix(seconds, 0).UTC()
-	}
-	status.RetryInterval = s.cache.retryInterval
 	return status
+}
+
+func (s *Store) enterAnomaly() {
+	s = s.current()
+	if s == nil || !s.anomalous.CompareAndSwap(false, true) {
+		return
+	}
+	s.hookMu.RLock()
+	hook := s.maintenanceHook
+	s.hookMu.RUnlock()
+	if hook != nil {
+		hook(true, s.RecoveryStatus())
+	}
+}
+
+// CheckIntegrity runs the scheduled integrity and foreign-key checks. Any
+// non-ok integrity row or foreign-key violation permanently gates writes
+// until the process restarts after repair.
+func (s *Store) CheckIntegrity(ctx context.Context) error {
+	s = s.current()
+	if s == nil {
+		return errors.New("db: store unavailable")
+	}
+	rows, err := s.w.QueryContext(ctx, `PRAGMA integrity_check`)
+	if err != nil {
+		if IsDatabaseAnomaly(err) {
+			s.enterAnomaly()
+			return errors.Join(ErrDatabaseMaintenance, err)
+		}
+		return err
+	}
+	valid := true
+	for rows.Next() {
+		var result string
+		if err := rows.Scan(&result); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if result != "ok" {
+			valid = false
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	if !valid {
+		s.enterAnomaly()
+		return ErrDatabaseMaintenance
+	}
+	rows, err = s.w.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		if IsDatabaseAnomaly(err) {
+			s.enterAnomaly()
+			return errors.Join(ErrDatabaseMaintenance, err)
+		}
+		return err
+	}
+	violation := rows.Next()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	if violation {
+		s.enterAnomaly()
+		return ErrDatabaseMaintenance
+	}
+	return nil
 }
 
 // CacheUsable reports whether the local read replica has a successful
@@ -170,7 +242,16 @@ func (s *Store) SetRecoveryHook(hook func(context.Context) error) {
 // SetMaintenanceHook observes entry to and recovery from database maintenance.
 func (s *Store) SetMaintenanceHook(hook func(bool, RecoveryStatus)) {
 	s = s.current()
-	if s == nil || s.cache == nil {
+	if s == nil {
+		return
+	}
+	s.hookMu.Lock()
+	s.maintenanceHook = hook
+	s.hookMu.Unlock()
+	if s.cache == nil {
+		if hook != nil && s.Offline() {
+			hook(true, s.RecoveryStatus())
+		}
 		return
 	}
 	s.cache.recoveryMu.Lock()
@@ -435,6 +516,9 @@ func (s *Store) Write(parent context.Context, fn func(*sql.Tx) error) error {
 	if s.readOnly {
 		return errors.New("db: write attempted on read-only store")
 	}
+	if s.anomalous.Load() {
+		return ErrDatabaseMaintenance
+	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	var busyWait time.Duration
@@ -451,6 +535,10 @@ func (s *Store) Write(parent context.Context, fn func(*sql.Tx) error) error {
 			}
 			if ctx.Err() != nil && err != nil {
 				return ctx.Err()
+			}
+			if IsDatabaseAnomaly(err) {
+				s.enterAnomaly()
+				return errors.Join(ErrDatabaseMaintenance, err)
 			}
 			if err == nil && s.cache != nil {
 				s.cache.writeEpoch.Add(1)

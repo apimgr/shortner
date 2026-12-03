@@ -51,6 +51,7 @@ type Blocklists struct {
 type BlocklistSource struct {
 	ID      string `yaml:"id"`
 	Type    string `yaml:"type"`
+	Format  string `yaml:"format"`
 	URL     string `yaml:"url"`
 	Enabled *bool  `yaml:"enabled"`
 }

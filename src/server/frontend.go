@@ -169,17 +169,17 @@ type homeLinkResult struct {
 const homeResultCookieName = "shortner_home_result"
 
 type homeResultFlash struct {
-	ShortURL   string `json:"short_url"`
-	OwnerToken string `json:"owner_token"`
+	ShortURL string `json:"short_url"`
 }
 
 // homePageData is the data bound to page/home.tmpl.
 type homePageData struct {
-	Base        PageData
-	Link        *homeLinkResult
-	Error       string
-	Destination string
-	CustomSlug  string
+	Base             PageData
+	Link             *homeLinkResult
+	OwnerTokenMasked string
+	Error            string
+	Destination      string
+	CustomSlug       string
 }
 
 func (fd *frontendDeps) homeHandler(w http.ResponseWriter, r *http.Request) {
@@ -187,13 +187,43 @@ func (fd *frontendDeps) homeHandler(w http.ResponseWriter, r *http.Request) {
 		fd.homePost(w, r)
 		return
 	}
+	if r.Method == http.MethodHead {
+		_ = renderPage(w, http.StatusOK, "home", fd.homepageData(r))
+		return
+	}
 	data := fd.homepageData(r)
 	data.Link = fd.takeHomeResult(w, r)
+	if data.Link != nil {
+		if view, err := r.Cookie(tokenViewCookieName); err == nil {
+			card, consumeErr := consumeTokenViewCookie(r.Context(), fd.ld.sqlDB, fd.secretKeys, view.Value)
+			clearTokenViewCookie(w, r, fd.resolver, "/")
+			if consumeErr != nil {
+				sendError(w, r, apperr.Wrap(apperr.CodeServerError, consumeErr))
+				return
+			}
+			if card == "primary" {
+				if cookie, exists := ownerTokenCookie(r); exists {
+					if token, lookupErr := db.LookupTokenByRaw(r.Context(), fd.ld.sqlDB, cookie.Value, fd.ld.tokenKey); lookupErr == nil && token.Kind == "primary" {
+						if raw, revealErr := db.RevealToken(token, fd.ld.tokenKey); revealErr == nil {
+							data.Link.OwnerToken = raw
+							w.Header().Set("Cache-Control", "no-store")
+						}
+					}
+				}
+			}
+		}
+	}
 	_ = renderPage(w, http.StatusOK, "home", data)
 }
 
 func (fd *frontendDeps) homepageData(r *http.Request) homePageData {
-	return homePageData{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "home.title"), fd.cfg.Server.Branding.Description)}
+	data := homePageData{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "home.title"), fd.cfg.Server.Branding.Description)}
+	if cookie, exists := ownerTokenCookie(r); exists {
+		if token, err := db.LookupTokenByRaw(r.Context(), fd.ld.sqlDB, cookie.Value, fd.ld.tokenKey); err == nil && token.Kind == "primary" {
+			data.OwnerTokenMasked = db.MaskAPIToken(token)
+		}
+	}
+	return data
 }
 
 func (fd *frontendDeps) setHomeResult(w http.ResponseWriter, r *http.Request, result homeResultFlash) error {
@@ -223,7 +253,7 @@ func (fd *frontendDeps) takeHomeResult(w http.ResponseWriter, r *http.Request) *
 	if err := json.Unmarshal(plain, &result); err != nil || result.ShortURL == "" {
 		return nil
 	}
-	return &homeLinkResult{ShortURL: result.ShortURL, OwnerToken: result.OwnerToken}
+	return &homeLinkResult{ShortURL: result.ShortURL}
 }
 
 // homePost handles the server-rendered POST / form submission, reusing the
@@ -287,10 +317,11 @@ func (fd *frontendDeps) homePost(w http.ResponseWriter, r *http.Request) {
 
 	if ownerToken != "" {
 		setOwnerTokenCookie(w, r, fd.cfg, fd.resolver, ownerToken)
+		setTokenViewCookie(w, r, fd.resolver, fd.secretKeys, "primary", "/")
 	}
 
 	shortURL := fd.ld.resolver.BuildURL(r, "/"+link.ShortCode)
-	if err := fd.setHomeResult(w, r, homeResultFlash{ShortURL: shortURL, OwnerToken: ownerToken}); err != nil {
+	if err := fd.setHomeResult(w, r, homeResultFlash{ShortURL: shortURL}); err != nil {
 		fd.homeError(w, r, t(r, "errors.link_create_failed"), destInput, slugInput, http.StatusInternalServerError)
 		return
 	}
@@ -298,12 +329,10 @@ func (fd *frontendDeps) homePost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (fd *frontendDeps) homeError(w http.ResponseWriter, r *http.Request, msg, dest, slug string, status int) {
-	data := homePageData{
-		Base:        fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "home.title"), fd.cfg.Server.Branding.Description),
-		Error:       msg,
-		Destination: dest,
-		CustomSlug:  slug,
-	}
+	data := fd.homepageData(r)
+	data.Error = msg
+	data.Destination = dest
+	data.CustomSlug = slug
 	_ = renderPage(w, status, "home", data)
 }
 
@@ -915,7 +944,7 @@ func (fd *frontendDeps) contactAPIHandler(w http.ResponseWriter, r *http.Request
 		} else {
 			fields = append(fields, contactReportFieldDescriptors()...)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		apperr.SendOK(w, map[string]any{
 			"fields":       fields,
 			"types":        types,
 			"captcha":      captcha,

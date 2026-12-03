@@ -84,6 +84,9 @@ func TestDefault(t *testing.T) {
 	if cfg.Server.TLS.MinVersion != "TLS1.2" {
 		t.Errorf("TLS.MinVersion = %q, want TLS1.2", cfg.Server.TLS.MinVersion)
 	}
+	if cfg.Server.TLS.LetsEncrypt.Challenge != "http-01" || cfg.Server.TLS.LetsEncrypt.Enabled {
+		t.Errorf("Let's Encrypt defaults = %+v, want disabled HTTP-01", cfg.Server.TLS.LetsEncrypt)
+	}
 	if cfg.Server.Listen != "[::]" {
 		t.Errorf("Listen = %q, want [::]", cfg.Server.Listen)
 	}
@@ -150,6 +153,25 @@ func TestValidateTLSSettings(t *testing.T) {
 	warnings := Validate(cfg)
 	if len(warnings) == 0 || cfg.Server.TLS.MinVersion != "TLS1.2" || cfg.Server.TLS.Cert != "" || cfg.Server.TLS.Key != "" {
 		t.Fatalf("Validate TLS = warnings %v, TLS %+v", warnings, cfg.Server.TLS)
+	}
+}
+
+func TestValidateLetsEncryptSettings(t *testing.T) {
+	cfg := Default("")
+	cfg.Server.TLS.LetsEncrypt.Challenge = "dns-01"
+	cfg.Server.TLS.LetsEncrypt.DNSProvider = "cloudflare"
+	cfg.Server.TLS.LetsEncrypt.Domains = []string{"Example.com.", "*.example.com", "example.com"}
+	Validate(cfg)
+	if cfg.Server.TLS.LetsEncrypt.Challenge != "dns-01" || !reflect.DeepEqual(cfg.Server.TLS.LetsEncrypt.Domains, []string{"example.com", "*.example.com"}) {
+		t.Fatalf("validated Let's Encrypt settings = %+v", cfg.Server.TLS.LetsEncrypt)
+	}
+
+	cfg = Default("")
+	cfg.Server.TLS.LetsEncrypt.Challenge = "invalid"
+	cfg.Server.TLS.LetsEncrypt.Domains = []string{"bad host"}
+	warnings := Validate(cfg)
+	if cfg.Server.TLS.LetsEncrypt.Challenge != "http-01" || len(cfg.Server.TLS.LetsEncrypt.Domains) != 0 || len(warnings) == 0 {
+		t.Fatalf("invalid Let's Encrypt settings were not defaulted: %+v, warnings=%v", cfg.Server.TLS.LetsEncrypt, warnings)
 	}
 }
 

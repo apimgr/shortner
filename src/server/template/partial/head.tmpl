@@ -37,6 +37,7 @@
 {{end}}
 <meta name="color-scheme" content="dark light">
 <meta name="build-stamp" content="{{.Base.AssetStamp}}">
+{{if .Base.OfflineVariant}}<meta name="offline-variant" content="{{.Base.OfflineVariant}}">{{end}}
 {{if .Base.FaviconURL}}
 <link rel="icon" sizes="16x16" href="{{.Base.FaviconURL}}?size=16">
 <link rel="icon" sizes="32x32" href="{{.Base.FaviconURL}}?size=32">
@@ -60,7 +61,5 @@
 {{if .Base.RuntimeCSSStamp}}<link rel="stylesheet" href="{{path "/static/css/runtime.css"}}?v={{.Base.RuntimeCSSStamp}}">{{end}}
 <link rel="stylesheet" href="{{asset "/static/css/components.css" .Base.AssetStamp}}">
 <link rel="stylesheet" href="{{asset "/static/css/public.css" .Base.AssetStamp}}">
-{{if eq .Base.CurrentPath "/server/docs/swagger"}}<link rel="stylesheet" href="{{asset "/static/css/swagger-docs.css" .Base.AssetStamp}}">{{end}}
-{{if eq .Base.CurrentPath "/server/docs/graphql"}}<link rel="stylesheet" href="{{asset "/static/css/graphql-docs.css" .Base.AssetStamp}}">{{end}}
 </head>
 {{end}}

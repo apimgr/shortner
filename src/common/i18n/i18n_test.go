@@ -403,6 +403,12 @@ func TestLangFromRequest(t *testing.T) {
 			}
 		})
 	}
+	invalid := httptest.NewRequest(http.MethodGet, "/?lang=invalid", nil)
+	invalid.AddCookie(&http.Cookie{Name: "lang", Value: "de"})
+	invalid.Header.Set("Accept-Language", "es")
+	if got := LangFromRequest(invalid, "lang", "fr"); got != "fr" {
+		t.Fatalf("invalid query fallback = %q, want configured default fr", got)
+	}
 }
 
 func TestSetLanguageCookie(t *testing.T) {

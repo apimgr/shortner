@@ -108,6 +108,9 @@ func TestRunHelp(t *testing.T) {
 	if out.Len() == 0 {
 		t.Fatal("want help output")
 	}
+	if !strings.Contains(out.String(), i18n.Translate(i18n.CLILanguage("", ""), "client.tui_hint")) {
+		t.Fatal("help output must identify the TUI/CLI as the screen-reader path")
+	}
 }
 
 // TestRunUnknownFlagExitsUsage covers the parse-failure path: exit 64

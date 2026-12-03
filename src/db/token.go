@@ -509,10 +509,21 @@ func tokenByPrefix(ctx context.Context, db Handle, prefix string) (*APIToken, er
 	return scanToken(db.QueryRowContext(ctx, tokenSelect(db)+` WHERE token_prefix=?`, prefix))
 }
 func CleanupExpiredTokens(ctx context.Context, db Handle) (int64, error) {
-	// Expired linked tokens remain visible to their owner until revoked or
-	// reconfigured, per AI.md PART 8 "Token Management". Authentication
-	// rejects them in LookupTokenByRaw, so cleanup intentionally removes none.
-	return 0, nil
+	result, err := db.ExecContext(ctx, `DELETE FROM token_view_nonces WHERE expires_at < strftime('%s','now')`)
+	if err != nil {
+		return 0, HandleQueryError(err)
+	}
+	return result.RowsAffected()
+}
+
+// ConsumeTokenViewNonce atomically claims a one-use token reveal nonce.
+func ConsumeTokenViewNonce(ctx context.Context, db Handle, nonce string, expiresAt int64) (bool, error) {
+	result, err := db.ExecContext(ctx, `INSERT INTO token_view_nonces(nonce,expires_at) VALUES (?,?) ON CONFLICT(nonce) DO NOTHING`, nonce, expiresAt)
+	if err != nil {
+		return false, HandleQueryError(err)
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
 }
 
 func PurgeIdleOwners(ctx context.Context, db Handle, idleDays int) (int64, error) {

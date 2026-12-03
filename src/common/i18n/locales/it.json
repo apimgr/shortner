@@ -94,7 +94,11 @@
     "success": "Successo!",
     "your_short_url": "Il tuo URL breve",
     "copy_short_url": "Copia l'URL breve negli appunti",
-    "owner_token_label": "Token proprietario: mostrato ora; puoi rivelarlo in seguito nella pagina Token proprietario"
+    "owner_token_label": "Token proprietario",
+    "token_created_note": "Quando abbrevi un link, viene creato un token privato, salvato in questo browser e mostrato una sola volta nella pagina del risultato.",
+    "your_token": "Il tuo token",
+    "copy_owner_token": "Copia il token proprietario",
+    "token_shown_once": "Salvato in questo browser. Mostrato una sola volta al caricamento di questa pagina."
   },
   "list": {
     "title": "Tutti i collegamenti",
@@ -1078,7 +1082,7 @@
     "flag_verbose": "Mostra ulteriori dettagli",
     "output": "Produzione:",
     "shells": "Shell supportate: {shells}",
-    "tui_hint": "Esegui senza comandi in un terminale per aprire l'interfaccia interattiva.",
+    "tui_hint": "Esegui senza comandi in un terminale per aprire l'interfaccia interattiva. Per gli screen reader, usa la TUI o la CLI; la GUI opzionale non dispone di supporto nativo per l'accessibilità.",
     "shell_help": "Uso: {binary} --shell {completions,init,help} [SHELL]\n\nIntegrazione con la shell.\n\nComandi:\n  completions [SHELL]    Stampa lo script di completamento\n  init [SHELL]           Stampa il comando per attivare i completamenti\n  help                   Mostra questo aiuto\n\nSHELL: {shells}. Se omessa, viene rilevata da $SHELL.",
     "shell_error": "{binary}: {error}",
     "shell_unknown": "{binary}: comando --shell sconosciuto «{command}» (eseguire «{binary} --shell help»)",
@@ -1257,6 +1261,7 @@
     "create": "Crea token",
     "new_token": "Nuovo token:",
     "this_browser": "Questo navigatore",
+    "saved_in_browser": "Salvato in questo browser",
     "resources_kept": "I tuoi {resources} non vengono eliminati.",
     "forget": "Rimuovi l'accesso da questo browser",
     "forget_confirmation": "Questo rimuove solo l'accesso del proprietario da questo browser. Il token principale, il proprietario e le risorse restano validi.",
@@ -1305,13 +1310,19 @@
     "error_405_fix": "Invia richieste JSON-RPC con POST."
   },
   "pwa": {
+    "install_how": "Come installare",
     "offline": "Sei offline. Le pagine e le risorse salvate potrebbero essere ancora disponibili.",
     "install_title": "Installa Shorter",
-    "install_description": "Aggiungi Shortner alla schermata iniziale per un'esperienza più veloce, simile a un'app.",
+    "install_description": "Shortner si apre in una finestra dedicata con un’icona nella schermata Home, si avvia rapidamente e può mantenere disponibili offline le pagine salvate. L’installazione non aggiunge account o autorizzazioni; rimuovila dal browser o dal sistema.",
     "ios_install_help": "In Safari, tocca Condividi, quindi Aggiungi alla schermata Home.",
     "install": "Installare",
     "update_available": "Una nuova versione dell'app è pronta.",
-    "update_now": "Aggiorna ora"
+    "update_now": "Aggiorna ora",
+    "install_chrome_edge": "Chrome ed Edge: scegli l’icona di installazione nella barra degli indirizzi oppure apri il menu e scegli Installa.",
+    "install_safari_ios": "Safari su iPhone o iPad: tocca Condividi, poi Aggiungi alla schermata Home.",
+    "install_safari_macos": "Safari su macOS: scegli File, poi Aggiungi al Dock.",
+    "install_firefox_android": "Firefox su Android: apri il menu e scegli Installa.",
+    "install_firefox_desktop": "Firefox desktop non supporta l’installazione di app; usa normalmente il browser."
   },
   "offline": {
     "title": "Non in linea",
@@ -1329,7 +1340,7 @@
     "run_query": "Esegui query",
     "html_form_note": "Le query possono essere inviate anche con un normale modulo HTML.",
     "available_queries": "Query disponibili",
-    "rest_graphql_note": "I campi basati su REST restituiscono valori scalari JSON; i campi link diretti supportano la selezione dei campi GraphQL.",
+    "rest_graphql_note": "I campi GraphQL restituiscono dati REST tipizzati e supportano la selezione dei campi.",
     "schema_summary": "Visualizza lo schema SDL GraphQL generato",
     "graphql_response": "Risposta GraphQL",
     "swagger_title": "Documentazione API REST",
@@ -1439,7 +1450,10 @@
       "link": "Un link abbreviato leggibile pubblicamente.",
       "link_stats": "Statistiche pubbliche dei clic per un link abbreviato.",
       "json": "Valore JSON restituito da un endpoint REST documentato di sola lettura.",
-      "query": "Query di sola lettura per le letture REST documentate. Le scritture restano disponibili solo tramite REST."
+      "query": "Query di sola lettura per le letture REST documentate. Le scritture restano disponibili solo tramite REST.",
+      "api_result": "Risultato tipizzato di una lettura documentata dell’API pubblica.",
+      "health_check": "Controllo di integrità nominato segnalato dal server.",
+      "health_stat": "Statistica numerica nominata sullo stato del server."
     },
     "field": {
       "short_code": "Il codice del percorso dell’URL abbreviato.",
@@ -1447,7 +1461,13 @@
       "destination_url": "L’URL di destinazione.",
       "created_at": "Timestamp di creazione in formato UTC RFC 3339.",
       "expires_at": "Timestamp di scadenza in formato UTC RFC 3339 oppure null.",
-      "click_count": "Totale dei clic registrati."
+      "click_count": "Totale dei clic registrati.",
+      "api_field": "Campo della risposta dell’API pubblica: {field}.",
+      "health_check_name": "Nome del controllo di integrità.",
+      "health_check_status": "Stato attuale del controllo di integrità.",
+      "health_check_message": "Dettaglio leggibile del controllo di integrità.",
+      "health_stat_name": "Nome della statistica.",
+      "health_stat_value": "Valore numerico attuale della statistica."
     },
     "query": {
       "link": "Leggere un link tramite il codice abbreviato.",

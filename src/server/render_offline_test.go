@@ -56,6 +56,12 @@ func TestEligibleOfflinePageResponseSignalsCacheVariant(t *testing.T) {
 	if got := rec.Header().Get("X-Offline-Cache"); got != "public" {
 		t.Fatalf("X-Offline-Cache = %q, want public", got)
 	}
+	if got := rec.Header().Get("X-Offline-Variant"); got != "dark.en.none" {
+		t.Fatalf("X-Offline-Variant = %q, want dark.en.none", got)
+	}
+	if !strings.Contains(rec.Body.String(), `<meta name="offline-variant" content="dark.en.none">`) {
+		t.Fatal("eligible public page does not carry its offline cache variant in the head")
+	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("Cache-Control = %q, want no-store", got)
 	}
@@ -79,5 +85,23 @@ func TestEligibleOfflinePageResponseSignalsCacheVariant(t *testing.T) {
 	fd.dpoHandler(&requestAwareResponseWriter{ResponseWriter: privateRec, request: privateRequest}, privateRequest)
 	if got := privateRec.Header().Get("X-Offline-Cache"); got != "" {
 		t.Fatalf("owner-cookie page X-Offline-Cache = %q, want omitted", got)
+	}
+	if got := privateRec.Header().Get("X-Offline-Variant"); got != "" {
+		t.Fatalf("owner-cookie page X-Offline-Variant = %q, want omitted", got)
+	}
+}
+
+func TestOfflineVariantContainsOnlyValidatedDisplayPreferences(t *testing.T) {
+	for _, tt := range []struct {
+		theme, lang, consent, want string
+	}{
+		{theme: "dark", lang: "en", consent: "none", want: "dark.en.none"},
+		{theme: "auto", lang: "pt-BR", consent: "e-pfalse-afalse", want: "auto.pt-BR.e-pfalse-afalse"},
+		{theme: "../token", lang: "en", consent: "none"},
+		{theme: "dark", lang: "en", consent: "owner/token"},
+	} {
+		if got := offlineVariant(tt.theme, tt.lang, tt.consent); got != tt.want {
+			t.Errorf("offlineVariant(%q, %q, %q) = %q, want %q", tt.theme, tt.lang, tt.consent, got, tt.want)
+		}
 	}
 }

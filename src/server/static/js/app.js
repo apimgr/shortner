@@ -125,33 +125,35 @@
   }
 
   function registerServiceWorker() {
-    var installBanner = document.getElementById("pwa-install-banner");
+    var installButton = document.querySelector("[data-install-action]");
     var updateBanner = document.getElementById("pwa-update-banner");
-    var installButton = installBanner && installBanner.querySelector('[data-action="install-app"]');
     var offlineIndicator = document.getElementById("offline-indicator");
     var installPrompt = null;
-    var waitingWorker = null;
     var updateAccepted = false;
     var reloading = false;
-    var installDismissed = false;
     function reloadOnce() {
       if (reloading) return;
       reloading = true;
       window.location.reload();
     }
-    function showWaitingUpdate(worker) {
-      if (!worker || !navigator.serviceWorker.controller) return;
-      waitingWorker = worker;
+    function isInstalledApp() {
+      return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    }
+    function showWaitingUpdate(registration) {
+      if (!registration.waiting || !navigator.serviceWorker.controller) return;
+      if (!isInstalledApp()) {
+        registration.waiting.postMessage({ type: "SKIP_WAITING" });
+        return;
+      }
       if (updateBanner) updateBanner.hidden = false;
     }
     function updateApp() {
       updateAccepted = true;
       if (updateBanner) updateBanner.hidden = true;
-      window.setTimeout(reloadOnce, 5000);
       navigator.serviceWorker.ready.then(function (registration) {
         if (registration.waiting) {
-          waitingWorker = registration.waiting;
-          waitingWorker.postMessage({ type: "SKIP_WAITING" });
+          registration.waiting.postMessage({ type: "SKIP_WAITING" });
+          window.setTimeout(reloadOnce, 5000);
         } else {
           reloadOnce();
         }
@@ -163,71 +165,63 @@
     updateOnlineState();
     window.addEventListener("online", updateOnlineState);
     window.addEventListener("offline", updateOnlineState);
-    window.addEventListener("beforeinstallprompt", function (event) {
-      event.preventDefault();
-      installPrompt = event;
-      if (installButton) installButton.hidden = false;
-      if (installBanner && !installDismissed && !window.matchMedia("(display-mode: standalone)").matches) installBanner.hidden = false;
-    });
-    window.addEventListener("appinstalled", function () {
-      installPrompt = null;
-      if (installBanner) installBanner.hidden = true;
-    });
-    if (window.location.protocol !== "https:" || !("serviceWorker" in navigator)) {
-      return;
+    if (installButton) {
+      window.addEventListener("beforeinstallprompt", function (event) {
+        event.preventDefault();
+        installPrompt = event;
+        installButton.hidden = false;
+      });
+      window.addEventListener("appinstalled", function () {
+        installPrompt = null;
+        installButton.hidden = true;
+      });
+      installButton.addEventListener("click", function () {
+        if (!installPrompt) return;
+        installPrompt.prompt();
+        installPrompt.userChoice.then(function () {
+          installPrompt = null;
+          installButton.hidden = true;
+        });
+      });
     }
+    if (!updateBanner || window.location.protocol !== "https:" || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.addEventListener("controllerchange", function () {
       if (updateAccepted) reloadOnce();
     });
-    var iosHelp = document.getElementById("pwa-ios-help");
-    if (installBanner && /iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone && !window.matchMedia("(display-mode: standalone)").matches && iosHelp) {
-      iosHelp.hidden = false;
-      installBanner.hidden = false;
-      if (installButton) installButton.hidden = true;
-    } else if (installButton) {
-      installButton.hidden = true;
-    }
+    var updateButton = updateBanner.querySelector('[data-action="update-app"]');
+    var laterButton = updateBanner.querySelector('[data-action="dismiss-update"]');
+    if (updateButton) updateButton.addEventListener("click", updateApp);
+    if (laterButton) laterButton.addEventListener("click", function () {
+      updateBanner.hidden = true;
+    });
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(function (registration) {
+        var variantTag = document.querySelector('meta[name="offline-variant"]');
+        if (navigator.onLine && variantTag) {
+          var variant = variantTag.getAttribute("content") || "";
+          if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(variant)) {
+            navigator.serviceWorker.ready.then(function (readyRegistration) {
+              var worker = navigator.serviceWorker.controller || readyRegistration.active;
+              if (worker) worker.postMessage({ type: "OFFLINE_VARIANT", variant: variant });
+            }).catch(function () { return null; });
+          }
+        }
         window.setInterval(function () {
           registration.update().catch(function () { return null; });
         }, 60 * 60 * 1000);
-        showWaitingUpdate(registration.waiting);
+        showWaitingUpdate(registration);
         registration.addEventListener("updatefound", function () {
           var worker = registration.installing;
           if (!worker) return;
           worker.addEventListener("statechange", function () {
             if (worker.state === "installed" && navigator.serviceWorker.controller) {
-              showWaitingUpdate(worker);
+              showWaitingUpdate(registration);
             }
           });
         });
       }).catch(function () {
-        /* The web app remains fully usable when offline support is unavailable. */
         return null;
       });
-    });
-    document.addEventListener("click", function (event) {
-      var action = event.target.closest("[data-action]");
-      if (!action) return;
-      switch (action.getAttribute("data-action")) {
-        case "install-app":
-          if (installPrompt) {
-            installPrompt.prompt();
-            installPrompt.userChoice.then(function () { installPrompt = null; });
-          }
-          break;
-        case "dismiss-install":
-          installDismissed = true;
-          if (installBanner) installBanner.hidden = true;
-          break;
-        case "update-app":
-          updateApp();
-          break;
-        case "dismiss-update":
-          if (updateBanner) updateBanner.hidden = true;
-          break;
-      }
     });
   }
 
@@ -270,8 +264,8 @@
 
   function toastDuration(kind) {
     if (kind === "error") return 0;
-    var body = document.body;
-    var configured = Number(body && body.getAttribute(kind === "warning" ? "data-toast-warning-duration" : "data-toast-duration"));
+    var container = document.getElementById("toast-container");
+    var configured = Number(container && container.getAttribute(kind === "warning" ? "data-toast-warning-duration" : "data-toast-duration"));
     var fallback = kind === "warning" ? 5 : 3;
     return Number.isFinite(configured) && configured >= 0 ? configured * 1000 : fallback * 1000;
   }
@@ -396,6 +390,13 @@
     return Promise.resolve();
   }
 
+  function enhanceVisibleTokenCopy() {
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") return;
+    document.querySelectorAll("[data-copy-visible-token][hidden]").forEach(function (button) {
+      button.hidden = false;
+    });
+  }
+
   var THEME_ICONS = { dark: "☽", light: "☀", auto: "🔄" };
 
   function currentThemeClass(root) {
@@ -446,6 +447,29 @@
     }
   }
 
+  function enhanceNavigation() {
+    var toggle = document.getElementById("nav-toggle");
+    var panel = document.getElementById("nav-panel");
+    if (!toggle || !panel) return;
+    panel.inert = !toggle.checked;
+    toggle.addEventListener("change", function () {
+      panel.inert = !toggle.checked;
+      if (toggle.checked) {
+        var firstLink = panel.querySelector("a");
+        if (firstLink) firstLink.focus();
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || !toggle.checked) return;
+      toggle.checked = false;
+      panel.inert = true;
+      toggle.focus();
+      toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  enhanceNavigation();
+
   document.addEventListener("click", function (event) {
     var el = event.target.closest("[data-action]");
     if (!el) {
@@ -457,8 +481,8 @@
       case "toggle-theme":
         toggleTheme();
         break;
-      // Nav toggle is a CSS-only checkbox/label pair (nav.tmpl) — no JS
-      // wiring needed, so navigation still works with JS disabled.
+      // The checkbox and labels keep navigation usable without JavaScript;
+      // enhanceNavigation adds keyboard focus and inert behavior when present.
       // The footer trigger is a real link to /server/privacy#cookies so the
       // preferences stay reachable without JS; with JS the dialog opens
       // instead of navigating.
@@ -498,6 +522,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     loadLocale();
     registerServiceWorker();
+    enhanceVisibleTokenCopy();
 
     // After a successful link creation (server-rendered success card),
     // offer a one-click copy of the new short URL.

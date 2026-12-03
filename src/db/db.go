@@ -333,6 +333,10 @@ var createStatements = []string{
 		revoked_at INTEGER,
 		revoked_reason TEXT
 	)`,
+	`CREATE TABLE IF NOT EXISTS token_view_nonces (
+		nonce TEXT PRIMARY KEY,
+		expires_at INTEGER NOT NULL
+	)`,
 	`CREATE INDEX IF NOT EXISTS idx_api_tokens_hash     ON api_tokens(token_hash)`,
 	`CREATE INDEX IF NOT EXISTS idx_api_tokens_prefix   ON api_tokens(token_prefix)`,
 	`CREATE INDEX IF NOT EXISTS idx_api_tokens_owner ON api_tokens(owner_id)`,
@@ -531,22 +535,32 @@ func EnsureSchema(ctx context.Context, sqlDB Handle) error {
 	}
 	if err := migrateSecurityReportIDWindow(ctx, sqlDB); err != nil {
 		markSchemaMigrationDegraded("security_reports id_window migration", err)
+		checkPostMigrationSchema(ctx, sqlDB)
 		return nil
 	}
 	if columnExists(ctx, sqlDB, "security_reports", "sealed") {
 		if err := migrateLegacySecurityReportBodies(ctx, sqlDB); err != nil {
 			markSchemaMigrationDegraded("security_reports legacy body migration", err)
-			return nil
-		}
-		if _, err := sqlDB.ExecContext(ctx, `ALTER TABLE security_reports DROP COLUMN sealed`); err != nil {
-			markSchemaMigrationDegraded(`ALTER TABLE security_reports DROP COLUMN sealed`, err)
+			checkPostMigrationSchema(ctx, sqlDB)
 			return nil
 		}
 	}
 	if _, err := sqlDB.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(status, created_at)`); err != nil {
 		markSchemaMigrationDegraded(`CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(status, created_at)`, err)
 	}
+	checkPostMigrationSchema(ctx, sqlDB)
 	return nil
+}
+
+func checkPostMigrationSchema(ctx context.Context, handle Handle) {
+	if err := postMigrationSchemaCheck(ctx, handle); err != nil {
+		markSchemaMigrationDegraded("post-migration schema check", err)
+		if errors.Is(err, ErrRequiredSchemaMissing) || IsDatabaseAnomaly(err) {
+			if store, ok := handle.(*Store); ok {
+				store.enterAnomaly()
+			}
+		}
+	}
 }
 
 // migrateSecurityReportIDWindow adds and backfills the report's 48-hour

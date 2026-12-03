@@ -4,6 +4,7 @@ package blocklist
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,14 +30,18 @@ import (
 )
 
 const (
-	maxAge       = 72 * time.Hour
-	maxFeedBytes = 50 << 20
-	fireholURL   = "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset"
+	maxAge                  = 72 * time.Hour
+	maxTransferredFeedBytes = 64 << 20
+	maxFeedBytes            = 256 << 20
+	fireholURL              = "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset"
 )
+
+var errFeedTooLarge = errors.New("too_large")
 
 type Source struct {
 	ID      string
 	Type    string
+	Format  string
 	URL     string
 	Enabled bool
 	Builtin bool
@@ -78,18 +83,22 @@ func Open(dir string, cfg config.Blocklists, trusted ...string) (*Manager, error
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("blocklist: create directory: %w", err)
 	}
-	sources := []Source{{ID: "firehol_level1", Type: "ip", URL: fireholURL, Enabled: true, Builtin: true}}
+	sources := []Source{{ID: "firehol_level1", Type: "ip", Format: "plain", URL: fireholURL, Enabled: true, Builtin: true}}
 	for _, source := range cfg.ExtraSources {
 		enabled := source.Enabled == nil || *source.Enabled
 		if cfg.Enabled && enabled {
-			sources = append(sources, Source{ID: source.ID, Type: source.Type, URL: source.URL, Enabled: true})
+			format := source.Format
+			if format == "" {
+				format = "auto"
+			}
+			sources = append(sources, Source{ID: source.ID, Type: source.Type, Format: format, URL: source.URL, Enabled: true})
 		}
 	}
 	manager := &Manager{
 		dir:     dir,
 		sources: sources,
 		trusted: append([]string(nil), trusted...),
-		client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		client: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DisableCompression: true}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || req.URL.Scheme != "https" {
 				return http.ErrUseLastResponse
 			}
@@ -123,6 +132,7 @@ func (m *Manager) updateSource(ctx context.Context, source Source) (resultErr er
 	if err != nil {
 		return err
 	}
+	req.Header.Set("Accept-Encoding", "gzip")
 	resp, err := m.client.Do(req)
 	if err != nil {
 		m.markFailure(source.ID, err)
@@ -139,17 +149,22 @@ func (m *Manager) updateSource(ctx context.Context, source Source) (resultErr er
 		m.markFailure(source.ID, err)
 		return err
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
+	if resp.ContentLength > maxTransferredFeedBytes {
+		err = errFeedTooLarge
+		m.markFailure(source.ID, err)
+		return err
+	}
+	body, err := readFeedBody(resp.Body, resp.Header.Get("Content-Encoding"), maxTransferredFeedBytes, maxFeedBytes)
 	if err != nil {
 		m.markFailure(source.ID, err)
 		return err
 	}
-	if len(body) == 0 || len(body) > maxFeedBytes {
-		err = fmt.Errorf("feed is empty or exceeds %d bytes", maxFeedBytes)
+	if len(body) == 0 {
+		err = fmt.Errorf("feed is empty")
 		m.markFailure(source.ID, err)
 		return err
 	}
-	parsed, skipped, err := parseFeed(string(body), source.Type, m.trusted...)
+	parsed, skipped, err := parseFeedFormat(string(body), source.Type, source.Format, m.trusted...)
 	if err != nil {
 		m.markFailure(source.ID, err)
 		return err
@@ -206,6 +221,38 @@ func (m *Manager) updateSource(ctx context.Context, source Source) (resultErr er
 	return nil
 }
 
+func readFeedBody(body io.Reader, encoding string, transferredLimit, expandedLimit int64) (data []byte, resultErr error) {
+	transferred := &io.LimitedReader{R: body, N: transferredLimit + 1}
+	var expanded io.Reader = transferred
+	switch strings.ToLower(strings.TrimSpace(encoding)) {
+	case "", "identity":
+	case "gzip":
+		reader, err := gzip.NewReader(transferred)
+		if err != nil {
+			if transferred.N == 0 {
+				return nil, errFeedTooLarge
+			}
+			return nil, fmt.Errorf("invalid gzip feed")
+		}
+		defer func() {
+			if err := reader.Close(); err != nil && resultErr == nil {
+				resultErr = fmt.Errorf("closing gzip feed: %w", err)
+			}
+		}()
+		expanded = reader
+	default:
+		return nil, fmt.Errorf("unsupported feed content encoding")
+	}
+	data, err := io.ReadAll(io.LimitReader(expanded, expandedLimit+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading feed: %w", err)
+	}
+	if int64(len(data)) > expandedLimit || transferred.N == 0 {
+		return nil, errFeedTooLarge
+	}
+	return data, nil
+}
+
 func (m *Manager) loadCached() {
 	for _, source := range m.sources {
 		path := filepath.Join(m.dir, source.ID+".txt")
@@ -214,7 +261,7 @@ func (m *Manager) loadCached() {
 			m.data.stats[source.ID] = Stats{Status: "error", LastError: "feed has never loaded"}
 			continue
 		}
-		parsed, skipped, err := parseFeed(string(body), source.Type, m.trusted...)
+		parsed, skipped, err := parseFeedFormat(string(body), source.Type, source.Format, m.trusted...)
 		if err != nil || len(parsed) == 0 {
 			m.data.stats[source.ID] = Stats{Status: "error", LastError: "cached feed is invalid"}
 			continue
@@ -496,18 +543,41 @@ func matchField(m *Manager, key, value string) string {
 }
 
 func parseFeed(body, kind string, trusted ...string) ([]entry, int, error) {
+	return parseFeedFormat(body, kind, "auto", trusted...)
+}
+
+func parseFeedFormat(body, kind, format string, trusted ...string) ([]entry, int, error) {
 	var entries []entry
 	skipped := 0
+	if format == "" {
+		format = "auto"
+	}
+	if format != "auto" && format != "plain" && format != "cidr" && format != "hosts" {
+		return nil, 0, fmt.Errorf("unknown feed format %q", format)
+	}
+	if format == "hosts" && kind != "ip" {
+		return nil, 0, fmt.Errorf("hosts format requires ip source")
+	}
 	for _, line := range strings.Split(body, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
 		}
-		if i := strings.IndexAny(line, " \t;"); i >= 0 {
+		if format == "hosts" {
+			line = strings.SplitN(line, "#", 2)[0]
+			fields := strings.Fields(line)
+			if len(fields) == 0 {
+				continue
+			}
+			line = fields[0]
+		} else if i := strings.IndexAny(line, " \t#;"); i >= 0 {
 			line = line[:i]
 		}
 		if kind == "ip" {
 			ip, network, err := parseIPEntry(line)
+			if format == "hosts" && (ip == nil || strings.Contains(line, "/")) {
+				err = fmt.Errorf("hosts entries must be bare IP addresses")
+			}
 			if err != nil || unsafeNetwork(network, trusted...) {
 				skipped++
 				continue

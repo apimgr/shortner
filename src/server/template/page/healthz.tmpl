@@ -21,7 +21,7 @@
 <li class="feature-enabled">{{t .Base.Lang "health.geoip"}}: {{t .Base.Lang "health.geoip_active"}}</li>
 </ul></section>
 
-<section class="section-card" aria-labelledby="health-components"><h2 class="section-card-title" id="health-components">{{t .Base.Lang "health.component_status"}}</h2><div class="table-wrapper"><table class="data-table"><thead><tr><th scope="col">{{t .Base.Lang "health.component"}}</th><th scope="col">{{t .Base.Lang "health.status"}}</th></tr></thead><tbody>
+<section class="section-card" aria-labelledby="health-components"><h2 class="section-card-title" id="health-components">{{t .Base.Lang "health.component_status"}}</h2><div class="table-wrapper" role="region" tabindex="0" aria-labelledby="health-components"><table class="data-table"><thead><tr><th scope="col">{{t .Base.Lang "health.component"}}</th><th scope="col">{{t .Base.Lang "health.status"}}</th></tr></thead><tbody>
 <tr><th>{{t .Base.Lang "health.database"}}</th><td class="status status-{{.Health.Checks.Database}}">{{if eq .Health.Checks.Database "error"}}{{t .Base.Lang "health.error"}}{{else}}{{t .Base.Lang "health.ok"}}{{end}}</td></tr>
 <tr><th>{{t .Base.Lang "health.cache_component"}}</th><td class="status status-{{.Health.Checks.Cache}}">{{if eq .Health.Checks.Cache "error"}}{{t .Base.Lang "health.error"}}{{else}}{{t .Base.Lang "health.ok"}}{{end}}</td></tr>
 <tr><th>{{t .Base.Lang "health.disk"}}</th><td class="status status-{{.Health.Checks.Disk}}">{{if eq .Health.Checks.Disk "error"}}{{t .Base.Lang "health.error"}}{{else}}{{t .Base.Lang "health.ok"}}{{end}}</td></tr>

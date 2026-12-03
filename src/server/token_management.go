@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -10,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,8 +71,13 @@ func (fd *frontendDeps) tokenPageHandler(w http.ResponseWriter, r *http.Request)
 	viewCard := ""
 	if !requestWasHEAD(r) {
 		if view, cookieErr := r.Cookie(tokenViewCookieName); cookieErr == nil {
-			viewCard = verifyTokenViewCookie(fd.secretKeys, view.Value)
-			clearTokenViewCookie(w)
+			var consumeErr error
+			viewCard, consumeErr = consumeTokenViewCookie(r.Context(), fd.ld.sqlDB, fd.secretKeys, view.Value)
+			if consumeErr != nil {
+				sendError(w, r, apperr.Wrap(apperr.CodeServerError, consumeErr))
+				return
+			}
+			clearTokenViewCookie(w, r, fd.resolver, "/server/preferences/tokens")
 		}
 	}
 	if ok {
@@ -147,7 +155,7 @@ func (fd *frontendDeps) tokenIssueHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 	setOwnerTokenCookie(w, r, fd.cfg, fd.resolver, raw)
-	setTokenViewCookie(w, fd.secretKeys, "primary")
+	setTokenViewCookie(w, r, fd.resolver, fd.secretKeys, "primary", "/server/preferences/tokens")
 	fd.auditToken(r, "token.created", ownerID, token.TokenPrefix, applog.ResultSuccess, "issue")
 	fd.tokenRedirect(w, r, "/server/preferences/tokens#primary")
 }
@@ -189,7 +197,7 @@ func (fd *frontendDeps) tokenPrimaryRevealHandler(w http.ResponseWriter, r *http
 		return
 	}
 	fd.auditToken(r, "token.revealed", owner.ID, tok.TokenPrefix, applog.ResultSuccess)
-	setTokenViewCookie(w, fd.secretKeys, "primary")
+	setTokenViewCookie(w, r, fd.resolver, fd.secretKeys, "primary", "/server/preferences/tokens")
 	fd.tokenRedirect(w, r, "/server/preferences/tokens#primary")
 }
 
@@ -214,7 +222,7 @@ func (fd *frontendDeps) tokenPrimaryRotateHandler(w http.ResponseWriter, r *http
 	}
 	setOwnerTokenCookie(w, r, fd.cfg, fd.resolver, raw)
 	fd.auditToken(r, "token.rotated", owner.ID, next.TokenPrefix, applog.ResultSuccess)
-	setTokenViewCookie(w, fd.secretKeys, "primary")
+	setTokenViewCookie(w, r, fd.resolver, fd.secretKeys, "primary", "/server/preferences/tokens")
 	fd.tokenRedirect(w, r, "/server/preferences/tokens#primary")
 }
 
@@ -252,7 +260,7 @@ func (fd *frontendDeps) tokenCreateHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	fd.auditToken(r, "token.created", owner.ID, tok.TokenPrefix, applog.ResultSuccess)
-	setTokenViewCookie(w, fd.secretKeys, tok.PublicID)
+	setTokenViewCookie(w, r, fd.resolver, fd.secretKeys, tok.PublicID, "/server/preferences/tokens")
 	fd.tokenRedirect(w, r, "/server/preferences/tokens#token-"+tok.PublicID)
 }
 
@@ -274,7 +282,7 @@ func (fd *frontendDeps) tokenLinkedRevealHandler(w http.ResponseWriter, r *http.
 		return
 	}
 	fd.auditToken(r, "token.revealed", owner.ID, tok.TokenPrefix, applog.ResultSuccess)
-	setTokenViewCookie(w, fd.secretKeys, id)
+	setTokenViewCookie(w, r, fd.resolver, fd.secretKeys, id, "/server/preferences/tokens")
 	fd.tokenRedirect(w, r, "/server/preferences/tokens#token-"+id)
 }
 
@@ -304,7 +312,7 @@ func (fd *frontendDeps) tokenLinkedRotateHandler(w http.ResponseWriter, r *http.
 		return
 	}
 	fd.auditToken(r, "token.rotated", owner.ID, tok.TokenPrefix, applog.ResultSuccess)
-	setTokenViewCookie(w, fd.secretKeys, id)
+	setTokenViewCookie(w, r, fd.resolver, fd.secretKeys, id, "/server/preferences/tokens")
 	fd.tokenRedirect(w, r, "/server/preferences/tokens#token-"+id)
 }
 
@@ -760,15 +768,62 @@ func clearOwnerTokenCookie(w http.ResponseWriter, r *http.Request, cfg *config.C
 	w.Header().Add("Set-Cookie", (&http.Cookie{Name: ownerTokenCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}).String())
 }
 
-func setTokenViewCookie(w http.ResponseWriter, keys *security.SecretKeyring, card string) {
+func setTokenViewCookie(w http.ResponseWriter, r *http.Request, resolver *ProxyResolver, keys *security.SecretKeyring, card, path string) {
 	current, _ := keys.CookieKeys()
 	if len(current) == 0 {
 		return
 	}
+	nonceBytes := make([]byte, 24)
+	if _, err := rand.Read(nonceBytes); err != nil {
+		return
+	}
+	expires := time.Now().Add(time.Minute).Unix()
+	claim := card + "." + hex.EncodeToString(nonceBytes) + "." + strconv.FormatInt(expires, 10)
 	mac := hmac.New(sha256.New, current)
-	_, _ = mac.Write([]byte(card))
-	value := card + "." + hex.EncodeToString(mac.Sum(nil))
-	w.Header().Add("Set-Cookie", (&http.Cookie{Name: tokenViewCookieName, Value: value, Path: "/server/preferences/tokens", MaxAge: 60, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}).String())
+	_, _ = mac.Write([]byte(claim))
+	value := claim + "." + hex.EncodeToString(mac.Sum(nil))
+	secure := resolver == nil || resolver.OverlayOf(r) != OverlayI2P
+	w.Header().Add("Set-Cookie", (&http.Cookie{Name: tokenViewCookieName, Value: value, Path: path, MaxAge: 60, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode}).String())
+}
+
+func consumeTokenViewCookie(ctx context.Context, database db.Handle, keys *security.SecretKeyring, value string) (string, error) {
+	index := strings.LastIndexByte(value, '.')
+	if index <= 0 {
+		return "", nil
+	}
+	provided, err := hex.DecodeString(value[index+1:])
+	if err != nil || len(provided) != sha256.Size {
+		return "", nil
+	}
+	claim := value[:index]
+	current, previous := keys.CookieKeys()
+	valid := false
+	for _, key := range [][]byte{current, previous} {
+		if len(key) == 0 {
+			continue
+		}
+		mac := hmac.New(sha256.New, key)
+		_, _ = mac.Write([]byte(claim))
+		if subtle.ConstantTimeCompare(provided, mac.Sum(nil)) == 1 {
+			valid = true
+		}
+	}
+	if !valid {
+		return "", nil
+	}
+	parts := strings.Split(claim, ".")
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" {
+		return "", nil
+	}
+	expires, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || expires < time.Now().Unix() {
+		return "", nil
+	}
+	consumed, err := db.ConsumeTokenViewNonce(ctx, database, parts[1], expires)
+	if err != nil || !consumed {
+		return "", err
+	}
+	return parts[0], nil
 }
 
 func verifyTokenViewCookie(keys *security.SecretKeyring, value string) string {
@@ -780,23 +835,29 @@ func verifyTokenViewCookie(keys *security.SecretKeyring, value string) string {
 	if err != nil || len(provided) != sha256.Size {
 		return ""
 	}
-	card := value[:index]
+	claim := value[:index]
 	current, previous := keys.CookieKeys()
 	for _, key := range [][]byte{current, previous} {
 		if len(key) == 0 {
 			continue
 		}
 		mac := hmac.New(sha256.New, key)
-		_, _ = mac.Write([]byte(card))
+		_, _ = mac.Write([]byte(claim))
 		if subtle.ConstantTimeCompare(provided, mac.Sum(nil)) == 1 {
-			return card
+			parts := strings.Split(claim, ".")
+			if len(parts) == 3 {
+				if expires, parseErr := strconv.ParseInt(parts[2], 10, 64); parseErr == nil && expires >= time.Now().Unix() {
+					return parts[0]
+				}
+			}
 		}
 	}
 	return ""
 }
 
-func clearTokenViewCookie(w http.ResponseWriter) {
-	w.Header().Add("Set-Cookie", (&http.Cookie{Name: tokenViewCookieName, Value: "", Path: "/server/preferences/tokens", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}).String())
+func clearTokenViewCookie(w http.ResponseWriter, r *http.Request, resolver *ProxyResolver, path string) {
+	secure := resolver == nil || resolver.OverlayOf(r) != OverlayI2P
+	w.Header().Add("Set-Cookie", (&http.Cookie{Name: tokenViewCookieName, Value: "", Path: path, MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode}).String())
 }
 
 func (fd *frontendDeps) refreshProjectSecretKeys(r *http.Request) error {

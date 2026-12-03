@@ -2,7 +2,7 @@
 // SERVICE" for the install/uninstall/disable logic, the confirmation
 // prompt, and the "Service Help Output" block reproduced below, and
 // PART 24 "SERVICE SUPPORT" for the per-init-system templates. The
-// platform work itself lives in src/service.
+// platform work itself lives in src/svcmgr.
 package main
 
 import (
@@ -12,7 +12,7 @@ import (
 
 	"github.com/apimgr/shortner/src/common/pidfile"
 	"github.com/apimgr/shortner/src/paths"
-	"github.com/apimgr/shortner/src/service"
+	"github.com/apimgr/shortner/src/svcmgr"
 )
 
 // projectOrg is the user-facing organization from IDEA.md "Project
@@ -26,7 +26,7 @@ const serviceAppName = "Shortner"
 // detectServiceManager returns the service manager currently supervising
 // this process, used to decide daemonization behavior (see
 // shouldDaemonize). It answers "who started me", which is a different
-// question from src/service's Detect(), which answers "what would I
+// question from src/svcmgr's Detect(), which answers "what would I
 // install into".
 func detectServiceManager() string {
 	ppid := os.Getppid()
@@ -79,14 +79,14 @@ func detectServiceManager() string {
 	return "manual"
 }
 
-// serviceParams builds the src/service parameters from the resolved
+// serviceParams builds the src/svcmgr parameters from the resolved
 // runtime paths and the frozen project identifiers.
-func serviceParams(p paths.Paths) service.Params {
+func serviceParams(p paths.Paths) svcmgr.Params {
 	binary := p.Binary
 	if exe, err := os.Executable(); err == nil && exe != "" {
 		binary = exe
 	}
-	return service.Params{
+	return svcmgr.Params{
 		InternalName: paths.InternalName,
 		InternalOrg:  paths.InternalOrg,
 		ProjectName:  paths.ProjectName,
@@ -102,7 +102,7 @@ func serviceParams(p paths.Paths) service.Params {
 		PIDFile:      p.PIDFile,
 		// PART 23 "Service Installation Logic" step 2: select the user
 		// manager only where the platform defines a user-service path.
-		UserLevel: !service.IsElevated() && service.UserServiceSupported(service.Detect()),
+		UserLevel: !svcmgr.IsElevated() && svcmgr.UserServiceSupported(svcmgr.Detect()),
 	}
 }
 
@@ -112,7 +112,7 @@ func printServiceHelp(p paths.Paths) {
 	fmt.Println(cliT("cli.service.help"))
 
 	params := serviceParams(p)
-	mgr, err := service.New(params)
+	mgr, err := svcmgr.New(params)
 	if err != nil {
 		fmt.Println(cliTF("cli.service.not_installed", map[string]string{"state": cliT("cli.service.stopped"), "auto_start": cliT("cli.service.disabled")}))
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": paths.ProjectName, "error": err.Error()}))
@@ -159,22 +159,22 @@ func serviceNeedsPrivilege(command string) bool {
 // cannot escalate, and otherwise ask before re-executing elevated.
 // It returns true when the caller should continue in this process.
 func ensureServicePrivilege(binaryName string, userLevel bool) (bool, int) {
-	if service.IsElevated() || userLevel {
+	if svcmgr.IsElevated() || userLevel {
 		return true, 0
 	}
 	action := "Service management"
 
-	if !service.CanEscalate() {
-		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": (&service.NoEscalationError{Action: action}).Error()}))
+	if !svcmgr.CanEscalate() {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": (&svcmgr.NoEscalationError{Action: action}).Error()}))
 		return false, 1
 	}
-	if runtime.GOOS == "windows" && !service.WindowsInteractiveDesktop() {
+	if runtime.GOOS == "windows" && !svcmgr.WindowsInteractiveDesktop() {
 		answer, err := promptLine(cliT("cli.prompt.windows_runas"))
 		if err != nil || !isAffirmative(answer) {
 			fmt.Fprintln(os.Stderr, cliT("cli.service.runas_declined"))
 			return false, 1
 		}
-		if err := service.ExecElevatedWithRunas(os.Args[1:]); err != nil {
+		if err := svcmgr.ExecElevatedWithRunas(os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return false, 1
 		}
@@ -192,7 +192,7 @@ func ensureServicePrivilege(binaryName string, userLevel bool) (bool, int) {
 		return false, 1
 	}
 
-	if err := service.ExecElevated(os.Args[1:]); err != nil {
+	if err := svcmgr.ExecElevated(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return false, 1
 	}
@@ -214,7 +214,7 @@ func runService(binaryName string, p paths.Paths, command string) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.service.unknown", map[string]string{"binary_name": binaryName, "command": command}))
 		return 1
 	}
-	if command == "--install" && !service.IsElevated() && !service.UserServiceSupported(service.Detect()) {
+	if command == "--install" && !svcmgr.IsElevated() && !svcmgr.UserServiceSupported(svcmgr.Detect()) {
 		if _, err := fmt.Fprintln(os.Stdout, cliTF("cli.no_user_service", map[string]string{"command": binaryName + " --daemon"})); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
@@ -237,7 +237,7 @@ func runService(binaryName string, p paths.Paths, command string) int {
 		return 1
 	}
 
-	mgr, err := service.New(params)
+	mgr, err := svcmgr.New(params)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
@@ -276,9 +276,9 @@ func serviceAction(binaryName, pastTense string, action func() error) int {
 // runServiceInstall performs PART 23 "Service Installation Logic": prepare
 // the system account and runtime paths before writing service files, then
 // enable auto-start and start the service.
-func runServiceInstall(binaryName string, mgr service.Manager, params service.Params) int {
+func runServiceInstall(binaryName string, mgr svcmgr.Manager, params svcmgr.Params) int {
 	if !params.UserLevel {
-		uid, err := service.CreateServiceAccount(params)
+		uid, err := svcmgr.CreateServiceAccount(params)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
@@ -296,7 +296,7 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
-		if err := service.SetRuntimeOwnership(params, uid); err != nil {
+		if err := svcmgr.SetRuntimeOwnership(params, uid); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
@@ -314,12 +314,12 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
-		if err := service.EnforceRuntimeModes(params, false); err != nil {
+		if err := svcmgr.EnforceRuntimeModes(params, false); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
 	}
-	if err := service.Install(mgr); err != nil {
+	if err := svcmgr.Install(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
@@ -338,8 +338,8 @@ func runServiceInstall(binaryName string, mgr service.Manager, params service.Pa
 
 // runServiceDisable performs PART 23 "Service Disable Logic": stop and
 // disable only — the service file, config, data, and user all stay.
-func runServiceDisable(binaryName string, mgr service.Manager) int {
-	if err := service.Disable(mgr); err != nil {
+func runServiceDisable(binaryName string, mgr svcmgr.Manager) int {
+	if err := svcmgr.Disable(mgr); err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
@@ -362,8 +362,8 @@ func confirmUninstall(binaryName string) bool {
 
 // runServiceUninstall performs PART 23 "Service Uninstall Logic" steps
 // 1-6. The confirmation gate has already been passed by this point.
-func runServiceUninstall(binaryName string, mgr service.Manager, params service.Params) int {
-	result, err := service.Uninstall(mgr, params)
+func runServiceUninstall(binaryName string, mgr svcmgr.Manager, params svcmgr.Params) int {
+	result, err := svcmgr.Uninstall(mgr, params)
 	for _, path := range result.RemovedPaths {
 		fmt.Println(cliTF("cli.service.removed_path", map[string]string{"path": path}))
 	}

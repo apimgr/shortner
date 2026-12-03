@@ -101,3 +101,17 @@ func TestPurgeIdleOwnersOnlyWithoutResources(t *testing.T) {
 		t.Errorf("disabled purge = (%d, %v), want (0, nil)", removed, err)
 	}
 }
+
+func TestConsumeTokenViewNonceIsOneUse(t *testing.T) {
+	sqlDB := openTestDB(t)
+	ctx := context.Background()
+	expires := time.Now().Add(time.Minute).Unix()
+	consumed, err := ConsumeTokenViewNonce(ctx, sqlDB, "nonce-one", expires)
+	if err != nil || !consumed {
+		t.Fatalf("first consume = %v, %v; want true, nil", consumed, err)
+	}
+	consumed, err = ConsumeTokenViewNonce(ctx, sqlDB, "nonce-one", expires)
+	if err != nil || consumed {
+		t.Fatalf("second consume = %v, %v; want false, nil", consumed, err)
+	}
+}
