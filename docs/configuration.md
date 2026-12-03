@@ -759,7 +759,7 @@ address in those events.
 Analytics is disabled when `server.tracking.type` is empty or `none`. Supported
 providers are `google`, `matomo`, `piwik`, `owa`, `fathom`, `plausible`,
 `umami`, `simple`, and `cloudflare`. `matomo`, `piwik`, `owa`, and `umami`
-require an HTTPS URL; `fathom` and `plausible` accept one for self-hosting.
+require a valid URL; `fathom` and `plausible` accept an optional valid URL for self-hosting.
 The configured analytics description and provider appear on the privacy page.
 Tracking scripts load only after analytics consent and never on Tor or I2P
 requests. Provider hosts are added to CSP without relaxing its baseline.
