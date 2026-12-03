@@ -491,10 +491,11 @@ without UTF-8 get an ASCII symbol set automatically.
     Native GUI support is built with `-tags gui` on Linux, macOS, and
     Windows using the pure-Go `gogpu/ui` toolkit. BSD builds use the TUI.
     The GUI supports setup, link creation, public link listing, lookup,
-    update, deletion, click statistics, and server health. Other client
-    configuration and update controls remain available through the CLI/TUI;
-    full GUI parity and native screen-reader support are not currently
-    available; use the CLI or TUI for those controls.
+    update, deletion, click statistics, and server health. Every GUI function
+    is also available through the CLI/TUI. While `gogpu/ui` has no native
+    accessibility bridge, the GUI is optional and is never the only way to
+    use a feature. For screen readers, use the TUI (`display.mode: tui` in
+    `cli.yml`) or CLI; there is no UI-mode flag.
 
 The server publishes `https://csj.lol/api/autodiscover` and serves
 operator-provisioned client binaries from `{data_dir}/cli/` by default. Set
