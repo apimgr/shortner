@@ -167,9 +167,13 @@ overrides it, and service-managed or container starts remain in the foreground.
 `server.pidfile` defaults to `true` and controls the server's own PID-file
 check and lifecycle outside containers. Containers and Windows skip PID files
 regardless of this setting; `server.pidfile: false` also skips them on hosts.
-In dual-port mode the first listener serves HTTP (including ACME HTTP-01
-challenges) and the second serves HTTPS; the startup banner prints both
-URLs. A single port of `443` enables TLS automatically. With a single
+In dual-port mode, the first listener redirects requests to the second with
+`308 Permanent Redirect`, preserving the method, path, and query. ACME
+HTTP-01 challenges and requests from loopback peers stay on HTTP for
+validation and local health checks. Redirect hosts are limited to the
+resolved FQDN and configured `DOMAIN` values; other `Host` values fall back
+to the resolved FQDN. The startup banner prints both URLs. A single port of
+`443` enables TLS automatically. With a single
 non-443 port, set `server.ssl.enabled: true` to serve HTTPS on that port.
 Manual certificate paths override automatic certificate selection and are
 resolved relative to the configuration directory unless absolute:
@@ -487,6 +491,7 @@ server:
     key: ""
     min_version: "TLS1.2"
     letsencrypt:
+      domains: []
       dns_provider: ""
       dns_credentials: {}
 ```
