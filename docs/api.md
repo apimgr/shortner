@@ -617,6 +617,11 @@ Server-rendered HTML. Every one of these works with JavaScript disabled.
 | `GET https://csj.lol/api/autodiscover` | Server and available CLI update metadata |
 | `GET https://csj.lol/cli/binaries/{project}-cli-{os}-{arch}` | Download a verified CLI build from `{data_dir}/cli/` (public unless `cli.binary_download.require_auth` is enabled) |
 
+The DPO JSON response always includes `privacy_url`. It is an absolute URL
+built from the request's resolved origin, including the configured FQDN
+fallbacks; it is `null` when no origin resolves. The HTML page keeps its
+privacy link root-relative at `/server/privacy`.
+
 Some routes are conditionally mounted. The root `/healthz` alias requires
 `server.healthz.root.enabled`; `/server/ccpa` requires
 `server.privacy.data.sold`; and `/server/dpo` requires compliance settings or a

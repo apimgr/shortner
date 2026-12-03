@@ -172,7 +172,7 @@ drop-ins split larger configurations. Key flags (see `shortner --help`):
 | `--address` | bind address (default `[::]`, dual-stack; `0.0.0.0` is IPv4-only) |
 | `--port` | bind port |
 | `--baseurl` | URL path prefix for every server route (default `/`) |
-| `--mode` | `production` (default) or `development` |
+| `--mode` | `production` (default), `development`, or `debug` |
 | `--debug` | verbose debug output |
 
 ### Environment variables

@@ -57,22 +57,23 @@ Mode and debug are two orthogonal settings.
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| Mode | `production`, `development` | `production` |
+| Mode | `production`, `development`, `debug` | `production` |
 | Debug | boolean | `false` |
 
 Resolution order:
 
-- **Mode**: `--mode` flag → `MODE` environment variable → `production`.
+- **Mode**: `--mode` flag → `MODE` environment variable → `server.mode` →
+  `production`.
 - **Debug**: `--debug` flag → `DEBUG` environment variable → the
-  `--mode debug` alias → `false`.
+  `--mode debug` default → `false`.
 
-`--mode debug` (or `MODE=debug`) is an alias that expands to development
-mode *with* debug enabled. An explicit `--debug` or `DEBUG` still wins over
-that alias, so `MODE=debug DEBUG=false` gives you debug mode with debug
-output off.
+`debug` is a distinct application mode, not an alias for development. It
+defaults debug diagnostics on. An explicit `--debug` or non-empty `DEBUG`
+still wins, so `MODE=debug DEBUG=false` keeps debug mode while disabling
+debug endpoints.
 
-That yields four operational states: production, production with debug,
-development, and development with debug.
+The six mode/debug combinations are production, development, and debug, each
+with debug diagnostics off or on.
 
 Boolean values everywhere in the configuration — environment variables,
 YAML, and flags — go through one shared parser, so `yes`, `on`, `1`,
@@ -951,6 +952,10 @@ Valid branches are `stable`, `beta`, and `devel`. With `auto_install`
 off — the default — the `update_check` task only notifies. `defer_days`
 (0–365) makes the scheduled check ignore releases younger than that many
 days; an explicit `shortner --update` bypasses the defer window.
+The `devel` channel ignores `defer_days`; its nightly release is newer only
+when its `published_at` is more than one hour after the running release's
+publication time, or the binary's embedded build epoch when release metadata
+is unavailable.
 With automatic installation enabled, only a Unix server started as root
 stages an update as its service user and exits with status 75 so a supported
 supervisor restarts it. Root then fetches the release checksum again before

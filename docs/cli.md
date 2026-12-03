@@ -133,6 +133,11 @@ A bare `--update` means `yes`. `--maintenance update` is an alias.
 | `beta` | Prerelease tags |
 | `devel` | The rolling `devel` tag, rebuilt each night |
 
+For `devel`, the candidate must be published more than one hour after the
+running release's publication time, or the embedded build epoch when the
+running release has no matching metadata. `defer_days` applies only to
+scheduled `stable` and `beta` checks.
+
 `daily`, `rolling`, `dev`, and `development` are accepted aliases and are
 saved as `devel`.
 
@@ -396,7 +401,7 @@ and it exits with a usage error rather than hanging.
 | `--server URL` | Server base URL |
 | `--token TOKEN` | API token for ownership operations |
 | `--token-file FILE` | Read the token from a file |
-| `--config NAME` | Config profile name (default `cli`) |
+| `--config PATH` | Config profile or YAML file path (default `{config_dir}/cli.yml`) |
 | `--output {table,json,yaml,plain,csv}` | Output format |
 | `--quiet` | Suppress non-essential output |
 | `--verbose` | Show additional detail |
@@ -405,6 +410,14 @@ and it exits with a usage error rather than hanging.
 `SHELL` is optional for both `--shell` forms — it is auto-detected from
 `$SHELL`. Supported shells: `bash`, `zsh`, `fish`, `sh`, `dash`, `ksh`,
 `powershell`, `pwsh`.
+
+Relative `--config` values resolve under the CLI config directory. Absolute
+paths and `~/...` paths may select an existing file elsewhere; those files
+are read-only, must not be group/other-writable on Unix, and are never used
+to create directories. A credential-bearing file readable by group/others
+produces one warning. `logging.file` may select an absolute path when its
+parent already exists and is writable; otherwise the CLI warns and uses its
+default log file.
 
 ### Client Commands
 
