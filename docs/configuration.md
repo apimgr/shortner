@@ -714,6 +714,7 @@ ban. Rejected submissions are logged with only the reason and client IP.
 ```yaml
 server:
   privacy:
+    hash_report_ips: true
     data:
       sold: false
       stored_on_server: true
