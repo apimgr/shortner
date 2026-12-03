@@ -44,19 +44,28 @@ protocol revision `2026-07-28`; OAuth is not implemented. See
 [`/server/help/mcp`](https://csj.lol/server/help/mcp) for client
 setup and the live public tool list.
 
-GraphQL exposes `link(slug: String!)`, paginated `links(limit, offset)`, and
-`linkStats(slug: String!)`, plus query fields for the documented read-only
-REST operations. REST-backed fields use the operation ID from the OpenAPI
-spec and return the REST response as a JSON value. For example:
+GraphQL exposes one typed query field for each public read operation. Field
+names come from the OpenAPI operation IDs with a leading `get`, `list`,
+`read`, or `fetch` removed; path and query parameters become typed arguments.
+REST-backed fields return the `data` payload, without the REST success envelope.
+For example:
 
 ```graphql
 {
-  getHealth(api_version: "v1")
+  links(apiVersion: "v1", limit: 10, page: 1) {
+    data { shortCode shortUrl destinationUrl }
+  }
+  health(apiVersion: "v1") {
+    status
+    checks { name status message }
+    stats { name value }
+  }
 }
 ```
 
-The schema has no mutation fields. The preference-sync import GET route is
-excluded because it changes cookies. GraphQL requests are limited to 100
+The schema has no mutation fields. Binary, service-authenticated, internal,
+and cookie-changing reads are excluded. REST failures appear as GraphQL errors
+with the REST code and HTTP status in `extensions`. GraphQL requests are limited to 100
 field and fragment-spread nodes; use REST for create, update, and delete
 operations.
 

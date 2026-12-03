@@ -12,6 +12,7 @@
 ## CRITICAL - ALWAYS DO
 - Validate inputs and use consistent error, cache, database, security, and audit patterns.
 - Use transactional, additive migrations that preserve existing user data.
+- After schema creation and updates, verify every declared table and column; a missing element marks the affected database anomalous and gates its writes. Never identify corruption by parsing driver error text.
 - Auto-enable Tor when available; compute I2P's default from the host/container context in PART 31.2.
 - Protect credentials and tokens in logs and errors; retain security auditability.
 - Keep the built-in scheduler responsible for periodic work.

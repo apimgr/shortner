@@ -14,6 +14,8 @@
 - Validate requests and return the exact error/status formats required by PART 14.
 - Keep reporting media types specific: `csp` accepts `application/csp-report` and `application/reports+json`; `error` accepts `application/json`; `nel`, `default`, `deprecation`, `intervention`, and `crash` accept `application/reports+json`. Expose the parameterized route and all seven names in OpenAPI.
 - Keep REST, GraphQL, Swagger UI/spec, and documented API surfaces synchronized.
+- Derive one query-only GraphQL field per public, non-binary, non-internal, non-service-authenticated OpenAPI GET; use lowerCamel operation IDs with read verbs removed unless that collides, typed lowerCamel arguments/results, no REST success envelope, and REST `code` plus HTTP `status` error extensions.
+- Keep every project-defined public read's GraphQL field (or its explicit exclusion reason) in IDEA.md's API route inventory; verify generated SDL against the OpenAPI read set.
 - Every GET route also accepts HEAD with the same resolution, authentication, redirect, status, and representation headers, but no body or product-state/cookie/build-purge side effects. Include HEAD in Allow and CORS method lists.
 - Report each enabled GeoIP database independently, including city IPv4 and IPv6, and report `cve_nvd` plus optional `trivy_db`. Missing GeoIP and other fail-open enrichment data is `degraded`; CVE data with no valid copy is `error`. Stale last-good data or update failures are `degraded`.
 - `features.geoip` is always the literal string `active`; dataset availability appears only in `checks.geoip_*`.
