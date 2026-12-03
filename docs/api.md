@@ -534,12 +534,17 @@ See [Integrations](integrations.md#metrics).
 POST https://csj.lol/api/v1/server/reports/{name}
 ```
 
-`{name}` is `csp`, `nel`, or `default`; the browser reporting headers resolve
-these names to their concrete URLs.
+`{name}` is `csp`, `nel`, `default`, `deprecation`, `intervention`, `crash`,
+or `error`; the browser reporting headers resolve `default` and `nel` to
+their concrete URLs. CSP accepts `application/csp-report` and
+`application/reports+json`; error accepts `application/json`; other routes
+accept `application/reports+json`.
 
 Receives Content Security Policy violation reports, Network Error Logging
-reports, and the default reporting group. These are unauthenticated by
-necessity — the browser sends them.
+reports and other browser reporting types. These are unauthenticated by
+necessity — the browser sends them. Audit events hash report IP addresses
+with a daily rotating salt by default; `server.privacy.hash_report_ips: false`
+opts into recording the raw address.
 
 Accepted report requests return `204 No Content` with an empty body. A
 request over either per-IP weighted limit returns `429 Too Many Requests`

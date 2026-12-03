@@ -750,6 +750,10 @@ server:
 Setting `data.sold: true` routes the `/server/ccpa` page and swaps in the
 alternate consent message.
 
+`hash_report_ips` defaults to `true` and hashes IP addresses in browser-report
+audit events with a daily rotating salt. Set it to `false` to record the raw
+address in those events.
+
 ## Compliance
 
 ```yaml
