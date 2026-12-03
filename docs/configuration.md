@@ -128,7 +128,9 @@ server:
 ```
 
 Language selection follows `?lang=`, the explicit `lang` cookie,
-`Accept-Language`, then the configured default. A supported `?lang=` choice
+best supported `Accept-Language` match, then the configured default.
+Unsupported selections fall back to `server.i18n.default_language` (English
+unless configured otherwise). A supported `?lang=` choice
 and an explicit selection in `/server/preferences` write the one-year
 cookie; automatic detection does not. `/server/preferences/sync` can carry
 theme, language, and application preference cookies to another device, but
@@ -361,8 +363,10 @@ shared counters. See
 ### Log configuration
 
 Each named log inherits `custom`, `rotate`, and `keep` from `server.logs.defaults`.
-Per-kind values override those defaults. Log filenames are inferred from the
-kind and are not configurable. The access log supports `apache`, `nginx`, and
+Per-kind values override those defaults. The audit filename defaults to
+`audit.log`; `server.logs.audit.filename` may select a single safe filename
+(1–64 ASCII letters, digits, dots, underscores, or hyphens, starting with a
+letter or digit). It cannot contain a path. The access log supports `apache`, `nginx`, and
 `json` formats.
 
 ```yaml
@@ -382,6 +386,7 @@ server:
       format: text
     audit:
       enabled: true
+      filename: audit.log
       format: json
       rotate: daily
       compress: false
@@ -1040,8 +1045,10 @@ Allowlist and permanent block entries accept `cidr` and an optional
 
 `blocklists` always includes the built-in `firehol_level1` IP feed. Add
 operator feeds under `extra_sources`; each requires a unique lowercase
-`id`, a `type` of `ip` or `domain`, an HTTPS `url`, and an optional
-`enabled` flag (default true). Files are stored under
+`id`, a `type` of `ip` or `domain`, an HTTPS `url`, an optional `format`
+(`auto`, `plain`, `cidr`, or `hosts`; default `auto`), and an optional
+`enabled` flag (default true). `hosts` is valid only for IP sources and reads
+the first field as an address, ignoring hostnames. Files are stored under
 `{data_dir}/security/blocklists/`, validated before atomic replacement, and
 kept at their last good copy when an update fails, and the check reports
 degraded while serving that copy. Feeds older than 72 hours are also degraded
