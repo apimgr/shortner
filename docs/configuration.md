@@ -754,6 +754,27 @@ alternate consent message.
 audit events with a daily rotating salt. Set it to `false` to record the raw
 address in those events.
 
+## Analytics Tracking
+
+Analytics is disabled when `server.tracking.type` is empty or `none`. Supported
+providers are `google`, `matomo`, `piwik`, `owa`, `fathom`, `plausible`,
+`umami`, `simple`, and `cloudflare`. `matomo`, `piwik`, `owa`, and `umami`
+require an HTTPS URL; `fathom` and `plausible` accept one for self-hosting.
+The configured analytics description and provider appear on the privacy page.
+Tracking scripts load only after analytics consent and never on Tor or I2P
+requests. Provider hosts are added to CSP without relaxing its baseline.
+
+```yaml
+server:
+  tracking:
+    type: plausible
+    id: example.com
+    url: ""
+```
+
+The `server.privacy.cookies.analytics.enabled` setting controls whether the
+analytics category is offered; visitor consent controls whether tracking runs.
+
 ## Compliance
 
 ```yaml

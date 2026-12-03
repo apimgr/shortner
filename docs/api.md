@@ -553,6 +553,10 @@ both limits. Unsupported media types return `415`.
 Nothing the caller sent is ever echoed back, so the endpoints cannot be used
 as an open reflector.
 
+`GET /server/tracking.js` serves the configured provider bootstrap only when
+analytics consent is present. It returns `404` when tracking is disabled,
+consent is absent, or the request arrives over Tor or I2P.
+
 ## Web Interface Routes
 
 Server-rendered HTML. Every one of these works with JavaScript disabled.
