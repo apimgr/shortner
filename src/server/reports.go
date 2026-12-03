@@ -9,7 +9,9 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,10 +31,11 @@ const maxReportBody = 64 << 10
 
 // reportDeps carries what the report endpoints need.
 type reportDeps struct {
-	cfg      *config.Config
-	resolver *ProxyResolver
-	audit    *applog.AuditLogger
-	limiter  *reportLimiter
+	cfg           *config.Config
+	resolver      *ProxyResolver
+	audit         *applog.AuditLogger
+	limiter       *reportLimiter
+	installSecret string
 }
 
 type reportLimiterOptions struct {
@@ -48,14 +51,15 @@ func newReportDeps(cfg *config.Config, resolver *ProxyResolver, audit *applog.Au
 		option = options[0]
 	}
 	return &reportDeps{
-		cfg:      cfg,
-		resolver: resolver,
-		audit:    audit,
-		limiter:  newReportLimiter(cfg.Web.Reports, option),
+		cfg:           cfg,
+		resolver:      resolver,
+		audit:         audit,
+		limiter:       newReportLimiter(cfg.Web.Reports, option),
+		installSecret: option.secret,
 	}
 }
 
-// registerReportRoutes mounts the three report groups under the versioned
+// registerReportRoutes mounts the browser-report routes under the versioned
 // API subtree. They are POST-only and unauthenticated by design — the
 // browser sends them with no credentials.
 func (rd *reportDeps) registerReportRoutes(r chi.Router) {
@@ -71,7 +75,7 @@ func (rd *reportDeps) handler(group string) http.HandlerFunc {
 		if routeGroup == "" {
 			routeGroup = chi.URLParam(r, "name")
 		}
-		if routeGroup != "csp" && routeGroup != "nel" && routeGroup != "default" {
+		if !validReportRoute(routeGroup) {
 			sendError(w, r, apperr.New(apperr.CodeNotFound))
 			return
 		}
@@ -86,21 +90,36 @@ func (rd *reportDeps) handler(group string) http.HandlerFunc {
 		}
 
 		mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		expectedMediaType := "application/reports+json"
-		if routeGroup == "csp" {
-			expectedMediaType = "application/csp-report"
-		}
-		if mediaErr != nil || mediaType != expectedMediaType {
+		if mediaErr != nil || !validReportMediaType(routeGroup, mediaType) {
 			sendError(w, r, apperr.New(apperr.CodeUnsupportedMediaType))
 			return
 		}
 
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxReportBody))
 		if err == nil && len(body) > 0 {
-			rd.record(routeGroup, ip, body)
+			rd.record(routeGroup, mediaType, ip, body)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func validReportRoute(name string) bool {
+	switch name {
+	case "csp", "nel", "default", "deprecation", "intervention", "crash", "error":
+		return true
+	default:
+		return false
+	}
+}
+
+func validReportMediaType(route, mediaType string) bool {
+	if route == "csp" {
+		return mediaType == "application/csp-report" || mediaType == "application/reports+json"
+	}
+	if route == "error" {
+		return mediaType == "application/json"
+	}
+	return mediaType == "application/reports+json"
 }
 
 // cspReportEnvelope is the legacy `application/csp-report` shape.
@@ -127,44 +146,61 @@ type reportsJSONEntry struct {
 // of structural fields below is kept: a report body is attacker-supplied
 // (any page can be made to violate a policy), so nothing else from it is
 // ever persisted or logged.
-func (rd *reportDeps) record(group, ip string, body []byte) {
+func (rd *reportDeps) record(group, mediaType, ip string, body []byte) {
 	if rd.audit == nil {
 		return
 	}
 
-	details := map[string]any{"group": group}
-	event := "security.report_received"
+	details := map[string]any{}
+	event := "security.browser_report"
+	reportCount := 0
 
 	var legacy cspReportEnvelope
 	if err := json.Unmarshal(body, &legacy); err == nil && legacy.CSPReport.ViolatedDirective != "" {
 		event = "security.csp_violation"
-		details["violated_directive"] = legacy.CSPReport.ViolatedDirective
-		details["effective_directive"] = legacy.CSPReport.EffectiveDirective
-		details["blocked_uri"] = legacy.CSPReport.BlockedURI
-		details["disposition"] = legacy.CSPReport.Disposition
+		reportCount = 1
+		details["violated_directive"] = directiveToken(legacy.CSPReport.ViolatedDirective)
+		details["blocked_uri"] = sanitizeBlockedURI(legacy.CSPReport.BlockedURI)
 	} else {
 		var modern []reportsJSONEntry
 		if err := json.Unmarshal(body, &modern); err == nil && len(modern) > 0 {
-			types := make([]string, 0, len(modern))
+			reportCount = len(modern)
 			for _, entry := range modern {
-				types = append(types, entry.Type)
 				if entry.Type == "csp-violation" {
 					event = "security.csp_violation"
-					if v, ok := entry.Body["effectiveDirective"].(string); ok {
-						details["effective_directive"] = v
+					v, ok := entry.Body["violatedDirective"].(string)
+					if !ok {
+						v, ok = entry.Body["effectiveDirective"].(string)
+					}
+					if ok {
+						details["violated_directive"] = directiveToken(v)
 					}
 					if v, ok := entry.Body["blockedURL"].(string); ok {
-						details["blocked_uri"] = v
-					}
-				}
-				if entry.Type == "network-error" {
-					if v, ok := entry.Body["type"].(string); ok {
-						details["network_error"] = v
+						details["blocked_uri"] = sanitizeBlockedURI(v)
 					}
 				}
 			}
-			details["types"] = types
+		} else if mediaType == "application/json" {
+			var single map[string]any
+			if err := json.Unmarshal(body, &single); err != nil || len(single) == 0 {
+				return
+			}
+			reportCount = 1
+		} else {
+			return
 		}
+	}
+	if reportCount == 0 {
+		return
+	}
+	if event == "security.browser_report" {
+		details["route"] = group
+		details["media_type"] = mediaType
+		details["report_count"] = reportCount
+	}
+	loggedIP := ip
+	if rd.cfg.Server.Privacy.HashReportIPs {
+		loggedIP = security.DailyReportIPHash(rd.installSecret, ip, time.Now())
 	}
 
 	_ = rd.audit.Write(applog.Entry{
@@ -172,21 +208,54 @@ func (rd *reportDeps) record(group, ip string, body []byte) {
 		Event:    event,
 		Category: "security",
 		Severity: applog.SeverityWarn,
-		Actor:    applog.Actor{IP: ip},
+		Actor:    applog.Actor{IP: loggedIP},
 		Details:  details,
 		Result:   applog.ResultSuccess,
 	})
 }
 
-// reportLimiter applies the two simultaneous weighted windows required by
-// AI.md PART 11 and persists HMAC-keyed snapshots through PART 10.
+func directiveToken(value string) string {
+	fields := strings.Fields(value)
+	if len(fields) == 0 {
+		return "other"
+	}
+	return fields[0]
+}
+
+func sanitizeBlockedURI(value string) string {
+	lower := strings.ToLower(strings.TrimSpace(value))
+	switch lower {
+	case "":
+		return "other"
+	case "inline", "eval", "data:", "blob:", "filesystem:":
+		return lower
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+		return "other"
+	}
+	port := parsed.Port()
+	if port == "80" && parsed.Scheme == "http" || port == "443" && parsed.Scheme == "https" {
+		port = ""
+	}
+	host := parsed.Hostname()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	return parsed.Scheme + "://" + host
+}
+
+// reportLimiter applies one HMAC-keyed token bucket per client IP.
 type reportRateBackend interface {
-	AllowReportRate(minuteKey, burstKey string, minuteLimit, burstLimit int, now time.Time) (bool, int, bool, cache.RateLimitState, cache.RateLimitState)
+	AllowReportTokenBucket(key string, capacity, refillPerMinute int, now time.Time) (bool, int, bool, cache.ReportBucketState)
 }
 
 type reportLimiter struct {
 	perMinute int
-	burst     int
+	capacity  int
 	secret    []byte
 	store     db.Handle
 	backend   reportRateBackend
@@ -210,7 +279,7 @@ func newReportLimiter(cfg config.Reports, options ...reportLimiterOptions) *repo
 	}
 	l := &reportLimiter{
 		perMinute: cfg.RateLimitPerMinute,
-		burst:     cfg.RateLimitPerIPBurst,
+		capacity:  cfg.RateLimitPerIPBurst,
 		secret:    []byte(option.secret),
 		store:     option.store,
 		counters:  map[string]weightedCounter{},
@@ -229,7 +298,7 @@ func newReportLimiter(cfg config.Reports, options ...reportLimiterOptions) *repo
 		} else {
 			now := time.Now().Unix()
 			for _, counter := range stored {
-				if now-counter.WindowStart < int64((2 * time.Minute).Seconds()) {
+				if now-counter.WindowStart < int64((48 * time.Hour).Seconds()) {
 					l.counters[counter.Key] = weightedCounter{count: counter.Count, prevCount: counter.PrevCount, windowStart: counter.WindowStart}
 				}
 			}
@@ -243,36 +312,27 @@ func newReportLimiter(cfg config.Reports, options ...reportLimiterOptions) *repo
 
 // allow counts every attempt in both report windows before deciding.
 func (l *reportLimiter) allow(ip string, now time.Time) (bool, int) {
-	identity := "ip:" + ip
-	minuteKey := security.RateLimitKey(string(l.secret), identity, "reports_minute")
-	burstKey := security.RateLimitKey(string(l.secret), identity, "reports_burst")
+	identity := security.RateLimitKey(string(l.secret), "ip:"+ip, "reports")
+	key := "reports_bucket:" + identity
 	l.mu.Lock()
-	minuteOK, minuteRetry := l.incrementLocked(minuteKey, time.Minute, l.perMinute, now)
-	burstOK, burstRetry := l.incrementLocked(burstKey, 10*time.Second, l.burst, now)
-	l.dirty[minuteKey] = struct{}{}
-	l.dirty[burstKey] = struct{}{}
+	allowed, retryAfter := takeReportToken(l.counters, key, l.capacity, l.perMinute, now)
+	l.dirty[key] = struct{}{}
 	if now.Unix()-l.lastSweep >= 60 {
 		for key, counter := range l.counters {
-			if counter.windowStart+int64((2*time.Minute).Seconds()) < now.Unix() {
+			if counter.windowStart+int64((48*time.Hour).Seconds()) < now.Unix() {
 				delete(l.counters, key)
 				delete(l.dirty, key)
 			}
 		}
 		l.lastSweep = now.Unix()
 	}
-	allowed := minuteOK && burstOK && l.dbReady
-	retryAfter := minuteRetry
-	if burstRetry > retryAfter {
-		retryAfter = burstRetry
-	}
+	allowed = allowed && l.dbReady
 	l.mu.Unlock()
 	if l.backend != nil {
-		if backendAllowed, backendRetry, decided, minuteState, burstState := l.backend.AllowReportRate(minuteKey, burstKey, l.perMinute, l.burst, now); decided {
+		if backendAllowed, backendRetry, decided, state := l.backend.AllowReportTokenBucket(identity, l.capacity, l.perMinute, now); decided {
 			l.mu.Lock()
-			l.counters[minuteKey] = weightedCounter{count: minuteState.Count, prevCount: minuteState.PrevCount, windowStart: minuteState.WindowStart}
-			l.counters[burstKey] = weightedCounter{count: burstState.Count, prevCount: burstState.PrevCount, windowStart: burstState.WindowStart}
-			l.dirty[minuteKey] = struct{}{}
-			l.dirty[burstKey] = struct{}{}
+			l.counters[key] = weightedCounter{count: state.TokensMicro, prevCount: state.RefilledMS, windowStart: now.Unix()}
+			l.dirty[key] = struct{}{}
 			l.mu.Unlock()
 			allowed = backendAllowed
 			if backendRetry > retryAfter {
@@ -290,8 +350,51 @@ func (l *reportLimiter) allow(ip string, now time.Time) (bool, int) {
 	return allowed, retryAfter
 }
 
-func (l *reportLimiter) incrementLocked(key string, window time.Duration, limit int, now time.Time) (bool, int) {
-	return incrementWeighted(l.counters, key, window, limit, now)
+const reportTokenUnit int64 = 1_000_000
+
+func takeReportToken(counters map[string]weightedCounter, key string, capacity, refillPerMinute int, now time.Time) (bool, int) {
+	if capacity <= 0 || refillPerMinute <= 0 {
+		return false, 1
+	}
+	counter, exists := counters[key]
+	if !exists {
+		counter = weightedCounter{}
+	}
+	counter = refillReportTokens(counter, capacity, refillPerMinute, now)
+	allowed := counter.count >= reportTokenUnit
+	retry := 1
+	if allowed {
+		counter.count -= reportTokenUnit
+	} else {
+		deficit := reportTokenUnit - counter.count
+		retry = int((deficit*60 + int64(refillPerMinute)*reportTokenUnit - 1) / (int64(refillPerMinute) * reportTokenUnit))
+		if retry < 1 {
+			retry = 1
+		}
+	}
+	counter.windowStart = now.Unix()
+	counters[key] = counter
+	return allowed, retry
+}
+
+func refillReportTokens(counter weightedCounter, capacity, refillPerMinute int, now time.Time) weightedCounter {
+	nowMS := now.UnixMilli()
+	capMicro := int64(capacity) * reportTokenUnit
+	if counter.windowStart == 0 {
+		counter.count = capMicro
+		counter.prevCount = nowMS
+	}
+	if nowMS > counter.prevCount {
+		refill := (nowMS - counter.prevCount) * int64(refillPerMinute) * reportTokenUnit / 60000
+		counter.count += refill
+		if counter.count >= capMicro {
+			counter.count = capMicro
+			counter.prevCount = nowMS
+		} else if refill > 0 {
+			counter.prevCount += refill * 60000 / (int64(refillPerMinute) * reportTokenUnit)
+		}
+	}
+	return counter
 }
 
 func (l *reportLimiter) persistenceLoop() {
@@ -324,16 +427,17 @@ func (l *reportLimiter) restore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now().Unix()
+	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, counter := range stored {
-		if now-counter.WindowStart >= int64((2 * time.Minute).Seconds()) {
+		if now.Unix()-counter.WindowStart >= int64((48 * time.Hour).Seconds()) {
 			continue
 		}
 		current, ok := l.counters[counter.Key]
 		if !ok || counter.WindowStart > current.windowStart || counter.WindowStart == current.windowStart && counter.Count > current.count {
-			l.counters[counter.Key] = weightedCounter{count: counter.Count, prevCount: counter.PrevCount, windowStart: counter.WindowStart}
+			restored := weightedCounter{count: counter.Count, prevCount: counter.PrevCount, windowStart: counter.WindowStart}
+			l.counters[counter.Key] = refillReportTokens(restored, l.capacity, l.perMinute, now)
 		}
 	}
 	l.dbReady = true

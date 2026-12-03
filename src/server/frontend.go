@@ -33,6 +33,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/apimgr/shortner/src/apperr"
+	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/sanitize"
 	"github.com/apimgr/shortner/src/config"
@@ -170,19 +171,6 @@ const homeResultCookieName = "shortner_home_result"
 type homeResultFlash struct {
 	ShortURL   string `json:"short_url"`
 	OwnerToken string `json:"owner_token"`
-}
-
-type privacyPageContent struct {
-	Sold            bool
-	DataUsage       string
-	DataUsageIfSold string
-}
-
-func (p privacyPageContent) GetDataUsageContent() string {
-	if p.Sold {
-		return p.DataUsageIfSold
-	}
-	return p.DataUsage
 }
 
 // homePageData is the data bound to page/home.tmpl.
@@ -382,11 +370,11 @@ func (fd *frontendDeps) termsHandler(w http.ResponseWriter, r *http.Request) {
 // PART 16 "/server/privacy").
 type privacyPageData struct {
 	Base         PageData
-	Privacy      privacyPageContent
 	Extension    template.HTML
 	ContactEmail string
 
 	DataCollection template.HTML
+	DataUsage      template.HTML
 	DataSecurity   template.HTML
 
 	CookieEssentialEnabled       bool
@@ -395,6 +383,8 @@ type privacyPageData struct {
 	CookiePreferencesDescription string
 	CookieAnalyticsEnabled       bool
 	CookieAnalyticsDescription   string
+	TrackingEnabled              bool
+	TrackingTypeName             string
 
 	Sold               bool
 	CCPAOptedOut       bool
@@ -404,26 +394,82 @@ type privacyPageData struct {
 	DeletionAvailable  bool
 	ThirdPartyServices []config.PrivacyThirdPartyService
 	RetentionPeriod    string
+	OverlayRequest     bool
 }
+
+const privacyDataCollectionText = `**We collect only what is necessary to provide our service:**
+
+**Usage Information (with consent):**
+- Pages visited and features used
+- Browser type and device information
+- Approximate location (country/region from IP, not precise)
+
+**Technical Information:**
+- IP address (for security and abuse prevention)
+- API token identifiers (hashed, never stored in plain text)
+
+**We do NOT collect:**
+- Payment information (unless explicitly required by the service)
+- Precise location data
+- Data from other websites or apps`
+
+const privacyDataUsageText = `**Your data is used solely to:**
+
+- **Provide the service:** Authentication, core functionality
+- **Improve the experience:** Performance optimization, bug fixes, feature improvements
+- **Ensure security:** Prevent abuse, detect fraud, protect the service
+- **Communicate:** Service updates, security alerts, and (with consent) product news
+
+**Your data is NEVER:**
+- Sold to third parties
+- Used for targeted advertising
+- Shared without your explicit consent (except as required by law)`
+
+const privacyDataUsageIfSoldText = `**Your data may be used to:**
+
+- **Provide the service:** Authentication, core functionality
+- **Improve the experience:** Performance optimization, bug fixes, feature improvements
+- **Ensure security:** Prevent abuse, detect fraud, protect the service
+- **Communicate:** Service updates, security alerts, and (with consent) product news
+- **Third-party sharing:** Your data may be shared with or sold to third parties for analytics, advertising, or other purposes as described below
+
+**Your rights:**
+- You can opt out of data sales with the CCPA opt-out on the preferences page at /server/preferences
+- You can delete resources created with your owner token, and request deletion of other data through the privacy contact below
+- See the Your Rights section for details`
+
+const privacyDataSecurityText = `**How we protect your data:**
+
+- All data is stored on our servers (not third-party cloud services unless specified)
+- API tokens are stored as SHA-256 hashes (never in plain text)
+- Regular security audits and updates
+- Access controls and audit logging for operator actions`
 
 func (fd *frontendDeps) privacyHandler(w http.ResponseWriter, r *http.Request) {
 	priv := fd.cfg.Server.Privacy
+	tracking := fd.cfg.Server.Tracking
+	retentionPeriod := priv.Retention.Period.Resolve(langFromContext(r))
+	if retentionPeriod == "" {
+		retentionPeriod = t(r, "privacy.retention.period")
+	}
 
 	data := privacyPageData{
-		Base:         fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "privacy.title"), fd.cfg.Server.Branding.Description),
-		Privacy:      privacyPageContent{Sold: priv.Data.Sold, DataUsage: t(r, "privacy.no_third_party"), DataUsageIfSold: t(r, "privacy.data_sale_body")},
+		Base:         fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "privacy.title"), t(r, "privacy.page_lead")),
 		Extension:    fd.operatorHTML(r, "privacy", fd.operatorVariables(r)),
 		ContactEmail: strings.TrimSpace(fd.cfg.Server.Contact.DPO.Email),
 
-		DataCollection: "",
-		DataSecurity:   "",
+		DataCollection: sanitize.RenderMarkdown(translatedPrivacyText(r, "privacy.default_data_collection", privacyDataCollectionText), r.Host),
+		DataSecurity:   sanitize.RenderMarkdown(translatedPrivacyText(r, "privacy.default_data_security", privacyDataSecurityText)+privacyTransportDisclosure(r), r.Host),
+		DataUsage:      sanitize.RenderMarkdown(privacyUsageContent(r, priv.Data.Sold), r.Host),
 
 		CookieEssentialEnabled:       priv.Cookies.Essential.Enabled,
 		CookieEssentialDescription:   priv.Cookies.Essential.Description,
 		CookiePreferencesEnabled:     priv.Cookies.Preferences.Enabled,
 		CookiePreferencesDescription: priv.Cookies.Preferences.Description,
 		CookieAnalyticsEnabled:       priv.Cookies.Analytics.Enabled,
-		CookieAnalyticsDescription:   priv.Cookies.Analytics.Description,
+		CookieAnalyticsDescription:   priv.GetAnalyticsDescription(),
+		TrackingEnabled:              tracking.Type != "" && tracking.Type != "none",
+		TrackingTypeName:             trackingTypeName(tracking.Type),
 
 		Sold:               priv.Data.Sold,
 		CCPAOptedOut:       hasCCPAOptOut(r),
@@ -432,9 +478,57 @@ func (fd *frontendDeps) privacyHandler(w http.ResponseWriter, r *http.Request) {
 		ExportAvailable:    priv.Retention.ExportAvailable,
 		DeletionAvailable:  priv.Retention.DeletionAvailable,
 		ThirdPartyServices: priv.ThirdParty.Services,
-		RetentionPeriod:    priv.Retention.Period,
+		RetentionPeriod:    retentionPeriod,
+		OverlayRequest:     fd.resolver.IsOverlay(r),
 	}
 	_ = renderPage(w, http.StatusOK, "privacy", data)
+}
+
+func trackingTypeName(trackingType string) string {
+	switch trackingType {
+	case "google":
+		return "Google Analytics"
+	case "matomo":
+		return "Matomo"
+	case "piwik":
+		return "Piwik"
+	case "owa":
+		return "Open Web Analytics"
+	case "fathom":
+		return "Fathom"
+	case "plausible":
+		return "Plausible"
+	case "umami":
+		return "Umami"
+	case "simple":
+		return "Simple Analytics"
+	case "cloudflare":
+		return "Cloudflare Web Analytics"
+	default:
+		return ""
+	}
+}
+
+func privacyUsageContent(r *http.Request, sold bool) string {
+	if sold {
+		return translatedPrivacyText(r, "privacy.data_usage_if_sold", privacyDataUsageIfSoldText)
+	}
+	return translatedPrivacyText(r, "privacy.data_usage", privacyDataUsageText)
+}
+
+func translatedPrivacyText(r *http.Request, key, fallback string) string {
+	value := t(r, key)
+	if value == key || strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func privacyTransportDisclosure(r *http.Request) string {
+	if requestIsHTTPS(r) {
+		return "\n- Connections are encrypted with HTTPS/TLS when the site is served that way"
+	}
+	return "\n- This site is currently served without TLS"
 }
 
 // contactPageData is the data bound to page/contact.tmpl.
@@ -1046,9 +1140,10 @@ const consentCookieName = "cookie_consent"
 
 // consentChoice is the JSON value stored in consentCookieName.
 type consentChoice struct {
-	Essential   bool `json:"essential"`
-	Preferences bool `json:"preferences"`
-	Analytics   bool `json:"analytics"`
+	Essential   bool  `json:"essential"`
+	Preferences bool  `json:"preferences"`
+	Analytics   bool  `json:"analytics"`
+	Timestamp   int64 `json:"timestamp"`
 }
 
 // consentHandler handles the cookie-consent banner's, the preferences
@@ -1060,17 +1155,19 @@ func (fd *frontendDeps) consentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	choice := consentChoice{Essential: true}
+	previous := readConsent(r)
+	previousSet := hasConsentCookie(r)
+	choice := consentChoice{Essential: true, Timestamp: time.Now().Unix()}
 	switch r.FormValue("decision") {
 	case "accept":
-		choice.Preferences = true
+		choice.Preferences = fd.cfg.Server.Privacy.Cookies.Preferences.Enabled
 		choice.Analytics = fd.cfg.Server.Privacy.Cookies.Analytics.Enabled
 	case "custom":
 		// Every boolean source goes through config.IsTruthy, per AI.md
 		// PART 5 "Boolean Parsing" — an unchecked box submits nothing,
 		// which parses as false.
-		choice.Preferences = config.IsTruthy(r.FormValue("preferences"))
-		choice.Analytics = config.IsTruthy(r.FormValue("analytics"))
+		choice.Preferences = config.IsTruthy(r.FormValue("preferences")) && fd.cfg.Server.Privacy.Cookies.Preferences.Enabled
+		choice.Analytics = config.IsTruthy(r.FormValue("analytics")) && fd.cfg.Server.Privacy.Cookies.Analytics.Enabled
 	default:
 		// "decline" (or anything else): essential only.
 	}
@@ -1090,6 +1187,7 @@ func (fd *frontendDeps) consentHandler(w http.ResponseWriter, r *http.Request) {
 			SameSite: http.SameSiteLaxMode,
 			Secure:   secure,
 		})
+		fd.auditConsentChange(r, previous, choice, previousSet)
 	}
 
 	dest := r.FormValue("return_to")
@@ -1100,6 +1198,53 @@ func (fd *frontendDeps) consentHandler(w http.ResponseWriter, r *http.Request) {
 		dest = "/"
 	}
 	http.Redirect(w, r, dest, http.StatusSeeOther)
+}
+
+func (fd *frontendDeps) auditConsentChange(r *http.Request, previous, next consentChoice, previousSet bool) {
+	if fd.audit == nil || previousSet && previous.Essential == next.Essential && previous.Preferences == next.Preferences && previous.Analytics == next.Analytics {
+		return
+	}
+	values := map[string]bool{}
+	if previous.Essential != next.Essential {
+		values["essential"] = next.Essential
+	}
+	if previous.Preferences != next.Preferences {
+		values["preferences"] = next.Preferences
+	}
+	if previous.Analytics != next.Analytics {
+		values["analytics"] = next.Analytics
+	}
+	if !previousSet {
+		values["essential"] = next.Essential
+		values["preferences"] = next.Preferences
+		values["analytics"] = next.Analytics
+	}
+	actor := applog.Actor{Type: "anonymous"}
+	if cookie, ok := ownerTokenCookie(r); ok && fd.ld != nil && fd.ld.sqlDB != nil {
+		if token, err := db.LookupTokenForRateLimit(r.Context(), fd.ld.sqlDB, cookie.Value); err == nil && token.Kind == "primary" {
+			actor.Type = "owner"
+			actor.ID = token.OwnerID
+		}
+	}
+	if fd.resolver != nil {
+		actor.IP = fd.resolver.OverlayClientIdentity(r)
+		if actor.IP == "" {
+			actor.IP = security.AnonymizeIP(fd.resolver.ResolveClientIP(r))
+		}
+	}
+	_ = fd.audit.Write(applog.Entry{
+		Time:     time.Now().UTC(),
+		Event:    "compliance.consent_updated",
+		Category: "compliance",
+		Severity: applog.SeverityInfo,
+		Actor:    actor,
+		Details: map[string]any{
+			"consent_type":   "cookie",
+			"new_value":      values,
+			"policy_version": fd.cfg.Server.Privacy.Consent.Policy.Version,
+		},
+		Result: applog.ResultSuccess,
+	})
 }
 
 // isSafeLocalRedirect reports whether dest is a same-site, path-only

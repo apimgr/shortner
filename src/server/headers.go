@@ -6,6 +6,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -136,7 +137,7 @@ func (hd *headerDeps) apply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if cfg.Web.CSP.Enabled {
-		name, value := hd.buildCSP(r)
+		name, value := hd.buildCSPForConfig(r, cfg)
 		h.Set(name, value)
 	}
 }
@@ -201,7 +202,11 @@ var cspDefaults = []cspDirective{
 // is used when the operator asked for it, and — per "Report-Only Mode" —
 // automatically in development unless `mode: enforce` was set explicitly.
 func (hd *headerDeps) buildCSP(r *http.Request) (string, string) {
-	csp := hd.cfg.Web.CSP
+	return hd.buildCSPForConfig(r, hd.cfg)
+}
+
+func (hd *headerDeps) buildCSPForConfig(r *http.Request, cfg *config.Config) (string, string) {
+	csp := cfg.Web.CSP
 
 	learned := hd.learnedOrigins(r)
 	parts := make([]string, 0, len(cspDefaults)+3)
@@ -218,6 +223,13 @@ func (hd *headerDeps) buildCSP(r *http.Request) (string, string) {
 			}
 			if extra := strings.TrimSpace(csp.Extra(d.name)); extra != "" {
 				value += " " + extra
+			}
+		}
+		if hd.resolver == nil || !hd.resolver.IsOverlay(r) {
+			for _, source := range trackingCSPHosts(cfg.Server.Tracking, d.name) {
+				if !strings.Contains(" "+value+" ", " "+source+" ") {
+					value += " " + source
+				}
 			}
 		}
 		if r.URL.Path == "/server/contact" && (hd.resolver == nil || !hd.resolver.IsOverlay(r)) {
@@ -260,6 +272,62 @@ func (hd *headerDeps) buildCSP(r *http.Request) (string, string) {
 		name = "Content-Security-Policy-Report-Only"
 	}
 	return name, strings.Join(parts, "; ")
+}
+
+func trackingCSPHosts(cfg config.Tracking, directive string) []string {
+	if _, ok := trackerFor(cfg); !ok {
+		return nil
+	}
+	var hosts []string
+	addURL := func(raw string) {
+		parsed, err := url.Parse(raw)
+		if err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			hosts = append(hosts, parsed.Scheme+"://"+parsed.Host)
+		}
+	}
+	switch cfg.Type {
+	case "google":
+		if directive == "script-src" {
+			hosts = append(hosts, "https://www.googletagmanager.com", "https://www.google-analytics.com")
+		}
+		if directive == "connect-src" {
+			hosts = append(hosts, "https://www.google-analytics.com", "https://www.googletagmanager.com")
+		}
+	case "fathom":
+		if cfg.URL != "" {
+			addURL(strings.TrimRight(cfg.URL, "/") + "/tracker.js")
+		} else {
+			hosts = append(hosts, "https://cdn.usefathom.com")
+		}
+	case "plausible":
+		if cfg.URL != "" {
+			addURL(strings.TrimRight(cfg.URL, "/") + "/js/script.js")
+		} else {
+			hosts = append(hosts, "https://plausible.io")
+		}
+	case "umami":
+		addURL(strings.TrimRight(cfg.URL, "/") + "/script.js")
+	case "matomo", "piwik", "owa":
+		addURL(cfg.URL)
+	case "simple":
+		if directive == "script-src" {
+			hosts = append(hosts, "https://scripts.simpleanalyticscdn.com")
+		}
+		if directive == "img-src" || directive == "connect-src" {
+			hosts = append(hosts, "https://queue.simpleanalyticscdn.com")
+		}
+	case "cloudflare":
+		if directive == "script-src" {
+			hosts = append(hosts, "https://static.cloudflareinsights.com")
+		}
+		if directive == "connect-src" {
+			hosts = append(hosts, "https://cloudflareinsights.com")
+		}
+	}
+	if directive != "script-src" && directive != "connect-src" && directive != "img-src" {
+		return nil
+	}
+	return hosts
 }
 
 // learnedOrigins returns the space-separated origin list CSP shares with

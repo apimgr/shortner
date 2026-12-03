@@ -8,8 +8,8 @@ build:
   # Use latest Ubuntu LTS
   os: ubuntu-24.04
   tools:
-    # Use latest stable Python
-    python: "3.12"
+    # Use the Python version currently supported by Read the Docs.
+    python: "3.14"
 
 mkdocs:
   configuration: mkdocs.yml

@@ -2,12 +2,14 @@ package tor
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apimgr/shortner/src/config"
 	"github.com/cretz/bine/control"
@@ -351,5 +353,23 @@ func TestStartMissingBinary(t *testing.T) {
 	}
 	if _, statErr := os.Stat(dirs.TorrcPath()); !os.IsNotExist(statErr) {
 		t.Error("torrc must not be written when the binary cannot be resolved")
+	}
+}
+
+func TestWithControlDeadlineBoundsBlockedRequest(t *testing.T) {
+	client, server := net.Pipe()
+	defer func() { _ = client.Close() }()
+	defer func() { _ = server.Close() }()
+
+	started := time.Now()
+	err := withControlDeadline(client, 10*time.Millisecond, func() error {
+		_, err := client.Write([]byte("blocked"))
+		return err
+	})
+	if err == nil {
+		t.Fatal("withControlDeadline() succeeded for a blocked control request")
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Errorf("blocked control request took %s, want under 1s", elapsed)
 	}
 }

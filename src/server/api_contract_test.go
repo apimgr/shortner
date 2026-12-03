@@ -353,7 +353,7 @@ func isTemplatePagePath(path string) bool {
 	if path != "/" && path != "/healthz" && !strings.HasPrefix(path, "/server/") {
 		return false
 	}
-	return !strings.Contains(path, "/server/metrics")
+	return !strings.Contains(path, "/server/metrics") && !strings.HasSuffix(path, ".js")
 }
 
 func normalizedRoutePath(path string) string {

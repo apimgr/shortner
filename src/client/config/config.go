@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/apimgr/shortner/src/client/paths"
 	serverconfig "github.com/apimgr/shortner/src/config"
 )
 
@@ -68,10 +69,10 @@ type UpdateSection struct {
 
 // LoggingSection controls cli.log.
 type LoggingSection struct {
-	Level    string `yaml:"level"`
-	File     string `yaml:"file"`
-	MaxSize  string `yaml:"max_size"`
-	MaxFiles int    `yaml:"max_files"`
+	Level  string `yaml:"level"`
+	File   string `yaml:"file"`
+	Rotate string `yaml:"rotate"`
+	Keep   string `yaml:"keep"`
 }
 
 // CacheSection controls client-side response caching.
@@ -135,9 +136,9 @@ func Default() Config {
 			Channel:       "stable",
 		},
 		Logging: LoggingSection{
-			Level:    "warn",
-			MaxSize:  "10MB",
-			MaxFiles: 5,
+			Level:  "warn",
+			Rotate: "weekly,50MB",
+			Keep:   "none",
 		},
 		Cache: CacheSection{
 			Enabled: true,
@@ -181,6 +182,35 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
+var credentialSetting = regexp.MustCompile(`(?im)^\s*(token|password)\s*:\s*(?:"[^"]+"|'[^']+'|[^#\s"'][^\s]*)\s*(?:#.*)?$`)
+
+// CheckSelectedFile enforces the read-only --config permission contract.
+// It returns a non-sensitive warning when a credential-bearing file is
+// readable by group or others.
+func CheckSelectedFile(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("config path is not a regular file")
+	}
+	if runtime.GOOS == "windows" {
+		return "", nil
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return "", fmt.Errorf("config file is writable by group or others")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Perm()&0o044 != 0 && credentialSetting.Match(data) {
+		return "credential-bearing config is group/other-readable", nil
+	}
+	return "", nil
+}
+
 // normalize restores defaults for any field a hand-edited file left blank.
 func (c *Config) normalize() {
 	def := Default()
@@ -220,11 +250,11 @@ func (c *Config) normalize() {
 	if c.Logging.Level == "" {
 		c.Logging.Level = def.Logging.Level
 	}
-	if c.Logging.MaxSize == "" {
-		c.Logging.MaxSize = def.Logging.MaxSize
+	if c.Logging.Rotate == "" {
+		c.Logging.Rotate = def.Logging.Rotate
 	}
-	if c.Logging.MaxFiles <= 0 {
-		c.Logging.MaxFiles = def.Logging.MaxFiles
+	if c.Logging.Keep == "" {
+		c.Logging.Keep = def.Logging.Keep
 	}
 	if c.Cache.TTL == "" {
 		c.Cache.TTL = def.Cache.TTL
@@ -243,9 +273,8 @@ func (c *Config) normalize() {
 	}
 }
 
-// Save writes cli.yml with user-only permissions. The file carries the API
-// token, so AI.md PART 32 mandates 0600 on Unix and a user-only ACL on
-// Windows.
+// Save writes cli.yml. New files use 0600; an existing file's permissions
+// are preserved so an explicitly selected path is never chmodded.
 func (c *Config) Save() error {
 	if c.path == "" {
 		return fmt.Errorf("config path is not set")
@@ -261,7 +290,7 @@ func (c *Config) Save() error {
 	if err := os.WriteFile(c.path, data, 0o600); err != nil {
 		return err
 	}
-	return paths.SecureFile(c.path)
+	return nil
 }
 
 // ApplyEnv applies the SHORTNER_* environment overrides. Environment values

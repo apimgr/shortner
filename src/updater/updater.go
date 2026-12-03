@@ -220,18 +220,25 @@ func Select(releases []Release, currentVersion, branch string, buildEpoch int64,
 	if branch == "" {
 		return nil
 	}
+	runningPublishedAt := time.Unix(buildEpoch, 0).UTC()
+	if buildEpoch <= 0 {
+		runningPublishedAt = time.Time{}
+	}
+	for _, release := range releases {
+		if release.TagName == currentVersion && release.TagName != DevelTag {
+			runningPublishedAt = release.PublishedAt
+			break
+		}
+	}
 	for i := range releases {
 		r := releases[i]
 		if !matchesBranch(r, branch) {
 			continue
 		}
 		if r.TagName == DevelTag {
-			// Rolling tag: a newer devel build exists when the release was
-			// published after this binary was built.
-			if r.PublishedAt.Unix() <= buildEpoch {
-				continue
-			}
-			if !Eligible(r, deferDays, now) {
+			// The rolling tag is recreated nightly. Its release is newer only
+			// after the one-hour publication delay beyond the running build.
+			if runningPublishedAt.IsZero() || !r.PublishedAt.After(runningPublishedAt.Add(time.Hour)) {
 				continue
 			}
 			return &r

@@ -72,6 +72,9 @@ func (fd *frontendDeps) renderPreferences(w http.ResponseWriter, r *http.Request
 		state.LangName = i18n.MetaFor(lang).NativeName
 	}
 	consent := readConsent(r)
+	if !fd.cfg.Server.Privacy.Cookies.Preferences.Enabled {
+		consent.Preferences = false
+	}
 	data := preferencePageData{
 		Base:        fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "common.preferences"), fd.cfg.Server.Branding.Description),
 		State:       state,
@@ -100,12 +103,12 @@ func (fd *frontendDeps) savePreferences(w http.ResponseWriter, r *http.Request) 
 	values := cloneValues(r.Form)
 	secureRequest := preferenceRequest(r, fd.resolver)
 	if r.FormValue("consent_form") == "1" {
-		secureRequest = preferenceRequestWithPreferenceConsent(secureRequest, lastValue(values, "consent_preferences") == "on")
+		secureRequest = preferenceRequestWithPreferenceConsent(secureRequest, lastValue(values, "consent_preferences") == "on" && fd.cfg.Server.Privacy.Cookies.Preferences.Enabled)
 	}
 	if !isThemeOnlyPost(values) {
 		result := applyPreferences(w, secureRequest, values)
 		if r.FormValue("consent_form") == "1" {
-			applyConsentPreferences(w, secureRequest, values, fd.cfg.Server.Privacy.Cookies.Analytics.Enabled, fd.cfg.Server.Privacy.Data.Sold)
+			fd.applyConsentPreferences(w, secureRequest, values, fd.cfg.Server.Privacy.Cookies.Analytics.Enabled, fd.cfg.Server.Privacy.Data.Sold)
 		}
 		if result.ConsentRequired {
 			w.Header().Set("Cache-Control", "no-store")
@@ -457,16 +460,14 @@ func hasCCPAOptOut(r *http.Request) bool {
 	return err == nil && cookie.Value == "true"
 }
 
-func applyConsentPreferences(w http.ResponseWriter, r *http.Request, values url.Values, analyticsEnabled, ccpaEnabled bool) {
-	choice := struct {
-		Essential   bool  `json:"essential"`
-		Preferences bool  `json:"preferences"`
-		Analytics   bool  `json:"analytics"`
-		Timestamp   int64 `json:"timestamp"`
-	}{Essential: true, Preferences: lastValue(values, "consent_preferences") == "on", Analytics: lastValue(values, "consent_analytics") == "on" && analyticsEnabled, Timestamp: time.Now().Unix()}
+func (fd *frontendDeps) applyConsentPreferences(w http.ResponseWriter, r *http.Request, values url.Values, analyticsEnabled, ccpaEnabled bool) {
+	previous := readConsent(r)
+	previousSet := hasConsentCookie(r)
+	choice := consentChoice{Essential: true, Preferences: lastValue(values, "consent_preferences") == "on" && fd.cfg.Server.Privacy.Cookies.Preferences.Enabled, Analytics: lastValue(values, "consent_analytics") == "on" && analyticsEnabled, Timestamp: time.Now().Unix()}
 	raw, err := json.Marshal(choice)
 	if err == nil {
 		setConsentCookie(w, r, raw)
+		fd.auditConsentChange(r, previous, choice, previousSet)
 	}
 	if ccpaEnabled && lastValue(values, "ccpa_opt_out") == "on" {
 		http.SetCookie(w, &http.Cookie{Name: "ccpa_opt_out", Value: "true", Path: "/", MaxAge: preferenceCookieMaxAge, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r)})

@@ -3,6 +3,7 @@ package security
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGenerateTokenFormat(t *testing.T) {
@@ -15,6 +16,24 @@ func TestGenerateTokenFormat(t *testing.T) {
 	}
 	if len(tok) != 4+TokenLength {
 		t.Errorf("len(token) = %d, want %d", len(tok), 4+TokenLength)
+	}
+}
+
+func TestDailyReportIPHashRotatesByUTCDate(t *testing.T) {
+	first := time.Date(2026, time.December, 2, 10, 0, 0, 0, time.UTC)
+	second := time.Date(2026, time.December, 2, 23, 59, 0, 0, time.UTC).Add(time.Minute)
+	hash := DailyReportIPHash("installation-secret", "192.0.2.10", first)
+	if hash == "192.0.2.10" || len(hash) != 64 {
+		t.Fatalf("DailyReportIPHash() = %q, want a 64-character digest", hash)
+	}
+	if got := DailyReportIPHash("installation-secret", "192.0.2.10", first.Add(time.Hour)); got != hash {
+		t.Fatal("daily report IP hash changed within the same UTC day")
+	}
+	if got := DailyReportIPHash("installation-secret", "192.0.2.10", second); got == hash {
+		t.Fatal("daily report IP hash did not rotate at UTC midnight")
+	}
+	if got := DailyReportIPHash("installation-secret", "192.0.2.11", first); got == hash {
+		t.Fatal("daily report IP hash did not distinguish addresses")
 	}
 }
 

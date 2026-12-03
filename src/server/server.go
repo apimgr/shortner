@@ -337,6 +337,7 @@ func New(opts Options) *Server {
 	registerPWARoutes(r, opts.Version, opts.CommitID, brandState, resolver)
 
 	fd.registerFrontendRoutes(r, hd, ld)
+	r.Get("/server/tracking.js", fd.trackingScriptHandler)
 	r.Get("/server/preferences", fd.preferencesHandler)
 	r.Post("/server/preferences", fd.preferencesHandler)
 	registerPreferencePages(r, fd, cfg)

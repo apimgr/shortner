@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/client/api"
 	clientconfig "github.com/apimgr/shortner/src/client/config"
 	"github.com/apimgr/shortner/src/client/paths"
@@ -69,6 +70,7 @@ type runner struct {
 	paths      paths.Paths
 	client     *api.Client
 	printer    *Printer
+	logger     *applog.Logger
 	debug      bool
 }
 
@@ -99,7 +101,13 @@ func Run(args []string, streams IO, binaryName string) int {
 		if err := printVersion(streams.Out, binaryName, lang); err != nil {
 			return ExitError
 		}
-		if serverURL := versionServerURL(flags); serverURL != "" {
+		serverURL, configWarning := versionServerURL(flags)
+		if configWarning != "" {
+			if _, err := fmt.Fprintln(streams.Err, binaryName+": "+i18n.Translate(lang, "client.config_permission_warning")); err != nil {
+				return ExitError
+			}
+		}
+		if serverURL != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			client := api.New(api.Options{BaseURL: serverURL, APIVersion: defaultAPIPrefix, UserAgent: UserAgent(), Language: i18n.CLILanguage(flags.Lang, ""), Timeout: time.Second})
@@ -121,26 +129,36 @@ func Run(args []string, streams IO, binaryName string) int {
 		return code
 	}
 	code := r.dispatch()
+	if r.logger != nil {
+		_ = r.logger.Close()
+	}
 	if err := r.printer.outputError(); err != nil && code == ExitOK {
 		return r.fail(err)
 	}
 	return code
 }
 
-func versionServerURL(flags Flags) string {
+func versionServerURL(flags Flags) (string, string) {
 	if flags.Server != "" {
-		return strings.TrimSpace(flags.Server)
+		return strings.TrimSpace(flags.Server), ""
 	}
 	if value := strings.TrimSpace(os.Getenv(clientconfig.EnvPrefix + "_SERVER_PRIMARY")); value != "" {
-		return value
+		return value, ""
 	}
 	p := paths.Resolve(InternalOrg, InternalName, flags.Config)
+	if _, err := os.Stat(p.ConfigFile); err != nil {
+		return "", ""
+	}
+	warning, err := clientconfig.CheckSelectedFile(p.ConfigFile)
+	if err != nil {
+		return "", ""
+	}
 	cfg, err := clientconfig.Load(p.ConfigFile)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	cfg.ApplyEnv()
-	return strings.TrimSpace(cfg.Server.Primary)
+	return strings.TrimSpace(cfg.Server.Primary), warning
 }
 
 // shellArgs splits `--shell CMD [SHELL]` into its command and optional shell
@@ -159,6 +177,40 @@ func (r *runner) loadConfig() int {
 	p := paths.Resolve(InternalOrg, InternalName, r.flags.Config)
 	if err := p.EnsureDirs(); err != nil {
 		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
+			return ExitError
+		}
+		return ExitConfig
+	}
+	_, statErr := os.Stat(p.ConfigFile)
+	if os.IsNotExist(statErr) && !p.IsConfigPath(p.ConfigFile) {
+		if _, writeErr := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": "selected config file does not exist outside the config directory"})); writeErr != nil {
+			return ExitError
+		}
+		return ExitConfig
+	}
+	if statErr == nil {
+		if r.flags.Config == "" && p.IsConfigPath(p.ConfigFile) {
+			if permissionErr := paths.SecureFile(p.ConfigFile); permissionErr != nil {
+				if _, writeErr := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": permissionErr.Error()})); writeErr != nil {
+					return ExitError
+				}
+				return ExitConfig
+			}
+		}
+		warning, checkErr := clientconfig.CheckSelectedFile(p.ConfigFile)
+		if checkErr != nil {
+			if _, writeErr := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": checkErr.Error()})); writeErr != nil {
+				return ExitError
+			}
+			return ExitConfig
+		}
+		if warning != "" {
+			if _, writeErr := fmt.Fprintln(r.io.Err, r.binaryName+": "+i18n.Translate(r.lang, "client.config_permission_warning")); writeErr != nil {
+				return ExitError
+			}
+		}
+	} else if statErr != nil && !os.IsNotExist(statErr) {
+		if _, writeErr := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": statErr.Error()})); writeErr != nil {
 			return ExitError
 		}
 		return ExitConfig
@@ -243,7 +295,7 @@ func (r *runner) loadConfig() int {
 		cfg.Output.Color = strings.ToLower(r.flags.Color)
 	}
 
-	if persist {
+	if persist && p.IsConfigPath(persistedCfg.Path()) {
 		if err := persistedCfg.Save(); err != nil {
 			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 				return ExitError
@@ -261,6 +313,12 @@ func (r *runner) loadConfig() int {
 
 	r.cfg = cfg
 	r.paths = p
+	if err := r.initLogger(cfg, p); err != nil {
+		if _, writeErr := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); writeErr != nil {
+			return ExitError
+		}
+		return ExitConfig
+	}
 	r.debug = cfg.Debug
 	r.lang = i18n.CLILanguage(r.flags.Lang, cfg.Defaults.Lang)
 	r.printer = NewPrinter(r.io.Out, r.io.Err, cfg.Output.Format, color.Enabled(forceColor), cfg.Output.Quiet)
@@ -276,6 +334,84 @@ func (r *runner) loadConfig() int {
 		RetryDelay: parseDuration(cfg.Server.RetryDelay, time.Second),
 	})
 	return ExitOK
+}
+
+func (r *runner) initLogger(cfg clientconfig.Config, p paths.Paths) error {
+	path := p.LogFile
+	selectedCustom := false
+	if strings.TrimSpace(cfg.Logging.File) != "" {
+		selected := strings.TrimSpace(cfg.Logging.File)
+		if !filepath.IsAbs(selected) {
+			if err := r.warnLoggingPath(); err != nil {
+				return err
+			}
+		} else if info, err := os.Stat(filepath.Dir(selected)); err != nil || !info.IsDir() {
+			if err := r.warnLoggingPath(); err != nil {
+				return err
+			}
+		} else {
+			probe, probeErr := os.OpenFile(selected, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if probeErr != nil {
+				if err := r.warnLoggingPath(); err != nil {
+					return err
+				}
+			} else {
+				path = selected
+				selectedCustom = true
+				if closeErr := probe.Close(); closeErr != nil {
+					return closeErr
+				}
+			}
+		}
+	}
+
+	level := applog.LevelWarn
+	switch strings.ToLower(strings.TrimSpace(cfg.Logging.Level)) {
+	case "debug":
+		level = applog.LevelDebug
+	case "info":
+		level = applog.LevelInfo
+	case "error":
+		level = applog.LevelError
+	}
+	logger, err := applog.OpenWithMode(path, level, 0o600)
+	if err != nil && path != p.LogFile {
+		if warningErr := r.warnLoggingPath(); warningErr != nil {
+			return warningErr
+		}
+		path = p.LogFile
+		selectedCustom = false
+		logger, err = applog.OpenWithMode(path, level, 0o600)
+	}
+	if err != nil {
+		return err
+	}
+	if path == p.LogFile && !selectedCustom {
+		if err := paths.SecureFile(path); err != nil {
+			_ = logger.Close()
+			return err
+		}
+	}
+	if err := logger.SetRotationPolicy(cfg.Logging.Rotate, cfg.Logging.Keep, false); err != nil {
+		_ = logger.Close()
+		return err
+	}
+	if err := logger.RotateIfDue(time.Now().UTC()); err != nil {
+		_ = logger.Close()
+		return err
+	}
+	r.logger = logger
+	if err := logger.WriteLine(applog.LevelInfo, time.Now().UTC().Format(time.RFC3339)+" INFO CLI started\n"); err != nil {
+		_ = logger.Close()
+		r.logger = nil
+		return err
+	}
+	return nil
+}
+
+func (r *runner) warnLoggingPath() error {
+	_, err := fmt.Fprintln(r.io.Err, r.binaryName+": "+i18n.Translate(r.lang, "client.logging_path_warning"))
+	return err
 }
 
 // UserAgent returns the client's User-Agent. It is always built from the
@@ -445,6 +581,9 @@ func (r *runner) runTUI(ctx context.Context) int {
 
 // runSetup runs the first-run configuration wizard.
 func (r *runner) runSetup(ctx context.Context) int {
+	if !r.paths.IsConfigPath(r.cfg.Path()) {
+		return r.fail(fmt.Errorf("setup cannot write to an externally selected config file"))
+	}
 	result, err := setup.Run(ctx, setup.Options{
 		In:            r.io.In,
 		Out:           r.io.Out,

@@ -83,17 +83,24 @@ func ResolveConfigPath(configName, configDir string) string {
 		return filepath.Join(configDir, "cli.yml")
 	}
 
-	if strings.HasPrefix(configName, "~") {
+	if configName == "~" || strings.HasPrefix(configName, "~/") || strings.HasPrefix(configName, `~\`) {
 		if home, err := os.UserHomeDir(); err == nil {
-			configName = filepath.Join(home, strings.TrimPrefix(configName, "~"))
+			configName = filepath.Join(home, strings.TrimLeft(strings.TrimPrefix(configName, "~"), `/\`))
 		}
 	}
 
-	if filepath.IsAbs(configName) || strings.ContainsRune(configName, os.PathSeparator) {
+	if filepath.IsAbs(configName) {
 		return resolveYamlExtension(configName)
 	}
 
 	return resolveYamlExtension(filepath.Join(configDir, configName))
+}
+
+// IsConfigPath reports whether path remains inside the default config
+// directory after lexical path normalization.
+func (p Paths) IsConfigPath(path string) bool {
+	rel, err := filepath.Rel(filepath.Clean(p.ConfigDir), filepath.Clean(path))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
 }
 
 // resolveYamlExtension appends the correct YAML extension to a path that has
@@ -114,7 +121,7 @@ func resolveYamlExtension(path string) string {
 
 // EnsureDirs creates every client directory with user-only permissions.
 func (p Paths) EnsureDirs() error {
-	for _, dir := range []string{p.ConfigDir, p.DataDir, p.CacheDir, p.LogDir, filepath.Dir(p.ConfigFile)} {
+	for _, dir := range []string{p.ConfigDir, p.DataDir, p.CacheDir, p.LogDir} {
 		if dir == "" {
 			continue
 		}

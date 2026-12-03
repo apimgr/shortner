@@ -25,6 +25,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cretz/bine/control"
@@ -131,6 +132,8 @@ func commonBinaryPaths() []string {
 type Service struct {
 	cmd          *exec.Cmd
 	ctrl         *control.Conn
+	controlConn  net.Conn
+	controlMu    sync.Mutex
 	processDone  chan struct{}
 	events       chan control.Event
 	output       *lockedBuffer
@@ -170,7 +173,12 @@ func (s *Service) BootstrapPercent() int {
 	if s == nil || s.ctrl == nil {
 		return 0
 	}
-	values, err := s.ctrl.GetInfo("status/bootstrap-phase")
+	var values []*control.KeyVal
+	err := s.controlRequest(func() error {
+		var requestErr error
+		values, requestErr = s.ctrl.GetInfo("status/bootstrap-phase")
+		return requestErr
+	})
 	if err != nil {
 		return 0
 	}
@@ -246,7 +254,10 @@ func (s *Service) Healthy() bool {
 		return false
 	default:
 	}
-	_, err := s.ctrl.GetInfo("version")
+	err := s.controlRequest(func() error {
+		_, requestErr := s.ctrl.GetInfo("version")
+		return requestErr
+	})
 	return err == nil
 }
 
@@ -257,8 +268,22 @@ func (s *Service) CircuitEstablished() bool {
 	if s == nil || s.ctrl == nil {
 		return false
 	}
-	values, err := s.ctrl.GetInfo("status/circuit-established")
+	var values []*control.KeyVal
+	err := s.controlRequest(func() error {
+		var requestErr error
+		values, requestErr = s.ctrl.GetInfo("status/circuit-established")
+		return requestErr
+	})
 	return circuitEstablished(values, err)
+}
+
+func (s *Service) controlRequest(request func() error) error {
+	if s == nil || s.ctrl == nil || s.controlConn == nil {
+		return fmt.Errorf("tor control connection is unavailable")
+	}
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	return withControlDeadline(s.controlConn, controlRequestTimeout, request)
 }
 
 func circuitEstablished(values []*control.KeyVal, err error) bool {
@@ -282,7 +307,9 @@ func (s *Service) Close() error {
 		_ = s.backend.Close()
 		s.backend = nil
 	}
-	return stopTor(s.cmd, s.ctrl, s.processDone)
+	s.controlMu.Lock()
+	defer s.controlMu.Unlock()
+	return stopTor(s.cmd, s.ctrl, s.controlConn, s.processDone)
 }
 
 // Start launches a Tor process owned by this server binary and publishes
@@ -353,24 +380,33 @@ func Start(ctx context.Context, cfg config.Tor, dirs Dirs) (*Service, error) {
 		return nil, fmt.Errorf("tor control connect: %w; stderr: %s", err, output.String())
 	}
 	ctrl := control.NewConn(textproto.NewConn(conn))
-	if err := ctrl.Authenticate(""); err != nil {
+	svc.ctrl, svc.controlConn = ctrl, conn
+	if err := svc.controlRequest(func() error { return ctrl.Authenticate("") }); err != nil {
 		_ = conn.Close()
 		_ = svc.Close()
 		return nil, fmt.Errorf("tor control authentication: %w", err)
 	}
-	svc.ctrl = ctrl
 	svc.events = make(chan control.Event, 64)
-	if err := ctrl.AddEventListener(svc.events, control.EventCodeStatusClient, control.EventCodeHSDesc); err != nil {
+	if err := svc.controlRequest(func() error {
+		return ctrl.AddEventListener(svc.events, control.EventCodeStatusClient, control.EventCodeHSDesc)
+	}); err != nil {
 		_ = svc.Close()
 		return nil, fmt.Errorf("tor event subscription: %w", err)
 	}
-	bootstrapCtx, cancel := context.WithTimeout(ctx, time.Duration(cfg.BootstrapTimeout)*time.Second)
-	defer cancel()
-	if err := ctrl.SetConf(&control.KeyVal{Key: "DisableNetwork", Val: "0"}); err != nil {
+	if err := svc.controlRequest(func() error {
+		return ctrl.SetConf(&control.KeyVal{Key: "DisableNetwork", Val: "0"})
+	}); err != nil {
 		_ = svc.Close()
 		return nil, fmt.Errorf("enable tor network: %w", err)
 	}
-	if !torBootstrapped(ctrl) {
+	bootstrapCtx, cancel := context.WithTimeout(ctx, time.Duration(cfg.BootstrapTimeout)*time.Second)
+	defer cancel()
+	bootstrapped, err := torBootstrapped(svc)
+	if err != nil {
+		_ = svc.Close()
+		return nil, fmt.Errorf("check tor bootstrap status: %w", err)
+	}
+	if !bootstrapped {
 		if err := waitBootstrap(bootstrapCtx, svc.events); err != nil {
 			_ = svc.Close()
 			return nil, fmt.Errorf("tor bootstrap: %w; stderr: %s", err, output.String())
@@ -388,7 +424,7 @@ func Start(ctx context.Context, cfg config.Tor, dirs Dirs) (*Service, error) {
 	}
 	descCancel()
 	if cfg.UseNetwork {
-		if dialer, derr := torSOCKSDialer(ctrl); derr == nil {
+		if dialer, derr := torSOCKSDialer(svc); derr == nil {
 			svc.dialer = dialer
 		}
 	}
@@ -442,17 +478,22 @@ func waitControlPort(ctx context.Context, svc *Service, path string, timeout tim
 	}
 }
 
-func torBootstrapped(ctrl *control.Conn) bool {
-	values, err := ctrl.GetInfo("status/bootstrap-phase")
+func torBootstrapped(svc *Service) (bool, error) {
+	var values []*control.KeyVal
+	err := svc.controlRequest(func() error {
+		var requestErr error
+		values, requestErr = svc.ctrl.GetInfo("status/bootstrap-phase")
+		return requestErr
+	})
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, v := range values {
 		if v != nil && strings.Contains(v.Val, "PROGRESS=100") {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func waitBootstrap(ctx context.Context, events <-chan control.Event) error {
@@ -492,8 +533,13 @@ func waitHostname(ctx context.Context, path string, processDone <-chan struct{})
 	}
 }
 
-func torSOCKSDialer(ctrl *control.Conn) (proxy.Dialer, error) {
-	values, err := ctrl.GetInfo("net/listeners/socks")
+func torSOCKSDialer(svc *Service) (proxy.Dialer, error) {
+	var values []*control.KeyVal
+	err := svc.controlRequest(func() error {
+		var requestErr error
+		values, requestErr = svc.ctrl.GetInfo("net/listeners/socks")
+		return requestErr
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -508,9 +554,13 @@ func torSOCKSDialer(ctrl *control.Conn) (proxy.Dialer, error) {
 	return nil, fmt.Errorf("tor SOCKS listener unavailable")
 }
 
-func stopTor(cmd *exec.Cmd, ctrl *control.Conn, done <-chan struct{}) error {
+func stopTor(cmd *exec.Cmd, ctrl *control.Conn, controlConn net.Conn, done <-chan struct{}) error {
 	if ctrl != nil {
-		_ = ctrl.Signal("SHUTDOWN")
+		if controlConn != nil {
+			_ = withControlDeadline(controlConn, controlRequestTimeout, func() error {
+				return ctrl.Signal("SHUTDOWN")
+			})
+		}
 		_ = ctrl.Close()
 	}
 	if cmd == nil || cmd.Process == nil || done == nil {
@@ -530,6 +580,23 @@ func stopTor(cmd *exec.Cmd, ctrl *control.Conn, done <-chan struct{}) error {
 	_ = cmd.Process.Kill()
 	<-done
 	return nil
+}
+
+const controlRequestTimeout = 10 * time.Second
+
+func withControlDeadline(conn net.Conn, timeout time.Duration, request func() error) error {
+	if conn == nil {
+		return fmt.Errorf("tor control connection is unavailable")
+	}
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	requestErr := request()
+	clearErr := conn.SetDeadline(time.Time{})
+	if requestErr != nil {
+		return requestErr
+	}
+	return clearErr
 }
 
 func removeStaleControlPortFiles(dataDir string) error {

@@ -32,22 +32,22 @@ type event struct {
 
 type sink interface {
 	enqueue(event)
+	forwardDebug() bool
 	close()
 	finished() <-chan struct{}
 }
 
 type RemoteLogs struct {
-	mu           sync.RWMutex
-	sinks        []sink
-	loki         *lokiSink
-	lokiEnabled  bool
-	lokiFailure  string
-	closed       bool
-	includeDebug bool
-	configDir    string
-	service      string
-	onDrop       func(string)
-	warn         func(string)
+	mu          sync.RWMutex
+	sinks       []sink
+	loki        *lokiSink
+	lokiEnabled bool
+	lokiFailure string
+	closed      bool
+	configDir   string
+	service     string
+	onDrop      func(string)
+	warn        func(string)
 }
 
 type delivery struct {
@@ -177,7 +177,7 @@ func (d *delivery) finished() <-chan struct{} { return d.done }
 // New configures enabled sinks. Errors disable the misconfigured sink at
 // startup and are returned to the caller for a local warning.
 func New(cfg config.RemoteLogs, configDir, service string, secrets []string, onDrop func(string), warn func(string)) (*RemoteLogs, error) {
-	remote := &RemoteLogs{includeDebug: cfg.IncludeDebug, configDir: configDir, service: service, onDrop: onDrop, warn: warn, lokiEnabled: cfg.Loki.Enabled}
+	remote := &RemoteLogs{configDir: configDir, service: service, onDrop: onDrop, warn: warn, lokiEnabled: cfg.Loki.Enabled}
 	var failures []error
 	if cfg.Loki.Enabled {
 		s, err := newLoki(cfg.Loki, service, secrets, onDrop, warn)
@@ -217,7 +217,6 @@ func (r *RemoteLogs) Reload(cfg config.RemoteLogs, secrets []string) error {
 	r.loki = replacement.loki
 	r.lokiEnabled = replacement.lokiEnabled
 	r.lokiFailure = replacement.lokiFailure
-	r.includeDebug = replacement.includeDebug
 	replacement.sinks = nil
 	replacement.loki = nil
 	r.mu.Unlock()
@@ -231,7 +230,7 @@ func (r *RemoteLogs) Forward(kind string, level applog.Level, line string) {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if r.closed || (level == applog.LevelDebug && !r.includeDebug) {
+	if r.closed {
 		return
 	}
 	if kind != "audit" && kind != "security" && level == applog.LevelError {
@@ -239,6 +238,9 @@ func (r *RemoteLogs) Forward(kind string, level applog.Level, line string) {
 	}
 	value := event{At: time.Now().UTC(), Kind: kind, Level: level, Line: line}
 	for _, target := range r.sinks {
+		if level == applog.LevelDebug && !target.forwardDebug() {
+			continue
+		}
 		target.enqueue(value)
 	}
 }
@@ -315,6 +317,7 @@ func redact(line string, secrets []string) string {
 
 type lokiSink struct {
 	*delivery
+	debug     bool
 	url       string
 	tenant    string
 	labels    map[string]string
@@ -324,6 +327,8 @@ type lokiSink struct {
 	secrets   []string
 	client    *http.Client
 }
+
+func (s *lokiSink) forwardDebug() bool { return s.debug }
 
 type lokiPayload struct {
 	Streams []lokiStream `json:"streams"`
@@ -372,7 +377,7 @@ func newLoki(cfg config.RemoteLoki, service string, secrets []string, onDrop fun
 	if cfg.Labels.Environment != "" {
 		labels["environment"] = cfg.Labels.Environment
 	}
-	s := &lokiSink{delivery: newDelivery("loki", capacity, onDrop, warn), url: parsed.String(), tenant: cfg.TenantID, labels: labels, batchSize: batchSize, interval: interval, auth: cfg.Auth, secrets: secrets, client: &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	s := &lokiSink{delivery: newDelivery("loki", capacity, onDrop, warn), debug: cfg.ForwardDebug, url: parsed.String(), tenant: cfg.TenantID, labels: labels, batchSize: batchSize, interval: interval, auth: cfg.Auth, secrets: secrets, client: &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	go s.run()
 	return s, nil
 }
@@ -510,6 +515,7 @@ func (s *lokiSink) send(events []event) error {
 
 type syslogSink struct {
 	*delivery
+	debug     bool
 	address   string
 	transport string
 	app       string
@@ -518,6 +524,8 @@ type syslogSink struct {
 	host      string
 	secrets   []string
 }
+
+func (s *syslogSink) forwardDebug() bool { return s.debug }
 
 func newSyslog(cfg config.RemoteSyslog, configDir, service string, secrets []string, onDrop func(string), warn func(string)) (*syslogSink, error) {
 	transport := strings.ToLower(strings.TrimSpace(cfg.Transport))
@@ -609,7 +617,7 @@ func newSyslog(cfg config.RemoteSyslog, configDir, service string, secrets []str
 		tlsConfig.Certificates = []tls.Certificate{certificate}
 	}
 	capacity := 10000
-	s := &syslogSink{delivery: newDelivery("syslog", capacity, onDrop, warn), address: address, transport: transport, app: app, facility: facility, configTLS: tlsConfig, host: host, secrets: secrets}
+	s := &syslogSink{delivery: newDelivery("syslog", capacity, onDrop, warn), debug: cfg.ForwardDebug, address: address, transport: transport, app: app, facility: facility, configTLS: tlsConfig, host: host, secrets: secrets}
 	go s.run()
 	return s, nil
 }

@@ -424,13 +424,28 @@ func TestOnionLocationMiddlewareOmittedCases(t *testing.T) {
 // healthDeps.torInfo() without a live Tor daemon.
 type fakeTorReporter struct {
 	enabled, running, healthy bool
+	starting                  bool
+	state                     string
 	address                   string
 	err                       string
 }
 
-func (f *fakeTorReporter) Enabled() bool        { return f.enabled }
-func (f *fakeTorReporter) Running() bool        { return f.running }
-func (f *fakeTorReporter) Healthy() bool        { return f.healthy }
+func (f *fakeTorReporter) Enabled() bool  { return f.enabled }
+func (f *fakeTorReporter) Running() bool  { return f.running }
+func (f *fakeTorReporter) Starting() bool { return f.starting }
+func (f *fakeTorReporter) Healthy() bool  { return f.healthy }
+func (f *fakeTorReporter) State() string {
+	if f.state != "" {
+		return f.state
+	}
+	if f.err != "" {
+		return "error"
+	}
+	if f.enabled {
+		return "starting"
+	}
+	return "no_provider"
+}
 func (f *fakeTorReporter) OnionAddress() string { return f.address }
 func (f *fakeTorReporter) Err() string          { return f.err }
 
@@ -439,6 +454,7 @@ func (f *fakeTorReporter) Err() string          { return f.err }
 type fakeI2PReporter struct {
 	enabled, running, healthy bool
 	starting                  bool
+	state                     string
 	address, provider         string
 	err                       string
 }
@@ -449,6 +465,7 @@ func (f *fakeI2PReporter) Running() bool          { return f.running }
 func (f *fakeI2PReporter) Healthy() bool          { return f.healthy }
 func (f *fakeI2PReporter) EepsiteAddress() string { return f.address }
 func (f *fakeI2PReporter) ProviderName() string   { return f.provider }
+func (f *fakeI2PReporter) State() string          { return f.state }
 func (f *fakeI2PReporter) Err() string            { return f.err }
 
 // TestHealthDepsTorInfoNilReporter proves a nil reporter reads as disabled
@@ -470,10 +487,13 @@ func TestHealthDepsTorInfoNilReporter(t *testing.T) {
 // TestHealthDepsTorInfoConnectedAndError covers the healthy-connected case
 // and the enabled-but-unhealthy error case.
 func TestHealthDepsTorInfoConnectedAndError(t *testing.T) {
-	h := &healthDeps{torExpose: true, tor: &fakeTorReporter{enabled: true, running: true, healthy: true, address: "abc123.onion"}}
+	h := &healthDeps{torExpose: true, tor: &fakeTorReporter{enabled: true, running: true, healthy: true, state: "running", address: "abc123.onion"}}
 	info, check := h.torInfo()
 	if info.Status != "healthy" {
 		t.Errorf("torInfo().Status = %q, want healthy", info.Status)
+	}
+	if info.State != "running" {
+		t.Errorf("torInfo().State = %q, want running", info.State)
 	}
 	if info.Hostname != "abc123.onion" {
 		t.Errorf("torInfo().Hostname = %q, want abc123.onion", info.Hostname)
@@ -482,7 +502,7 @@ func TestHealthDepsTorInfoConnectedAndError(t *testing.T) {
 		t.Errorf("torInfo() check = %q, want ok", check)
 	}
 
-	unhealthy := &healthDeps{torExpose: true, tor: &fakeTorReporter{enabled: true, running: true, healthy: false, address: "abc123.onion"}}
+	unhealthy := &healthDeps{torExpose: true, tor: &fakeTorReporter{enabled: true, running: true, healthy: false, state: "error", address: "abc123.onion"}}
 	info2, check2 := unhealthy.torInfo()
 	if info2.Status != "unavailable" {
 		t.Errorf("torInfo().Status = %q, want unavailable", info2.Status)
@@ -520,10 +540,13 @@ func TestHealthDepsI2PInfoNilReporter(t *testing.T) {
 // TestHealthDepsI2PInfoRunningAndError covers the healthy-running case and
 // the enabled-but-unhealthy error case.
 func TestHealthDepsI2PInfoRunningAndError(t *testing.T) {
-	h := &healthDeps{i2pExpose: true, i2p: &fakeI2PReporter{enabled: true, running: true, healthy: true, address: "xyz.b32.i2p", provider: "i2pd"}}
+	h := &healthDeps{i2pExpose: true, i2p: &fakeI2PReporter{enabled: true, running: true, healthy: true, state: "running", address: "xyz.b32.i2p", provider: "i2pd"}}
 	info, check := h.i2pInfo()
 	if info.Status != "healthy" {
 		t.Errorf("i2pInfo().Status = %q, want healthy", info.Status)
+	}
+	if info.State != "running" {
+		t.Errorf("i2pInfo().State = %q, want running", info.State)
 	}
 	if info.Hostname != "xyz.b32.i2p" || info.Provider != "i2pd" {
 		t.Errorf("i2pInfo() = %+v, want hostname/provider populated", info)
@@ -532,12 +555,57 @@ func TestHealthDepsI2PInfoRunningAndError(t *testing.T) {
 		t.Errorf("i2pInfo() check = %q, want ok", check)
 	}
 
-	unhealthy := &healthDeps{i2pExpose: true, i2p: &fakeI2PReporter{enabled: true, running: true, healthy: false, address: "xyz.b32.i2p", provider: "i2pd"}}
+	unhealthy := &healthDeps{i2pExpose: true, i2p: &fakeI2PReporter{enabled: true, running: true, healthy: false, state: "error", address: "xyz.b32.i2p", provider: "i2pd"}}
 	info2, check2 := unhealthy.i2pInfo()
 	if info2.Status != "unavailable" {
 		t.Errorf("i2pInfo().Status = %q, want unavailable", info2.Status)
 	}
 	if check2 != "degraded" {
 		t.Errorf("i2pInfo() check = %q, want degraded when unhealthy", check2)
+	}
+}
+
+func TestHealthDepsOverlayLifecycleStates(t *testing.T) {
+	torCases := []struct {
+		name, state, status, check string
+		enabled, running, starting bool
+		err                        string
+	}{
+		{name: "no provider", state: "no_provider", status: "disabled"},
+		{name: "starting", state: "starting", status: "starting", check: "ok", enabled: true, starting: true},
+		{name: "running", state: "running", status: "healthy", check: "ok", enabled: true, running: true},
+		{name: "error", state: "error", status: "unavailable", check: "degraded", enabled: true, err: "provider failed"},
+	}
+	for _, tc := range torCases {
+		t.Run("tor/"+tc.name, func(t *testing.T) {
+			reporter := &fakeTorReporter{enabled: tc.enabled, running: tc.running, healthy: tc.running, starting: tc.starting, state: tc.state, err: tc.err}
+			info, check := (&healthDeps{tor: reporter}).torInfo()
+			if info.State != tc.state || info.Status != tc.status || info.Enabled != tc.enabled || info.Running != tc.running || check != tc.check {
+				t.Errorf("torInfo() = (%+v, %q)", info, check)
+			}
+		})
+	}
+
+	i2pCases := []struct {
+		name, state, status, check string
+		enabled, running, starting bool
+		provider                   string
+		err                        string
+	}{
+		{name: "disabled", state: "disabled", status: "disabled", provider: "none"},
+		{name: "no provider", state: "no_provider", status: "disabled", provider: "none", enabled: true, err: "no provider available"},
+		{name: "starting", state: "starting", status: "starting", check: "ok", enabled: true, starting: true, provider: "i2pd"},
+		{name: "building", state: "building", status: "starting", check: "ok", enabled: true, provider: "i2pd"},
+		{name: "running", state: "running", status: "healthy", check: "ok", enabled: true, running: true, provider: "i2pd"},
+		{name: "error", state: "error", status: "unavailable", check: "degraded", enabled: true, provider: "i2pd", err: "provider failed"},
+	}
+	for _, tc := range i2pCases {
+		t.Run("i2p/"+tc.name, func(t *testing.T) {
+			reporter := &fakeI2PReporter{enabled: tc.enabled, running: tc.running, healthy: tc.running, starting: tc.starting, state: tc.state, provider: tc.provider, err: tc.err}
+			info, check := (&healthDeps{i2p: reporter}).i2pInfo()
+			if info.State != tc.state || info.Status != tc.status || info.Enabled != (tc.enabled && tc.state != "no_provider") || info.Running != tc.running || check != tc.check {
+				t.Errorf("i2pInfo() = (%+v, %q)", info, check)
+			}
+		})
 	}
 }

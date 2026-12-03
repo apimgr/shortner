@@ -161,7 +161,7 @@ func TestRemoteLogReloadReplacesSinksAndEnablesDebugOnlyExplicitly(t *testing.T)
 		t.Fatal("configured sink did not receive event")
 	}
 
-	cfg.IncludeDebug = true
+	cfg.Loki.ForwardDebug = true
 	cfg.Loki.PushURL = second.URL + "/loki/api/v1/push"
 	if err := remote.Reload(cfg, []string{"new-secret"}); err != nil {
 		t.Fatalf("Reload() error = %v", err)
@@ -179,6 +179,34 @@ func TestRemoteLogReloadReplacesSinksAndEnablesDebugOnlyExplicitly(t *testing.T)
 	case <-firstEvents:
 		t.Fatal("event reached the replaced sink after reload")
 	default:
+	}
+}
+
+func TestDebugForwardingIsPerSink(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct {
+		name string
+		flag bool
+	}{
+		{name: "enabled", flag: true},
+		{name: "default disabled", flag: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remote, err := New(config.RemoteLogs{Loki: config.RemoteLoki{
+				Enabled: true, PushURL: server.URL + "/loki/api/v1/push", ForwardDebug: tc.flag,
+			}}, t.TempDir(), "shortner", nil, nil, nil)
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			defer remote.Close()
+			if len(remote.sinks) != 1 || remote.sinks[0].forwardDebug() != tc.flag {
+				t.Fatalf("sink forwardDebug = %v, want %v", len(remote.sinks) == 1 && remote.sinks[0].forwardDebug(), tc.flag)
+			}
+		})
 	}
 }
 

@@ -295,14 +295,27 @@ func (s *Service) Close() error {
 // opt-out, and resolves the provider BEFORE allocating anything so that a
 // host with no router leaves no port bound and no file written.
 func Start(ctx context.Context, raw config.I2P, dirs Dirs) (*Service, error) {
+	return startWithState(ctx, raw, dirs, nil)
+}
+
+func startWithState(ctx context.Context, raw config.I2P, dirs Dirs, state func(string)) (*Service, error) {
 	if !raw.Enabled {
+		if state != nil {
+			state("disabled")
+		}
 		return nil, ErrDisabled
 	}
 	cfg := raw.Normalized()
 
 	provider, binary := ResolveProvider(cfg)
 	if provider == ProviderNone {
+		if state != nil {
+			state("no_provider")
+		}
 		return nil, fmt.Errorf("i2p enabled but no provider available (no i2pd binary, SAM %s unreachable)", cfg.SAMAddress)
+	}
+	if state != nil {
+		state("starting")
 	}
 
 	if err := EnsureDirs(dirs); err != nil {
@@ -326,7 +339,11 @@ func Start(ctx context.Context, raw config.I2P, dirs Dirs) (*Service, error) {
 		_ = svc.Close()
 		return nil, err
 	}
-	svc.address, err = startSAMEepsite(ctx, cfg, dirs, port, svc)
+	svc.address, err = startSAMEepsite(ctx, cfg, dirs, port, svc, func() {
+		if state != nil {
+			state("building")
+		}
+	})
 	if err != nil {
 		_ = svc.Close()
 		return nil, err
@@ -431,7 +448,7 @@ func B32Address(destination []byte) string {
 // startSAMEepsite is Model B: handshake with the router's SAM bridge, load
 // or mint the persisted destination, open a STREAM session, and forward
 // incoming eepsite streams to the plain backend port.
-func startSAMEepsite(ctx context.Context, cfg config.I2P, dirs Dirs, backendPort int, svc *Service) (string, error) {
+func startSAMEepsite(ctx context.Context, cfg config.I2P, dirs Dirs, backendPort int, svc *Service, building ...func()) (string, error) {
 	svc.samAddress = cfg.SAMAddress
 	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", cfg.SAMAddress)
 	if err != nil {
@@ -461,6 +478,9 @@ func startSAMEepsite(ctx context.Context, cfg config.I2P, dirs Dirs, backendPort
 		return "", err
 	}
 	id := fmt.Sprintf("site-%d", os.Getpid())
+	if len(building) != 0 && building[0] != nil {
+		building[0]()
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		if _, err := fmt.Fprintf(conn, "SESSION CREATE STYLE=STREAM ID=%s DESTINATION=%s i2cp.leaseSetEncType=4 "+
 			"inbound.length=%d outbound.length=%d inbound.quantity=%d outbound.quantity=%d\n",

@@ -28,6 +28,64 @@ func TestDefaultMatchesSchema(t *testing.T) {
 	}
 }
 
+func TestCheckSelectedFilePermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cli.yml")
+	if err := os.WriteFile(path, []byte("auth:\n  token: secret-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if warning, err := CheckSelectedFile(path); err != nil || warning != "" {
+		t.Fatalf("secure file check = (%q, %v), want empty success", warning, err)
+	}
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if warning, err := CheckSelectedFile(path); err != nil || warning == "" {
+		t.Fatalf("readable credential file check = (%q, %v), want warning", warning, err)
+	}
+	if err := os.Chmod(path, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CheckSelectedFile(path); err == nil {
+		t.Fatal("writable-by-group config file was accepted")
+	}
+	if err := os.WriteFile(path, []byte("auth:\n  token: \"\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if warning, err := CheckSelectedFile(path); err != nil || warning != "" {
+		t.Fatalf("empty credential check = (%q, %v), want no warning", warning, err)
+	}
+}
+
+func TestSavePreservesExistingConfigMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix file mode bits are not applicable on Windows")
+	}
+	path := filepath.Join(t.TempDir(), "selected.yml")
+	if err := os.WriteFile(path, []byte("server:\n  primary: https://example.test\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Fatalf("selected config mode = %o, want preserved 640", info.Mode().Perm())
+	}
+}
+
 // TestLoadMissingFileReturnsDefaults ensures a first run works with zero
 // configuration rather than erroring on a missing cli.yml.
 func TestLoadMissingFileReturnsDefaults(t *testing.T) {
@@ -105,7 +163,7 @@ func TestSaveNoPathIsAnError(t *testing.T) {
 // hand-edited file that leaves several fields blank or invalid.
 func TestLoadBlankFieldsFallBackToDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cli.yml")
-	raw := "server:\n  primary: https://example.com\n  retry: -1\nlogging:\n  max_files: 0\ndefaults:\n  limit: -5\n"
+	raw := "server:\n  primary: https://example.com\n  retry: -1\nlogging:\n  rotate: ''\n  keep: ''\ndefaults:\n  limit: -5\n"
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -118,8 +176,8 @@ func TestLoadBlankFieldsFallBackToDefaults(t *testing.T) {
 	if cfg.Server.Retry != def.Server.Retry {
 		t.Fatalf("Server.Retry = %d, want default %d", cfg.Server.Retry, def.Server.Retry)
 	}
-	if cfg.Logging.MaxFiles != def.Logging.MaxFiles {
-		t.Fatalf("Logging.MaxFiles = %d, want default %d", cfg.Logging.MaxFiles, def.Logging.MaxFiles)
+	if cfg.Logging.Rotate != def.Logging.Rotate || cfg.Logging.Keep != def.Logging.Keep {
+		t.Fatalf("Logging rotation = %q/%q, want %q/%q", cfg.Logging.Rotate, cfg.Logging.Keep, def.Logging.Rotate, def.Logging.Keep)
 	}
 	if cfg.Defaults.Limit != def.Defaults.Limit {
 		t.Fatalf("Defaults.Limit = %d, want default %d", cfg.Defaults.Limit, def.Defaults.Limit)

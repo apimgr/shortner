@@ -59,6 +59,31 @@ func TestResolveConfigPathAbsolute(t *testing.T) {
 	}
 }
 
+func TestResolveConfigPathRelativeSubdirectory(t *testing.T) {
+	got := ResolveConfigPath("profiles/dev.yml", "/cfg")
+	if got != filepath.Join("/cfg", "profiles", "dev.yml") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestEnsureDirsDoesNotCreateSelectedConfigParent(t *testing.T) {
+	dir := t.TempDir()
+	selectedParent := filepath.Join(dir, "external", "config")
+	p := Paths{
+		ConfigDir:  filepath.Join(dir, "config"),
+		DataDir:    filepath.Join(dir, "data"),
+		CacheDir:   filepath.Join(dir, "cache"),
+		LogDir:     filepath.Join(dir, "log"),
+		ConfigFile: filepath.Join(selectedParent, "cli.yml"),
+	}
+	if err := p.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs: %v", err)
+	}
+	if _, err := os.Stat(selectedParent); !os.IsNotExist(err) {
+		t.Fatalf("EnsureDirs created external config parent: err=%v", err)
+	}
+}
+
 func TestResolveYamlExtensionPrefersExistingYaml(t *testing.T) {
 	dir := t.TempDir()
 	base := filepath.Join(dir, "profile")

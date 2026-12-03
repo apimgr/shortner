@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestMigrateLegacyDNSCredentialsEncryptsAndFlattensValues(t *testing.T) {
@@ -212,6 +214,31 @@ func TestLocalizedPageBodyResolveFallback(t *testing.T) {
 	got, ok := body.Resolve("de")
 	if !ok || got != "premier" {
 		t.Errorf("Resolve() without default = (%q,%t), want (premier,true)", got, ok)
+	}
+}
+
+func TestPrivacyPeriodSupportsPlainAndLocalizedValues(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		yaml string
+		lang string
+		want string
+	}{
+		{name: "plain", yaml: "period: Plain retention text", lang: "fr", want: "Plain retention text"},
+		{name: "localized", yaml: "period:\n  en: English text\n  default: Fallback text", lang: "en", want: "English text"},
+		{name: "default fallback", yaml: "period:\n  en: English text\n  default: Fallback text", lang: "fr", want: "Fallback text"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var cfg struct {
+				Period PrivacyPeriod `yaml:"period"`
+			}
+			if err := yaml.Unmarshal([]byte(test.yaml), &cfg); err != nil {
+				t.Fatalf("yaml.Unmarshal() error = %v", err)
+			}
+			if got := cfg.Period.Resolve(test.lang); got != test.want {
+				t.Errorf("Resolve(%q) = %q, want %q", test.lang, got, test.want)
+			}
+		})
 	}
 }
 
@@ -1410,6 +1437,15 @@ func TestIsFalsy(t *testing.T) {
 
 func TestDefaultPrivacyDisclosureMatchesSpec(t *testing.T) {
 	privacy := Default("").Server.Privacy
+	if !privacy.HashReportIPs {
+		t.Fatal("hash_report_ips default = false, want true")
+	}
+	if !privacy.Consent.ShowUntilAcknowledged || !privacy.Consent.ShowPreferences || privacy.Consent.Policy.Version != "1" {
+		t.Fatal("privacy consent defaults do not match the specification")
+	}
+	if !privacy.Cookies.Essential.Enabled || !privacy.Cookies.Analytics.Enabled || privacy.Retention.Period.Resolve("en") != "" {
+		t.Fatal("privacy category or retention defaults do not match the specification")
+	}
 	if !privacy.Data.StoredOnServer {
 		t.Fatal("stored_on_server default = false, want true")
 	}
@@ -1418,5 +1454,77 @@ func TestDefaultPrivacyDisclosureMatchesSpec(t *testing.T) {
 	}
 	if !privacy.Retention.ExportAvailable || !privacy.Retention.DeletionAvailable {
 		t.Fatal("privacy export and deletion availability must default to true")
+	}
+}
+
+func TestValidatePrivacyDefaultsInvalidValues(t *testing.T) {
+	cfg := Default("")
+	cfg.Server.Privacy.Consent.Policy.URL = "//evil.example/policy"
+	cfg.Server.Privacy.Cookies.Essential.Enabled = false
+	cfg.Server.Privacy.Retention.Period = PrivacyPeriod{LocalizedPageBody: LocalizedPageBody{Plain: strings.Repeat("x", 2001), Has: true}}
+	warnings := validatePrivacy(cfg)
+	if len(warnings) != 3 {
+		t.Fatalf("validatePrivacy() warnings = %v, want 3 invalid-setting warnings", warnings)
+	}
+	if cfg.Server.Privacy.Consent.Policy.URL != "/server/privacy" || !cfg.Server.Privacy.Cookies.Essential.Enabled || cfg.Server.Privacy.Retention.Period.Resolve("en") != "" {
+		t.Fatalf("privacy values after validation = %+v", cfg.Server.Privacy)
+	}
+}
+
+func TestSaveRejectsInvalidPrivacySettings(t *testing.T) {
+	cfg := Default("")
+	cfg.Server.Privacy.Cookies.Essential.Enabled = false
+	if err := Save(filepath.Join(t.TempDir(), "server.yml"), cfg); err == nil || !strings.Contains(err.Error(), "server.privacy.cookies.essential.enabled") {
+		t.Fatalf("Save() error = %v, want essential-cookie validation error", err)
+	}
+}
+
+func TestLoadPrivacyReportIPHashSettingAndInvalidFallback(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		key   string
+		value string
+		want  bool
+	}{
+		{name: "explicit false", key: "hash_report_ips", value: "false", want: false},
+		{name: "invalid value uses default", key: "hash_report_ips", value: `"false"`, want: true},
+		{name: "invalid analytics boolean uses default", key: "cookies.analytics.enabled", value: `"false"`, want: true},
+		{name: "essential cookie cannot be disabled", key: "cookies.essential.enabled", value: "false", want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "yaml.d"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "server.yml"), []byte("server: {}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			parts := strings.Split(test.key, ".")
+			privacy := "server:\n  privacy:\n"
+			for index, part := range parts {
+				if index == len(parts)-1 {
+					privacy += strings.Repeat("  ", index+2) + part + ": " + test.value + "\n"
+				} else {
+					privacy += strings.Repeat("  ", index+2) + part + ":\n"
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "yaml.d", "privacy.yml"), []byte(privacy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(filepath.Join(dir, "server.yml"), filepath.Join(dir, "shortner.db"))
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			got := cfg.Server.Privacy.HashReportIPs
+			if test.key == "cookies.analytics.enabled" {
+				got = cfg.Server.Privacy.Cookies.Analytics.Enabled
+			}
+			if test.key == "cookies.essential.enabled" {
+				got = cfg.Server.Privacy.Cookies.Essential.Enabled
+			}
+			if got != test.want {
+				t.Errorf("setting = %v, want %v", got, test.want)
+			}
+		})
 	}
 }

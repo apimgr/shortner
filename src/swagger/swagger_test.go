@@ -121,6 +121,9 @@ func TestDocumentIncludesRegisteredAliasesAndContractDetails(t *testing.T) {
 	if _, ok := reportContent["application/reports+json"]; !ok {
 		t.Error("modern reporting media type is missing")
 	}
+	if _, ok := reportContent["application/json"]; !ok {
+		t.Error("JavaScript error reporting media type is missing")
+	}
 	pathParameters := reportPath["parameters"].([]any)
 	nameParameter := pathParameters[1].(map[string]any)
 	if nameParameter["name"] != "name" || nameParameter["required"] != true {
@@ -128,7 +131,7 @@ func TestDocumentIncludesRegisteredAliasesAndContractDetails(t *testing.T) {
 	}
 	nameSchema := nameParameter["schema"].(map[string]any)
 	values, ok := nameSchema["enum"].([]any)
-	if !ok || len(values) != 3 || values[0] != "csp" || values[1] != "nel" || values[2] != "default" {
+	if !ok || len(values) != 7 || values[0] != "csp" || values[1] != "nel" || values[2] != "default" || values[6] != "error" {
 		t.Fatalf("report name enum = %v", values)
 	}
 	reportSchema := document.Components.Schemas["ReportPayload"].(map[string]any)

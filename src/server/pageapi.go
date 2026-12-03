@@ -80,8 +80,14 @@ func (fd *frontendDeps) operatorContentSource(r *http.Request, name string) (str
 
 func (fd *frontendDeps) privacyAPIHandler(w http.ResponseWriter, r *http.Request) {
 	privacy := fd.cfg.Server.Privacy
-	content := privacyPageContent{Sold: privacy.Data.Sold, DataUsage: t(r, "privacy.no_third_party"), DataUsageIfSold: t(r, "privacy.data_sale_body")}
+	lang := langFromContext(r)
+	retentionPeriod := privacy.Retention.Period.Resolve(lang)
+	if retentionPeriod == "" {
+		retentionPeriod = t(r, "privacy.retention.period")
+	}
 	ccpaApplicable := privacy.Data.Sold
+	tracking := fd.cfg.Server.Tracking
+	trackingEnabled := tracking.Type != "" && tracking.Type != "none"
 	apperr.SendOK(w, map[string]any{
 		"title": t(r, "privacy.title"),
 		"summary": map[string]any{
@@ -89,14 +95,21 @@ func (fd *frontendDeps) privacyAPIHandler(w http.ResponseWriter, r *http.Request
 			"data_sold":             privacy.Data.Sold,
 			"user_control":          true,
 		},
-		"cookies": privacy.Cookies,
+		"cookies": map[string]any{
+			"essential":   privacy.Cookies.Essential,
+			"preferences": privacy.Cookies.Preferences,
+			"analytics": map[string]any{
+				"enabled":     privacy.Cookies.Analytics.Enabled,
+				"description": privacy.GetAnalyticsDescription(),
+			},
+		},
 		"data": map[string]any{
 			"sold": privacy.Data.Sold, "stored_on_server": privacy.Data.StoredOnServer,
 			"sharing": privacy.Data.Sharing,
 		},
-		"tracking": map[string]any{"enabled": false, "type": "", "type_name": ""},
+		"tracking": map[string]any{"enabled": trackingEnabled, "type": tracking.Type, "type_name": trackingTypeName(tracking.Type)},
 		"retention": map[string]any{
-			"period":             privacy.Retention.Period,
+			"period":             retentionPeriod,
 			"export_available":   privacy.Retention.ExportAvailable,
 			"deletion_available": privacy.Retention.DeletionAvailable,
 		},
@@ -108,7 +121,9 @@ func (fd *frontendDeps) privacyAPIHandler(w http.ResponseWriter, r *http.Request
 		},
 		"content": map[string]any{
 			"consent_message": privacy.GetConsentMessage(),
-			"data_usage":      content.GetDataUsageContent(),
+			"data_collection": translatedPrivacyText(r, "privacy.default_data_collection", privacyDataCollectionText),
+			"data_usage":      privacyUsageContent(r, privacy.Data.Sold),
+			"data_security":   translatedPrivacyText(r, "privacy.default_data_security", privacyDataSecurityText) + privacyTransportDisclosure(r),
 		},
 	})
 }
@@ -192,5 +207,9 @@ func (fd *frontendDeps) dpoAPIHandler(w http.ResponseWriter, r *http.Request) {
 		email = fd.cfg.Server.Contact.General.Email
 	}
 	base := fd.resolver.BuildURL(r, "/server/privacy")
-	apperr.SendOK(w, map[string]string{"name": name, "email": email, "privacy_url": base})
+	var privacyURL *string
+	if base != "" {
+		privacyURL = &base
+	}
+	apperr.SendOK(w, map[string]any{"name": name, "email": email, "privacy_url": privacyURL})
 }

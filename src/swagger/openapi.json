@@ -238,6 +238,7 @@
               },
               "privacy_url": {
                 "format": "uri",
+                "nullable": true,
                 "type": "string"
               }
             },
@@ -5344,7 +5345,11 @@
               "enum": [
                 "csp",
                 "nel",
-                "default"
+                "default",
+                "deprecation",
+                "intervention",
+                "crash",
+                "error"
               ],
               "type": "string"
             }
@@ -5358,6 +5363,16 @@
                   "document-uri": "https://example.com/",
                   "violated-directive": "script-src"
                 }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ReportPayload"
+              }
+            },
+            "application/json": {
+              "example": {
+                "filename": "https://example.com/app.js",
+                "lineno": 42,
+                "message": "Script error"
               },
               "schema": {
                 "$ref": "#/components/schemas/ReportPayload"

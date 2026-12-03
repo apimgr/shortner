@@ -1,15 +1,21 @@
-// --status command handling. See AI.md PART 8 "--status Exit Codes".
-// The check is deliberately local and dependency-free — the PID file plus
-// what the running server has already persisted on disk — so it stays
-// usable as the container HEALTHCHECK (AI.md PART 26) even when the HTTP
-// listener is saturated or bound somewhere this process cannot reach.
+// --status command handling. The local health endpoint is the source of truth
+// for service health; process and Windows service state are supplemental.
 package main
 
 import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
-	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/apimgr/shortner/src/common/color"
 	"github.com/apimgr/shortner/src/common/pidfile"
@@ -17,6 +23,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/i2p"
 	"github.com/apimgr/shortner/src/paths"
+	"github.com/apimgr/shortner/src/service"
 	"github.com/apimgr/shortner/src/tor"
 	"github.com/apimgr/shortner/src/updater"
 )
@@ -25,36 +32,292 @@ import (
 // state, plus any pending update the last check recorded. Exit 0 when
 // healthy (running), 1 when not.
 func runStatus(binaryName string, p paths.Paths) int {
-	running, pid, err := pidfile.CheckPIDFile(p.PIDFile)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{
-			"binary_name": binaryName,
-			"error":       err.Error(),
-		}))
-		return 1
+	return runStatusWithOptions(binaryName, p, "", "")
+}
+
+func runStatusWithOptions(binaryName string, p paths.Paths, addressOverride, portOverride string) int {
+	if pidfile.IsContainer() {
+		endpoint, endpointErr := statusHealthEndpoint(p, addressOverride, portOverride)
+		if endpointErr != nil {
+			return runContainerStatusError(binaryName, p, endpointErr)
+		}
+		return runContainerStatusAt(binaryName, p, endpoint)
 	}
+	if runtime.GOOS == "windows" {
+		return runWindowsStatus(binaryName, p, addressOverride, portOverride)
+	}
+
+	running, pid, _ := pidfile.CheckPIDFile(p.PIDFile)
+	endpoint, endpointErr := statusHealthEndpoint(p, addressOverride, portOverride)
+	if endpointErr != nil {
+		return runContainerStatusError(binaryName, p, endpointErr)
+	}
+	health, healthErr := queryHealth(context.Background(), endpoint)
+	health.Port = statusEndpointPort(endpoint)
+	status := health.Status
 
 	okIcon, failIcon := "", ""
 	if color.EmojiEnabled() {
 		okIcon, failIcon = "✅ ", "❌ "
 	}
 
-	code := 1
 	if running {
 		fmt.Println(okIcon + cliTF("cli.running_pid", map[string]string{
 			"project_name": binaryName,
 			"pid":          strconv.Itoa(pid),
 		}))
-		code = 0
-	} else {
+	} else if healthErr != nil {
 		fmt.Println(failIcon + cliTF("cli.not_running", map[string]string{
 			"project_name": binaryName,
 		}))
 	}
 
-	printOverlayStatus(p)
+	printHealthStatus(binaryName, health, healthErr)
+	printOverlayStatus(p, health)
 	printPendingUpdate(p)
-	return code
+	if healthErr != nil || (status != "healthy" && status != "restart_required") {
+		return 1
+	}
+	return 0
+}
+
+func runContainerStatusAt(binaryName string, p paths.Paths, endpoint string) int {
+	health, err := queryHealth(context.Background(), endpoint)
+	health.Port = statusEndpointPort(endpoint)
+	printHealthStatus(binaryName, health, err)
+	printOverlayStatus(p, health)
+	printPendingUpdate(p)
+	if err != nil || (health.Status != "healthy" && health.Status != "restart_required") {
+		return 1
+	}
+	return 0
+}
+
+func runContainerStatusError(binaryName string, p paths.Paths, err error) int {
+	fmt.Println(cliTF("health.status_value", map[string]string{"value": statusLabel("unhealthy")}))
+	fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+	printOverlayStatus(p, localHealthReport{})
+	printPendingUpdate(p)
+	return 1
+}
+
+func printHealthStatus(binaryName string, health localHealthReport, err error) {
+	status := health.Status
+	if status == "" {
+		status = "unhealthy"
+	}
+	label := statusLabel(status)
+	if err == nil {
+		fmt.Println(cliT("cli.server_status_running"))
+	} else {
+		fmt.Println(cliT("cli.server_status_unavailable"))
+	}
+	if health.Port != "" {
+		fmt.Println(cliTF("cli.status_port", map[string]string{"port": health.Port}))
+	}
+	if health.Mode != "" {
+		fmt.Println(cliTF("cli.status_mode", map[string]string{"mode": health.Mode}))
+	}
+	if health.Uptime != "" {
+		fmt.Println(cliTF("cli.status_uptime", map[string]string{"uptime": health.Uptime}))
+	}
+	fmt.Println(cliTF("health.status_value", map[string]string{"value": label}))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+	} else if status != "healthy" && status != "restart_required" {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": label}))
+	}
+}
+
+func statusLabel(status string) string {
+	key := "health." + status
+	if status == "maintenance" {
+		key = "status_values.maintenance"
+	}
+	label := cliT(key)
+	if label != key {
+		return label
+	}
+	return strings.ToUpper(strings.ReplaceAll(status, "_", " "))
+}
+
+func queryHealthStatus(ctx context.Context, endpoint string) (string, error) {
+	health, err := queryHealth(ctx, endpoint)
+	return health.Status, err
+}
+
+type localHealthReport struct {
+	Status   string `json:"status"`
+	Mode     string `json:"mode"`
+	Uptime   string `json:"uptime"`
+	Port     string `json:"-"`
+	Features struct {
+		Tor struct {
+			State string `json:"state"`
+		} `json:"tor"`
+		I2P struct {
+			State    string `json:"state"`
+			Provider string `json:"provider"`
+		} `json:"i2p"`
+	} `json:"features"`
+}
+
+func queryHealth(ctx context.Context, endpoint string) (localHealthReport, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return localHealthReport{}, err
+	}
+	request.Header.Set("Accept", "application/json")
+	transport := &http.Transport{Proxy: nil}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: transport}
+	if strings.EqualFold(request.URL.Scheme, "https") {
+		if !isLocalAddress(request.URL.Hostname()) {
+			return localHealthReport{}, fmt.Errorf("health query target is not a local address")
+		}
+		// This probe is limited to a local interface and sends no credentials.
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402
+	}
+	defer transport.CloseIdleConnections()
+	response, err := client.Do(request)
+	if err != nil {
+		return localHealthReport{}, fmt.Errorf("health query failed: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var result localHealthReport
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&result); err != nil {
+		return localHealthReport{}, fmt.Errorf("health response is invalid: %w", err)
+	}
+	result.Status = strings.ToLower(strings.TrimSpace(result.Status))
+	if result.Status != "healthy" && result.Status != "degraded" && result.Status != "unhealthy" && result.Status != "restart_required" && result.Status != "maintenance" && result.Status != "shutting_down" {
+		return localHealthReport{}, fmt.Errorf("health response has invalid status %q", result.Status)
+	}
+	wantCode := http.StatusOK
+	if result.Status == "unhealthy" || result.Status == "maintenance" || result.Status == "shutting_down" {
+		wantCode = http.StatusServiceUnavailable
+	}
+	if response.StatusCode != wantCode {
+		return result, fmt.Errorf("health query returned HTTP %d", response.StatusCode)
+	}
+	return result, nil
+}
+
+func statusHealthEndpoint(p paths.Paths, addressOverride, portOverride string) (string, error) {
+	address, port, err := config.PeekServerSettings(p.ConfigFile)
+	if err != nil {
+		return "", fmt.Errorf("read listener settings: %w", err)
+	}
+	if value := strings.TrimSpace(addressOverride); value != "" {
+		address = value
+	} else if value := strings.TrimSpace(os.Getenv("LISTEN")); value != "" {
+		address = value
+	}
+	if value := strings.TrimSpace(portOverride); value != "" {
+		port = value
+	} else if value := strings.TrimSpace(os.Getenv("PORT")); value != "" {
+		port = value
+	}
+	if address == "" {
+		address = "[::]"
+	}
+	if port == "" {
+		if pidfile.IsContainer() {
+			port = "80"
+		} else {
+			return "", fmt.Errorf("server listener port is not configured")
+		}
+	}
+	dualPort := strings.Contains(port, ",")
+	port = strings.TrimSpace(strings.Split(port, ",")[0])
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber < 1 || portNumber > 65535 {
+		return "", fmt.Errorf("server listener port is invalid")
+	}
+	host := strings.Trim(address, "[]")
+	switch host {
+	case "", "::", "0.0.0.0", "localhost":
+		host = "127.0.0.1"
+	default:
+		ip := net.ParseIP(host)
+		if ip == nil || !isLocalIP(ip) {
+			return "", fmt.Errorf("server listener address is not a local IP address")
+		}
+		if ip.IsUnspecified() {
+			host = "127.0.0.1"
+		} else {
+			host = ip.String()
+		}
+	}
+	scheme := "http"
+	if portNumber == 443 || (!dualPort && config.PeekServerTLSEnabled(p.ConfigFile)) {
+		scheme = "https"
+	}
+	path := "/server/healthz"
+	if baseURL := strings.Trim(config.PeekServerBaseURL(p.ConfigFile), "/"); baseURL != "" {
+		path = "/" + baseURL + path
+	}
+	return (&url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(portNumber)), Path: path}).String(), nil
+}
+
+func statusEndpointPort(endpoint string) string {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	_, port, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		return ""
+	}
+	return port
+}
+
+func isLocalAddress(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && (ip.IsLoopback() || isLocalIP(ip))
+}
+
+func isLocalIP(ip net.IP) bool {
+	interfaces, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, address := range interfaces {
+		interfaceIP, _, err := net.ParseCIDR(address.String())
+		if err == nil && interfaceIP.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func runWindowsStatus(binaryName string, p paths.Paths, addressOverride, portOverride string) int {
+	manager, err := service.New(serviceParams(p))
+	serviceState := "unknown"
+	if err == nil {
+		serviceState = manager.Status().State
+	}
+	stateKey := "cli.service." + serviceState
+	if serviceState == "unknown" {
+		stateKey = "cli.service.unknown_state"
+	}
+	fmt.Println(cliTF("cli.service.state_line", map[string]string{"value": cliT(stateKey)}))
+	endpoint, endpointErr := statusHealthEndpoint(p, addressOverride, portOverride)
+	if endpointErr != nil {
+		return runContainerStatusError(binaryName, p, endpointErr)
+	}
+	health, healthErr := queryHealth(context.Background(), endpoint)
+	health.Port = statusEndpointPort(endpoint)
+	printHealthStatus(binaryName, health, healthErr)
+	printOverlayStatus(p, health)
+	printPendingUpdate(p)
+	if healthErr != nil || (health.Status != "healthy" && health.Status != "restart_required") {
+		return 1
+	}
+	return 0
 }
 
 // printOverlayStatus prints the AI.md PART 31 "CLI" status block for both
@@ -62,35 +325,41 @@ func runStatus(binaryName string, p paths.Paths) int {
 // cannot ask the live managers anything — it reads the addresses the
 // providers persisted under {data_dir}, which exist only once a provider
 // actually published an address.
-func printOverlayStatus(p paths.Paths) {
-	if onion := tor.ReadOnionAddress(p.Data); onion != "" {
-		fmt.Println()
-		fmt.Println(cliT("cli.tor.connected"))
-		fmt.Println(cliTF("cli.i2p.address", map[string]string{"address": onion}))
+func printOverlayStatus(p paths.Paths, health localHealthReport) {
+	torState := health.Features.Tor.State
+	if torState == "" {
+		torState = "no_provider"
+	}
+	switch torState {
+	case "running":
+		fmt.Println(cliT("cli.tor.status_connected"))
+		if onion := tor.ReadOnionAddress(p.Data); onion != "" {
+			fmt.Println(cliTF("cli.tor.address", map[string]string{"address": onion}))
+		}
+	case "starting", "building":
+		fmt.Println(cliT("cli.tor.status_starting"))
+	case "error":
+		fmt.Println(cliT("cli.tor.status_error"))
+	default:
+		fmt.Println(cliT("cli.tor.status_no_binary"))
 	}
 
-	// AI.md PART 31.2 "CLI" enumerates the I2P Eepsite values as
-	// "Running (provider) / Disabled / No Provider / Error", so the line is
-	// always printed once the config is readable. An unreadable config is
-	// the one case that prints nothing — guessing "Disabled" there would
-	// report a state this process cannot actually observe.
-	cfg, err := config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
-	if err != nil {
+	i2pState := health.Features.I2P.State
+	if i2pState == "" {
+		i2pState = "disabled"
+	}
+	if i2pState == "running" {
+		fmt.Println(cliTF("cli.i2p.status_running", map[string]string{"provider": health.Features.I2P.Provider}))
+		if address := i2p.ReadEepsiteAddress(p.Data); address != "" {
+			fmt.Println(cliTF("cli.i2p.address", map[string]string{"address": address}))
+		}
 		return
 	}
-	fmt.Println()
-	if !cfg.Server.I2P.Enabled {
-		fmt.Println(cliT("cli.i2p.status_disabled"))
-		return
+	key := "cli.i2p.status_" + i2pState
+	if i2pState == "building" {
+		key = "cli.i2p.status_building"
 	}
-	address := i2p.ReadEepsiteAddress(p.Data)
-	if address == "" {
-		fmt.Println(cliT("cli.i2p.status_no_provider"))
-		return
-	}
-	provider, _ := i2p.ResolveProvider(cfg.Server.I2P)
-	fmt.Println(cliTF("cli.i2p.status_running", map[string]string{"provider": provider.Name()}))
-	fmt.Println(cliTF("cli.i2p.address", map[string]string{"address": address}))
+	fmt.Println(cliT(key))
 }
 
 // printPendingUpdate surfaces the "update available" notice in --status

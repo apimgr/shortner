@@ -340,7 +340,7 @@ func runComplianceReport(binaryName string, p paths.Paths) (exitCode int) {
 		standards = []string{"none"}
 	}
 	r := cfg.Server.Backup.Retention
-	fmt.Println(cliTF("cli.data.compliance_settings", map[string]string{"standards": strings.Join(standards, ", "), "enabled": fmt.Sprint(cfg.Server.Compliance.Enabled), "audit_years": fmt.Sprint(cfg.Server.Compliance.AuditRetentionYears()), "privacy_period": cfg.Server.Privacy.Retention.Period, "backup_max": fmt.Sprint(r.MaxBackups), "weekly": fmt.Sprint(r.KeepWeekly), "monthly": fmt.Sprint(r.KeepMonthly), "yearly": fmt.Sprint(r.KeepYearly), "max_size": r.MaxTotalSize}))
+	fmt.Println(cliTF("cli.data.compliance_settings", map[string]string{"standards": strings.Join(standards, ", "), "enabled": fmt.Sprint(cfg.Server.Compliance.Enabled), "audit_years": fmt.Sprint(cfg.Server.Compliance.AuditRetentionYears()), "privacy_period": cfg.Server.Privacy.Retention.Period.Resolve(cfg.Server.I18N.Language()), "backup_max": fmt.Sprint(r.MaxBackups), "weekly": fmt.Sprint(r.KeepWeekly), "monthly": fmt.Sprint(r.KeepMonthly), "yearly": fmt.Sprint(r.KeepYearly), "max_size": r.MaxTotalSize}))
 	fmt.Println(cliTF("cli.data.compliance_counts", map[string]string{"owners": fmt.Sprint(owners), "resources": fmt.Sprint(resources), "tokens": fmt.Sprint(active), "reports": fmt.Sprint(reports)}))
 	if backup.Valid {
 		fmt.Println(cliTF("cli.data.last_backup", map[string]string{"time": time.Unix(backup.Int64, 0).UTC().Format(time.RFC3339)}))

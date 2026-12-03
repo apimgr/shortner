@@ -1,5 +1,7 @@
 {{define "content"}}{{$lang := .Base.Lang}}
-<header class="page-header"><h1 class="page-title">{{t $lang "privacy.title"}}</h1><p class="page-lead">{{t $lang "privacy.default_data_collection"}}</p></header>
+<article class="privacy-policy">
+<header class="page-header"><h1 class="page-title">{{t $lang "privacy.title"}}</h1><p class="page-lead">{{.Base.Description}}</p></header>
+<p class="last-updated">{{t $lang "privacy.last_updated"}}: {{.Base.BuildDateTime}}</p>
 
 <section class="section-card privacy-summary" id="summary" aria-labelledby="privacy-summary-title"><h2 class="section-card-title" id="privacy-summary-title">{{t $lang "privacy.summary"}}</h2>
 <ul><li>{{if .StoredOnServer}}{{t $lang "privacy.all_data_stored"}}{{else}}{{t $lang "privacy.third_party_services"}}{{end}}</li>
@@ -7,15 +9,15 @@
 <li>{{t $lang "privacy.you_control"}}</li></ul></section>
 
 <section class="section-card" aria-labelledby="privacy-data"><h2 class="section-card-title" id="privacy-data">{{t $lang "privacy.data_we_collect"}}</h2>
-<p>{{if .DataCollection}}{{.DataCollection}}{{else}}{{t $lang "privacy.default_data_collection"}}{{end}}</p>
+{{.DataCollection}}
 </section>
 
 <section class="section-card" aria-labelledby="privacy-use"><h2 class="section-card-title" id="privacy-use">{{t $lang "privacy.how_we_use"}}</h2>
-<p>{{.Privacy.GetDataUsageContent}}</p>
+{{.DataUsage}}
 </section>
 
 <section class="section-card" aria-labelledby="privacy-security"><h2 class="section-card-title" id="privacy-security">{{t $lang "privacy.data_security"}}</h2>
-<p>{{if .DataSecurity}}{{.DataSecurity}}{{else}}{{t $lang "privacy.default_data_security"}}{{end}}</p>
+{{.DataSecurity}}
 </section>
 
 <section class="section-card" id="data-storage" aria-labelledby="privacy-storage"><h2 class="section-card-title" id="privacy-storage">{{t $lang "privacy.data_storage"}}</h2>
@@ -29,8 +31,9 @@
 <ul>
 {{if .CookieEssentialEnabled}}<li><strong>{{t $lang "cookie_consent.essential"}}</strong> &mdash; {{.CookieEssentialDescription}}</li>{{end}}
 {{if .CookiePreferencesEnabled}}<li><strong>{{t $lang "cookie_consent.preferences"}}</strong> &mdash; {{.CookiePreferencesDescription}}</li>{{end}}
-{{if .CookieAnalyticsEnabled}}<li><strong>{{t $lang "cookie_consent.analytics"}}</strong> &mdash; {{.CookieAnalyticsDescription}}</li>{{end}}
+{{if and .TrackingEnabled .CookieAnalyticsEnabled}}<li><strong>{{t $lang "cookie_consent.analytics"}}</strong> &mdash; {{.CookieAnalyticsDescription}}</li>{{end}}
 </ul>
+{{if .TrackingEnabled}}<p>{{t $lang "privacy.analytics_provider"}} <strong>{{.TrackingTypeName}}</strong>.</p>{{else}}<p>{{t $lang "privacy.no_analytics"}}</p>{{end}}
 <div class="cookie-buttons">
 <form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
@@ -57,14 +60,16 @@
 {{if .ThirdPartyServices}}
 <section class="section-card" aria-labelledby="privacy-third-party"><h2 class="section-card-title" id="privacy-third-party">{{t $lang "privacy.third_party_services"}}</h2>
 <div class="table-wrapper"><table class="data-table">
-<thead><tr><th>{{t $lang "privacy.service"}}</th><th>{{t $lang "privacy.purpose"}}</th><th>{{t $lang "privacy.data_sent"}}</th></tr></thead>
+<thead><tr><th scope="col">{{t $lang "privacy.service"}}</th><th scope="col">{{t $lang "privacy.purpose"}}</th><th scope="col">{{t $lang "privacy.data_sent"}}</th><th scope="col">{{t $lang "privacy.view_policy"}}</th></tr></thead>
 <tbody>
 {{range .ThirdPartyServices}}
-<tr><td>{{.Name}}</td><td>{{.Purpose}}</td><td>{{.DataSent}}</td></tr>
+<tr><td>{{.Name}}</td><td>{{.Purpose}}</td><td>{{.DataSent}}</td><td>{{if $.OverlayRequest}}{{.PolicyURL}}{{else}}<a href="{{.PolicyURL}}" target="_blank" rel="noopener">{{t $lang "privacy.view_policy"}}</a>{{end}}</td></tr>
 {{end}}
 </tbody>
 </table></div>
 </section>
+{{else}}
+<section class="section-card" aria-labelledby="privacy-third-party"><h2 class="section-card-title" id="privacy-third-party">{{t $lang "privacy.third_party_services"}}</h2><p>{{t $lang "privacy.no_third_party"}}</p></section>
 {{end}}
 
 <section class="section-card" aria-labelledby="privacy-retention"><h2 class="section-card-title" id="privacy-retention">{{t $lang "privacy.data_retention"}}</h2>

@@ -420,7 +420,7 @@ func run(args []string) int {
 	setCLILanguageFromServerConfig(*langFlag, p.ConfigFile)
 
 	if *statusFlag {
-		return runStatus(binaryName, p)
+		return runStatusWithOptions(binaryName, p, *address, *port)
 	}
 
 	// PHASE 2-4 subcommands (AI.md PART 8 "Server Startup Sequence"):

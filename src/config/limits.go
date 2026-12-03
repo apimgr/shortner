@@ -82,6 +82,7 @@ func ParseSize(s string, def int64) (int64, error) {
 // config never fails startup — it is logged and defaulted.
 func Validate(cfg *Config) []string {
 	warnings := ValidateBranding(cfg)
+	warnings = append(warnings, validatePrivacy(cfg)...)
 	if normalized, ok := normalizeBaseURL(cfg.Server.BaseURL); !ok {
 		warnings = append(warnings, "invalid server.baseurl, using default /")
 		cfg.Server.BaseURL = "/"
@@ -90,6 +91,7 @@ func Validate(cfg *Config) []string {
 	}
 	warnings = append(warnings, ValidateConnectionSettings(cfg)...)
 	warnings = append(warnings, ValidateGeoIP(cfg)...)
+	warnings = append(warnings, validateTracking(cfg)...)
 	warnings = append(warnings, validateRemoteLogs(cfg)...)
 	if level := strings.ToLower(strings.TrimSpace(cfg.Server.Logs.Level)); level == "" {
 		cfg.Server.Logs.Level = ""

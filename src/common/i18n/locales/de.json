@@ -177,7 +177,9 @@
     "maintenance_message": "Die Datenbankverbindung ist nicht verfügbar; der Server versucht es erneut.",
     "retry_attempts": "Wiederholungsversuche",
     "next_retry": "Nächster Wiederholungsversuch",
-    "status_value": "Status: {value}"
+    "status_value": "Status: {value}",
+    "restart_required": "Neustart erforderlich",
+    "shutting_down": "Wird heruntergefahren"
   },
   "status_values": {
     "online": "Online",
@@ -327,6 +329,7 @@
   },
   "privacy": {
     "title": "Datenschutzerklärung",
+    "page_lead": "Wie diese Website Ihre Daten erhebt, nutzt und schützt.",
     "last_updated": "Zuletzt aktualisiert:",
     "summary": "Zusammenfassung",
     "data_stored": "Ihre Daten werden auf unseren Servern gespeichert",
@@ -337,6 +340,7 @@
     "essential_cookies": "Notwendige Cookies",
     "preference_cookies": "Präferenz-Cookies",
     "analytics_cookies": "Analyse-Cookies",
+    "analytics_provider": "Wir verwenden",
     "no_analytics": "Wir setzen auf dieser Website kein Analyse-Tracking ein.",
     "manage_cookies": "Cookie-Einstellungen verwalten",
     "data_we_collect": "Daten, die wir erheben",
@@ -346,6 +350,9 @@
     "all_data_stored": "Alle Ihre Daten werden auf unseren Servern gespeichert.",
     "when_shared": "Wann Daten weitergegeben werden können",
     "data_retention": "Speicherdauer",
+    "retention": {
+      "period": "Von Ihnen erstellte Ressourcen bleiben bestehen, bis sie ablaufen oder Sie sie mit Ihrem Inhabertoken löschen. Einstellungen werden nur in Cookies Ihres Browsers gespeichert. Betriebsprotokolle werden höchstens 30 Tage aufbewahrt. Anonymisierte Analysedaten können bis zu 12 Monate gespeichert werden."
+    },
     "operator_extension": "Weitere Datenschutzhinweise",
     "your_rights": "Ihre Rechte",
     "right_access": "Auskunft",
@@ -365,8 +372,10 @@
     "view_policy": "Richtlinie ansehen",
     "contact_us": "Kontakt aufnehmen",
     "privacy_inquiries": "Bei Fragen zum Datenschutz wenden Sie sich bitte an uns.",
-    "default_data_collection": "Wir erheben für jeden Klick auf einen Link die Ziel-URL, eine anonymisierte IP-Adresse, den User-Agent und die verweisende Seite sowie die URLs und Slugs, die Sie zum Kürzen übermitteln.",
-    "default_data_security": "Die IP-Adressen der Besucher werden anonymisiert (das letzte Oktett bzw. Segment wird auf null gesetzt), bevor sie gespeichert werden – die unveränderte IP-Adresse wird niemals dauerhaft gespeichert.",
+    "default_data_collection": "**Wir erheben nur Daten, die für unseren Dienst erforderlich sind:**\n\n**Nutzungsdaten (mit Einwilligung):**\n- Besuchte Seiten und genutzte Funktionen\n- Browser- und Gerätetyp\n- Ungefährer Standort (Land/Region anhand der IP-Adresse, kein genauer Standort)\n\n**Technische Daten:**\n- IP-Adresse zur Sicherheit und Missbrauchsabwehr\n- Gehashte API-Token-Kennungen, niemals im Klartext gespeichert\n\n**Wir erheben NICHT:**\n- Zahlungsdaten, sofern sie nicht ausdrücklich für den Dienst erforderlich sind\n- Genaue Standortdaten\n- Daten von anderen Websites oder Apps",
+    "default_data_security": "**So schützen wir Ihre Daten:**\n\n- Alle Daten werden auf unseren Servern gespeichert, nicht bei externen Cloud-Diensten, sofern nichts anderes angegeben ist\n- API-Tokens werden als SHA-256-Hashes und niemals im Klartext gespeichert\n- Verbindungen werden mit HTTPS/TLS verschlüsselt, wenn die Website so bereitgestellt wird\n- Regelmäßige Sicherheitsprüfungen und Updates\n- Zugriffskontrollen und Audit-Protokolle für Betreiberaktionen",
+    "data_usage_if_sold": "**Ihre Daten können verwendet werden, um:**\n\n- **Den Dienst bereitzustellen:** Authentifizierung und Kernfunktionen\n- **Das Nutzungserlebnis zu verbessern:** Leistung zu optimieren, Fehler zu beheben und Funktionen zu verbessern\n- **Die Sicherheit zu gewährleisten:** Missbrauch zu verhindern, Betrug zu erkennen und den Dienst zu schützen\n- **Zu kommunizieren:** Dienstupdates und Sicherheitsmeldungen sowie Produktneuigkeiten mit Ihrer Einwilligung\n- **Daten an Dritte weiterzugeben:** Ihre Daten können für Analysen, Werbung oder andere unten beschriebene Zwecke weitergegeben oder verkauft werden\n\n**Ihre Rechte:**\n- Sie können den Verkauf personenbezogener Daten über die Einstellungen (`/server/preferences`) ablehnen\n- Sie können erstellte Ressourcen jederzeit mit Ihrem Inhabertoken löschen und die Löschung anderer Daten über die Kontaktdaten auf der Datenschutzseite anfragen\n- Weitere Informationen finden Sie im Abschnitt „Ihre Rechte“",
+    "data_usage": "**Ihre Daten werden ausschließlich verwendet, um:**\n\n- **Den Dienst bereitzustellen:** Authentifizierung und Kernfunktionen\n- **Das Nutzungserlebnis zu verbessern:** Leistung zu optimieren, Fehler zu beheben und Funktionen zu verbessern\n- **Die Sicherheit zu gewährleisten:** Missbrauch zu verhindern, Betrug zu erkennen und den Dienst zu schützen\n- **Zu kommunizieren:** Dienstupdates und Sicherheitsmeldungen sowie Produktneuigkeiten mit Ihrer Einwilligung\n\n**Ihre Daten werden NIEMALS:**\n- an Dritte verkauft\n- für gezielte Werbung verwendet\n- ohne Ihre ausdrückliche Einwilligung weitergegeben, außer wenn das Gesetz es verlangt",
     "data_sale_title": "Hinweis zum Verkauf von Daten",
     "data_sale_body": "Einige Daten können, wie nachfolgend beschrieben, an Dritte verkauft oder weitergegeben werden.",
     "contact_title": "Kontakt",
@@ -638,6 +647,11 @@
     "started_label": "Gestartet",
     "server_started_label": "Server gestartet am",
     "running_pid": "{project_name} läuft (PID {pid})",
+    "server_status_running": "Serverstatus: Läuft",
+    "server_status_unavailable": "Serverstatus: Keine Antwort",
+    "status_port": "  Port: {port}",
+    "status_mode": "  Modus: {mode}",
+    "status_uptime": "  Laufzeit: {uptime}",
     "not_running": "{project_name} läuft nicht",
     "update_available": "Aktualisierung verfügbar: {current} -> {latest} (Kanal {channel}, geprüft {checked})",
     "flag_help": "Hilfe anzeigen (--help zeigt bei jedem Befehl dessen Hilfe)",
@@ -673,6 +687,8 @@
       "unknown_command": "{binary_name}: unbekannter I2P-Befehl \"{command}\" (starte '{binary_name} i2p --help')",
       "status_disabled": "I2P-Eepsite: Deaktiviert",
       "status_no_provider": "I2P-Eepsite: Kein Anbieter",
+      "status_starting": "I2P-Eepsite: Wird gestartet",
+      "status_building": "I2P-Eepsite: Tunnel werden aufgebaut",
       "status_stopped": "I2P-Eepsite: Gestoppt",
       "status_error": "I2P-Eepsite: Fehler",
       "status_running": "I2P-Eepsite: Läuft ({provider})",
@@ -706,6 +722,7 @@
       "status_starting": "Tor Hidden Service: wird gestartet",
       "status_not_started": "Tor Hidden Service: nicht gestartet",
       "status_stopped": "Tor Hidden Service: angehalten",
+      "status_error": "Tor Hidden Service: Fehler",
       "address": "  Adresse: {address}",
       "vanity_search": "  Vanity-Suche: {state}",
       "virtual_port": "  Virtueller Port: {port}",
@@ -966,7 +983,9 @@
         "system": "System",
         "user": "Benutzer"
       },
-      "not_installed": "  Dienst: nicht installiert\n  Status: {state}\n  Autostart: {auto_start}"
+      "not_installed": "  Dienst: nicht installiert\n  Status: {state}\n  Autostart: {auto_start}",
+      "running": "Läuft",
+      "unknown_state": "Unbekannt"
     },
     "notifications": {
       "admin_recipient_missing": "{binary_name}: Warnung: server.contact.admin.email ist leer; Betreiber-E-Mail-Benachrichtigungen haben keinen Ersatzempfänger",
@@ -1041,7 +1060,9 @@
     "commands": "Befehle:",
     "connection": "Verbindung:",
     "description": "{binary} {project_version} - Kommandozeilen-Client für {project_name}",
-    "flag_config": "Name des Konfigurationsprofils (Standard: cli)",
+    "flag_config": "Konfigurationsdatei oder -pfad (Standard: cli.yml)",
+    "config_permission_warning": "Warnung: Die Konfigurationsdatei enthält ein Token oder Passwort und ist für Gruppe oder andere lesbar",
+    "logging_path_warning": "Warnung: logging.file ist ungültig oder nicht beschreibbar; die Standard-CLI-Protokolldatei wird verwendet",
     "flag_output": "Ausgabeformat (Standard: table)",
     "flag_quiet": "Nicht wesentliche Ausgaben unterdrücken",
     "flag_server": "Basis-URL des Servers",

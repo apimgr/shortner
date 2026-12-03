@@ -49,6 +49,13 @@ type RateLimitState struct {
 	WindowStart int64
 }
 
+// ReportBucketState is the persisted token and refill timestamp for one
+// browser-report identity.
+type ReportBucketState struct {
+	TokensMicro int64
+	RefilledMS  int64
+}
+
 // Key builds a hierarchical, colon-separated cache key from parts, per
 // AI.md PART 9 "Cache Key Naming" ("Use colons as separators, lowercase
 // only"). Each part is lowercased individually.

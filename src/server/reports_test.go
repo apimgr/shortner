@@ -2,8 +2,10 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,10 +74,12 @@ func TestReportHandlerRegistersRoutes(t *testing.T) {
 	r := chi.NewRouter()
 	rd.registerReportRoutes(r)
 
-	for _, path := range []string{"/server/reports/csp", "/server/reports/nel", "/server/reports/default"} {
+	for _, path := range []string{"/server/reports/csp", "/server/reports/nel", "/server/reports/default", "/server/reports/deprecation", "/server/reports/intervention", "/server/reports/crash", "/server/reports/error"} {
 		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(nil))
 		if strings.HasSuffix(path, "/csp") {
 			req.Header.Set("Content-Type", "application/csp-report")
+		} else if strings.HasSuffix(path, "/error") {
+			req.Header.Set("Content-Type", "application/json")
 		} else {
 			req.Header.Set("Content-Type", "application/reports+json")
 		}
@@ -87,8 +91,81 @@ func TestReportHandlerRegistersRoutes(t *testing.T) {
 	}
 }
 
-// TestReportLimiterAllow proves the independent minute and burst ceilings,
-// shared IP identity, and weighted transition behavior.
+func TestReportLogHashesIPAndSanitizesCSPFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	audit, err := applog.NewAuditLogger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default(":memory:")
+	rd := newReportDeps(cfg, NewProxyResolver(nil), audit, reportLimiterOptions{secret: "installation-secret"})
+	rd.record("csp", "application/csp-report", "192.0.2.10", []byte(`{"csp-report":{"violated-directive":"script-src 'self'","blocked-uri":"https://example.test/path?token=secret#fragment"}}`))
+	if err := audit.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry struct {
+		Actor struct {
+			IP string `json:"ip"`
+		} `json:"actor"`
+		Details map[string]any `json:"details"`
+		Event   string         `json:"event"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(data), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Event != "security.csp_violation" {
+		t.Fatalf("event = %q, want security.csp_violation", entry.Event)
+	}
+	if entry.Actor.IP == "192.0.2.10" || entry.Actor.IP == "" {
+		t.Fatalf("actor IP = %q, want a non-empty hash", entry.Actor.IP)
+	}
+	if entry.Details["violated_directive"] != "script-src" || entry.Details["blocked_uri"] != "https://example.test" {
+		t.Fatalf("CSP details = %#v, want directive token and origin only", entry.Details)
+	}
+	if strings.Contains(string(data), "secret") || strings.Contains(string(data), "/path") || strings.Contains(string(data), "192.0.2.10") {
+		t.Fatalf("audit log contains report secret, path, or raw IP: %s", data)
+	}
+}
+
+func TestReportLogIncludesNonCSPRouteMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	audit, err := applog.NewAuditLogger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd := newReportDeps(config.Default(":memory:"), NewProxyResolver(nil), audit, reportLimiterOptions{secret: "installation-secret"})
+	rd.record("nel", "application/reports+json", "192.0.2.10", []byte(`[{"type":"network-error","body":{"type":"dns.name_not_resolved"}}]`))
+	if err := audit.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry struct {
+		Event string `json:"event"`
+		Actor struct {
+			IP string `json:"ip"`
+		} `json:"actor"`
+		Details map[string]any `json:"details"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(data), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Event != "security.browser_report" || entry.Actor.IP == "192.0.2.10" {
+		t.Fatalf("event/ip = %q/%q, want browser_report with hashed IP", entry.Event, entry.Actor.IP)
+	}
+	if entry.Details["route"] != "nel" || entry.Details["media_type"] != "application/reports+json" || entry.Details["report_count"] != float64(1) || len(entry.Details) != 3 {
+		t.Fatalf("browser report details = %#v, want route, media_type, report_count only", entry.Details)
+	}
+}
+
+// TestReportLimiterAllow proves the token bucket capacity, refill, and
+// per-IP identity.
 func TestReportLimiterAllow(t *testing.T) {
 	l := newReportLimiter(config.Reports{RateLimitPerMinute: 60, RateLimitPerIPBurst: 2}, reportLimiterOptions{secret: "test-secret"})
 	now := time.Unix(120, 0)
@@ -108,31 +185,56 @@ func TestReportLimiterAllow(t *testing.T) {
 		t.Error("expected a different IP to have its own counter")
 	}
 
-	// The burst window decays independently, while the minute counter remains.
+	// Refill is continuous at one token per second for this fixture.
 	if allowed, _ := l.allow("1.1.1.1", now.Add(20*time.Second)); !allowed {
-		t.Error("expected the burst window to reset independently")
+		t.Error("expected a token to refill after elapsed time")
 	}
 	for key, counter := range l.counters {
 		if strings.Contains(key, "1.1.1.1") {
 			t.Error("rate-limit state contains a raw IP address")
 		}
-		if counter.count == 0 {
-			t.Errorf("counter %q does not include the rejected attempt", key)
+		if counter.windowStart == 0 {
+			t.Errorf("counter %q has no persisted activity timestamp", key)
 		}
 	}
 }
 
-// TestReportLimiterMinuteCeiling proves the minute counter is not collapsed
-// into the burst counter.
-func TestReportLimiterPerMinuteBelowBurst(t *testing.T) {
-	l := newReportLimiter(config.Reports{RateLimitPerMinute: 1, RateLimitPerIPBurst: 10})
+// TestReportLimiterRefillRate verifies the configured continuous refill rate.
+func TestReportLimiterRefillRate(t *testing.T) {
+	l := newReportLimiter(config.Reports{RateLimitPerMinute: 1, RateLimitPerIPBurst: 2})
 	now := time.Unix(120, 0)
 
 	if allowed, _ := l.allow("1.1.1.1", now); !allowed {
 		t.Fatal("expected the 1st request to be allowed")
 	}
-	if allowed, _ := l.allow("1.1.1.1", now); allowed {
-		t.Error("expected the 2nd request to be denied once the lower per-minute value is reached")
+	if allowed, _ := l.allow("1.1.1.1", now); !allowed {
+		t.Fatal("expected the initially full bucket to allow its second request")
+	}
+	if allowed, retry := l.allow("1.1.1.1", now); allowed || retry != 60 {
+		t.Fatalf("empty bucket result = allowed %t, retry %d; want blocked for 60 seconds", allowed, retry)
+	}
+	if allowed, _ := l.allow("1.1.1.1", now.Add(time.Minute)); !allowed {
+		t.Error("expected one token to refill after one minute")
+	}
+}
+
+func TestReportLimiterRestoresAndRefillsPersistedBucket(t *testing.T) {
+	now := time.Unix(1200, 0)
+	stored := weightedCounter{
+		count:       0,
+		prevCount:   now.Add(-30 * time.Second).UnixMilli(),
+		windowStart: now.Add(-3 * time.Minute).Unix(),
+	}
+	key := "reports_bucket:test"
+	counters := map[string]weightedCounter{key: stored}
+
+	allowed, _ := takeReportToken(counters, key, 2, 1, now)
+	if allowed {
+		t.Fatal("restored depleted bucket allowed a request before one token refilled")
+	}
+	allowed, _ = takeReportToken(counters, key, 2, 1, now.Add(31*time.Second))
+	if !allowed {
+		t.Fatal("restored bucket did not allow a request after its token refilled")
 	}
 }
 

@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -169,6 +172,54 @@ func TestRunFirstInvocationWritesConfigFile(t *testing.T) {
 	}
 	if errOut2.Len() == 0 {
 		t.Fatal("want an error message")
+	}
+}
+
+func TestInitLoggerHonorsSelectedPathPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix file mode bits are not applicable on Windows")
+	}
+	dir := t.TempDir()
+	logDir := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	selected := filepath.Join(dir, "selected.log")
+	if err := os.WriteFile(selected, []byte("existing\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	streams, _, _ := newTestIO()
+	r := &runner{io: streams, binaryName: "shortner-cli", lang: "en"}
+	p := paths.Paths{LogDir: logDir, LogFile: filepath.Join(logDir, "cli.log")}
+	cfg := clientconfig.Default()
+	cfg.Logging.File = selected
+	if err := r.initLogger(cfg, p); err != nil {
+		t.Fatalf("initLogger: %v", err)
+	}
+	if err := r.logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Fatalf("selected log mode = %o, want preserved 640", info.Mode().Perm())
+	}
+	defaultRunner := &runner{io: streams, binaryName: "shortner-cli", lang: "en"}
+	cfg.Logging.File = ""
+	if err := defaultRunner.initLogger(cfg, p); err != nil {
+		t.Fatalf("initLogger default path: %v", err)
+	}
+	if err := defaultRunner.logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(p.LogFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("default log mode = %o, want 600", info.Mode().Perm())
 	}
 }
 

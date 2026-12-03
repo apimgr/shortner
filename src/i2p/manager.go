@@ -38,6 +38,7 @@ type Manager struct {
 	// process and SAM tunnel are still starting.
 	providerHint Provider
 	starting     bool
+	state        string
 	monitoring   bool
 	startCancel  context.CancelFunc
 	// logf receives lifecycle messages. AI.md PART 31.2 makes a missing
@@ -98,10 +99,12 @@ func (m *Manager) Start() error {
 func (m *Manager) startLifecycleLocked() error {
 	m.mu.Lock()
 	if !m.config.Enabled {
+		m.state = "disabled"
 		m.mu.Unlock()
 		return ErrDisabled
 	}
 	if m.service != nil {
+		m.state = "running"
 		m.mu.Unlock()
 		return nil
 	}
@@ -110,12 +113,17 @@ func (m *Manager) startLifecycleLocked() error {
 		return nil
 	}
 	m.starting = true
+	m.state = "starting"
 	cfg, dirs, ctx := m.config, m.dirs, m.ctx
 	ctx, cancel := context.WithCancel(ctx)
 	m.startCancel = cancel
 	m.mu.Unlock()
 
-	service, err := Start(ctx, cfg, dirs)
+	service, err := startWithState(ctx, cfg, dirs, func(state string) {
+		m.mu.Lock()
+		m.state = state
+		m.mu.Unlock()
+	})
 	m.mu.Lock()
 	stale := ctx.Err() != nil || !m.config.Enabled || m.ctx.Err() != nil
 	disabled := !m.config.Enabled
@@ -123,6 +131,9 @@ func (m *Manager) startLifecycleLocked() error {
 	m.startCancel = nil
 	if stale {
 		m.starting = false
+		if disabled || m.ctx.Err() != nil {
+			m.state = "disabled"
+		}
 		m.mu.Unlock()
 		if service != nil {
 			_ = service.Close()
@@ -134,8 +145,12 @@ func (m *Manager) startLifecycleLocked() error {
 	}
 	if err != nil {
 		m.lastErr = err
+		if m.state != "no_provider" {
+			m.state = "error"
+		}
 	} else {
 		m.lastErr = nil
+		m.state = "running"
 		m.service = service
 		m.providerHint = service.Provider()
 		m.probeFailures = 0
@@ -176,6 +191,26 @@ func (m *Manager) Starting() bool {
 	return m.starting
 }
 
+// State returns the operator-facing I2P lifecycle state without exposing
+// provider errors to public health responses.
+func (m *Manager) State() string {
+	if m == nil {
+		return "disabled"
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.config.Enabled {
+		return "disabled"
+	}
+	if m.service != nil {
+		return "running"
+	}
+	if m.state != "" {
+		return m.state
+	}
+	return "starting"
+}
+
 // stopLocked shuts down the running service, if any. The caller must hold
 // m.mu.
 func (m *Manager) stopLocked() {
@@ -212,6 +247,7 @@ func (m *Manager) UpdateConfig(cfg config.I2P) error {
 		m.stopLocked()
 		m.providerHint = ProviderNone
 		m.lastErr = nil
+		m.state = "disabled"
 		m.mu.Unlock()
 		return nil
 	}

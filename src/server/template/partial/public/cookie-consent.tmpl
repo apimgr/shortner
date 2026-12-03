@@ -2,11 +2,11 @@
 <div class="cookie-banner-content">
 <span class="cookie-message">
 {{.Base.ConsentMessage}}
-{{if .Base.ConsentPolicyURL}}- <a href="{{.Base.ConsentPolicyURL}}" class="policy-link">{{.Base.ConsentPolicyText}}</a>{{end}}
+{{if .Base.ConsentPolicyURL}}- {{if and .Base.IsOverlayRequest .Base.ConsentPolicyExternal}}{{.Base.ConsentPolicyText}}{{else}}<a href="{{.Base.ConsentPolicyURL}}" class="policy-link">{{.Base.ConsentPolicyText}}</a>{{end}}{{end}}
 {{if .Base.CCPAEnabled}}- <a href="{{path "/server/ccpa"}}" class="policy-link">{{t .Base.Lang "ccpa.do_not_sell"}}</a>{{end}}
 </span>
 <div class="cookie-buttons">
-<a href="{{path "/server/preferences"}}" class="btn-preferences" data-action="open-consent-preferences">{{.Base.ConsentPreferencesText}}</a>
+{{if .Base.ConsentShowPreferences}}<a href="{{path "/server/preferences"}}" class="btn-preferences" data-action="open-consent-preferences">{{.Base.ConsentPreferencesText}}</a>{{end}}
 <form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="decision" value="decline">

@@ -25,6 +25,7 @@
 {{if .Base.Twitter.Creator}}<meta name="twitter:creator" content="{{.Base.Twitter.Creator}}">{{end}}
 {{end}}
 <script type="application/ld+json">{{.Base.StructuredData}}</script>
+{{.Base.TrackingMarkup}}
 {{with .Base.Verification}}
 {{if .Google}}<meta name="google-site-verification" content="{{.Google}}">{{end}}
 {{if .Bing}}<meta name="msvalidate.01" content="{{.Bing}}">{{end}}

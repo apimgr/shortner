@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,6 +23,9 @@ func statusPaths(t *testing.T, pidPath string) paths.Paths {
 }
 
 func TestRunStatusNotRunning(t *testing.T) {
+	if pidfile.IsContainer() {
+		t.Skip("container status queries the health endpoint, not PID files")
+	}
 	dir := t.TempDir()
 	p := statusPaths(t, filepath.Join(dir, "does-not-exist.pid"))
 
@@ -59,6 +64,9 @@ func TestRunStatusRunning(t *testing.T) {
 }
 
 func TestRunStatusPropagatesCheckError(t *testing.T) {
+	if pidfile.IsContainer() {
+		t.Skip("container status queries the health endpoint, not PID files")
+	}
 	// A directory where a plain file is expected forces os.ReadFile to
 	// fail with something other than IsNotExist.
 	dir := t.TempDir()
@@ -74,6 +82,143 @@ func TestRunStatusPropagatesCheckError(t *testing.T) {
 	}
 	if stderr == "" {
 		t.Error("stderr = empty, want propagated CheckPIDFile error")
+	}
+}
+
+func TestRunContainerStatusUsesHealthEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"healthy","mode":"production","uptime":"2d 5h 30m"}`))
+	}))
+	defer server.Close()
+
+	p := paths.Paths{Data: t.TempDir()}
+	out, stderr, code := captureOutput(t, func() int {
+		return runContainerStatusAt("shortner", p, server.URL)
+	})
+	if code != 0 {
+		t.Fatalf("code = %d, want 0; stderr = %q", code, stderr)
+	}
+	if !strings.Contains(out, "Healthy") || !strings.Contains(out, "Server Status: Running") || !strings.Contains(out, "Mode: production") || !strings.Contains(out, "Uptime: 2d 5h 30m") || !strings.Contains(out, "Port:") {
+		t.Errorf("stdout = %q, want health, listener and runtime status", out)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
+	}
+}
+
+func TestRunContainerStatusReportsDegradedHealth(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"degraded"}`))
+	}))
+	defer server.Close()
+
+	p := paths.Paths{Data: t.TempDir()}
+	out, stderr, code := captureOutput(t, func() int {
+		return runContainerStatusAt("shortner", p, server.URL)
+	})
+	if code != 1 {
+		t.Fatalf("code = %d, want 1", code)
+	}
+	if !strings.Contains(out, "Degraded") || !strings.Contains(stderr, "Degraded") {
+		t.Errorf("stdout = %q, stderr = %q; want degraded status and reason", out, stderr)
+	}
+}
+
+func TestRunContainerStatusAcceptsRestartRequired(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"restart_required"}`))
+	}))
+	defer server.Close()
+
+	p := paths.Paths{Data: t.TempDir()}
+	out, stderr, code := captureOutput(t, func() int {
+		return runContainerStatusAt("shortner", p, server.URL)
+	})
+	if code != 0 {
+		t.Fatalf("code = %d, want 0; stderr = %q", code, stderr)
+	}
+	if !strings.Contains(out, "Restart required") || stderr != "" {
+		t.Errorf("stdout = %q, stderr = %q; want restart status without an error", out, stderr)
+	}
+}
+
+func TestQueryHealthStatusChecksHTTPCode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"maintenance"}`))
+	}))
+	defer server.Close()
+
+	if status, err := queryHealthStatus(t.Context(), server.URL); status != "maintenance" || err == nil {
+		t.Errorf("queryHealthStatus() = (%q, %v), want maintenance and an HTTP-code mismatch", status, err)
+	}
+}
+
+func TestQueryHealthReturnsOverlayLifecycleStates(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"healthy","features":{"tor":{"state":"running"},"i2p":{"state":"building","provider":"i2pd"}}}`))
+	}))
+	defer server.Close()
+
+	health, err := queryHealth(t.Context(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if health.Features.Tor.State != "running" || health.Features.I2P.State != "building" || health.Features.I2P.Provider != "i2pd" {
+		t.Errorf("overlay lifecycle report = %+v, want Tor running and I2P building via i2pd", health.Features)
+	}
+}
+
+func TestStatusHealthEndpointUsesListenerSettingsAndOverrides(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(configPath, []byte("server:\n  address: 127.0.0.1\n  port: 8443\n  baseurl: /shortner\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := paths.Paths{ConfigFile: configPath}
+
+	endpoint, err := statusHealthEndpoint(p, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if endpoint != "http://127.0.0.1:8443/shortner/server/healthz" {
+		t.Errorf("endpoint = %q, want config listener target", endpoint)
+	}
+
+	endpoint, err = statusHealthEndpoint(p, "0.0.0.0", "9443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if endpoint != "http://127.0.0.1:9443/shortner/server/healthz" {
+		t.Errorf("override endpoint = %q, want loopback target", endpoint)
+	}
+}
+
+func TestStatusHealthEndpointRejectsNonLocalAddress(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(configPath, []byte("server:\n  address: 192.0.2.1\n  port: 8080\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if endpoint, err := statusHealthEndpoint(paths.Paths{ConfigFile: configPath}, "", ""); err == nil {
+		t.Errorf("statusHealthEndpoint() = %q, want non-local address error", endpoint)
+	}
+}
+
+func TestStatusHealthEndpointUsesHTTPSForSingleTLSPort(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(configPath, []byte("server:\n  address: 127.0.0.1\n  port: 8443\n  ssl:\n    enabled: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := statusHealthEndpoint(paths.Paths{ConfigFile: configPath}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(endpoint, "https://127.0.0.1:8443/") {
+		t.Errorf("endpoint = %q, want HTTPS listener target", endpoint)
 	}
 }
 

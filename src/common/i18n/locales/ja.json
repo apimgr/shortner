@@ -177,7 +177,9 @@
     "maintenance_message": "データベースに接続できません。サーバーは再接続を試みています。",
     "retry_attempts": "再試行回数",
     "next_retry": "次回の再試行",
-    "status_value": "ステータス：{value}"
+    "status_value": "ステータス：{value}",
+    "restart_required": "再起動が必要",
+    "shutting_down": "シャットダウン中"
   },
   "status_values": {
     "online": "オンライン",
@@ -327,6 +329,7 @@
   },
   "privacy": {
     "title": "プライバシーポリシー",
+    "page_lead": "このサイトが情報を収集、使用、保護する方法。",
     "last_updated": "最終更新：",
     "summary": "概要",
     "data_stored": "お客様のデータは当サーバーに保存されます",
@@ -337,6 +340,7 @@
     "essential_cookies": "必須クッキー",
     "preference_cookies": "設定クッキー",
     "analytics_cookies": "解析クッキー",
+    "analytics_provider": "分析には",
     "no_analytics": "当サイトでは解析による追跡は行っていません。",
     "manage_cookies": "クッキーの設定を管理",
     "data_we_collect": "収集するデータ",
@@ -346,6 +350,9 @@
     "all_data_stored": "お客様のデータはすべて当サーバーに保存されます。",
     "when_shared": "データが共有される場合",
     "data_retention": "データの保持",
+    "retention": {
+      "period": "作成したリソースは、有効期限が切れるか、所有者トークンで削除するまで保持されます。設定はブラウザーの Cookie にのみ保存されます。運用ログは最長 30 日間保持されます。匿名化された分析データは最長 12 か月間保持される場合があります。"
+    },
     "operator_extension": "追加のプライバシー情報",
     "your_rights": "お客様の権利",
     "right_access": "アクセス",
@@ -365,8 +372,10 @@
     "view_policy": "ポリシーを表示",
     "contact_us": "お問い合わせ",
     "privacy_inquiries": "プライバシーに関するお問い合わせは、当方までご連絡ください。",
-    "default_data_collection": "リンクのクリックごとに、リンク先 URL、匿名化された IP アドレス、ユーザーエージェント、リファラーを収集します。また、短縮のために送信された URL とスラッグも収集します。",
-    "default_data_security": "訪問者の IP アドレスは、ストレージに書き込まれる前に匿名化されます（末尾のオクテット／セグメントをゼロ化）。生の IP アドレスが保存されることはありません。",
+    "default_data_collection": "**サービスの提供に必要な情報のみを収集します。**\n\n**利用情報（同意がある場合）：**\n- 閲覧したページと利用した機能\n- ブラウザーと端末の種類\n- おおよその位置（IP アドレスから判定する国・地域。正確な位置ではありません）\n\n**技術情報：**\n- セキュリティと不正利用防止のための IP アドレス\n- ハッシュ化した API トークン識別子（平文では保存しません）\n\n**収集しない情報：**\n- サービスに明示的に必要な場合を除く決済情報\n- 正確な位置情報\n- 他のウェブサイトやアプリのデータ",
+    "default_data_security": "**データの保護方法：**\n\n- 特に明記されていない限り、すべてのデータは第三者のクラウドではなく当サーバーに保存されます\n- API トークンは SHA-256 ハッシュとして保存し、平文では保存しません\n- サイトが HTTPS/TLS で提供されている場合、通信は暗号化されます\n- 定期的なセキュリティ監査と更新を行います\n- 運用者の操作にはアクセス制御と監査ログを適用します",
+    "data_usage_if_sold": "**データは次の目的に使用される場合があります。**\n\n- **サービスの提供：** 認証と主要機能\n- **利便性の向上：** 性能改善、バグ修正、機能改善\n- **セキュリティの確保：** 不正利用の防止、不正の検出、サービスの保護\n- **連絡：** サービス更新とセキュリティ通知、および同意がある場合の商品情報\n- **第三者との共有：** 分析、広告、その他以下に記載する目的でデータを共有または販売する場合があります\n\n**お客様の権利：**\n- 設定ページ（`/server/preferences`）でデータ販売を拒否できます\n- 所有者トークンで作成したリソースを削除し、プライバシーページの連絡先から他のデータの削除を依頼できます\n- 詳しくは以下の「お客様の権利」をご覧ください",
+    "data_usage": "**データは次の目的にのみ使用します。**\n\n- **サービスの提供：** 認証と主要機能\n- **利便性の向上：** 性能改善、バグ修正、機能改善\n- **セキュリティの確保：** 不正利用の防止、不正の検出、サービスの保護\n- **連絡：** サービス更新とセキュリティ通知、および同意がある場合の商品情報\n\n**データを次の目的に使用することはありません。**\n- 第三者への販売\n- ターゲティング広告\n- 法律で義務付けられる場合を除き、明示的な同意のない共有",
     "data_sale_title": "データ販売に関する開示",
     "data_sale_body": "一部のデータは、以下に記載のとおり第三者に販売または共有される場合があります。",
     "contact_title": "お問い合わせ",
@@ -632,6 +641,11 @@
     "started_label": "起動",
     "server_started_label": "サーバー起動日時",
     "running_pid": "{project_name} は実行中です（PID {pid}）",
+    "server_status_running": "サーバー状態: 稼働中",
+    "server_status_unavailable": "サーバー状態: 応答なし",
+    "status_port": "  ポート: {port}",
+    "status_mode": "  モード: {mode}",
+    "status_uptime": "  稼働時間: {uptime}",
     "not_running": "{project_name} は実行されていません",
     "update_available": "更新があります：{current} -> {latest}（チャンネル {channel}、確認日時 {checked}）",
     "flag_help": "ヘルプを表示します（各コマンドで --help を付けるとそのヘルプが表示されます）",
@@ -667,6 +681,8 @@
       "unknown_command": "{binary_name}: 不明な I2P コマンド \"{command}\"（'{binary_name} i2p --help' を実行してください）",
       "status_disabled": "I2P イープサイト: 無効",
       "status_no_provider": "I2P イープサイト: プロバイダーなし",
+      "status_starting": "I2P イープサイト: 起動中",
+      "status_building": "I2P イープサイト: トンネルを構築中",
       "status_stopped": "I2P イープサイト: 停止中",
       "status_error": "I2P イープサイト: エラー",
       "status_running": "I2P イープサイト: 稼働中（{provider}）",
@@ -700,6 +716,7 @@
       "status_starting": "Tor 隠しサービス: 起動中",
       "status_not_started": "Tor 隠しサービス: 未起動",
       "status_stopped": "Tor 隠しサービス: 停止中",
+      "status_error": "Tor 隠しサービス: エラー",
       "address": "  アドレス: {address}",
       "vanity_search": "  Vanity 検索: {state}",
       "virtual_port": "  仮想ポート: {port}",
@@ -960,7 +977,9 @@
         "system": "システム",
         "user": "ユーザー"
       },
-      "not_installed": "  サービス: 未インストール\n  状態: {state}\n  自動起動: {auto_start}"
+      "not_installed": "  サービス: 未インストール\n  状態: {state}\n  自動起動: {auto_start}",
+      "running": "実行中",
+      "unknown_state": "不明"
     },
     "notifications": {
       "admin_recipient_missing": "{binary_name}: 警告: server.contact.admin.email が空です。運用者向けメール通知の宛先がありません",
@@ -1035,7 +1054,9 @@
     "commands": "コマンド:",
     "connection": "接続:",
     "description": "{binary} {project_version} - {project_name} のコマンドラインクライアント",
-    "flag_config": "設定プロファイル名 (既定: cli)",
+    "flag_config": "設定ファイルまたはパス (既定: cli.yml)",
+    "config_permission_warning": "警告: 設定ファイルにトークンまたはパスワードが含まれ、グループまたは他のユーザーが読み取れます",
+    "logging_path_warning": "警告: logging.file が無効か書き込み不可のため、既定の CLI ログファイルを使用します",
     "flag_output": "出力形式 (既定: table)",
     "flag_quiet": "必須でない出力を抑制する",
     "flag_server": "サーバーのベース URL",

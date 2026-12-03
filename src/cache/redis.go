@@ -83,30 +83,26 @@ func (r *Redis) AllowRate(classKey, globalKey string, classLimit, globalLimit in
 	return allow == 1, int((retryMillis + 999) / 1000), true, classState, globalState
 }
 
-// AllowReportRate atomically increments both browser-report weighted windows.
-// Both keys are already HMAC-derived; raw addresses never enter Redis keys.
-func (r *Redis) AllowReportRate(minuteKey, burstKey string, minuteLimit, burstLimit int, now time.Time) (allowed bool, retryAfter int, decided bool, minuteState, burstState RateLimitState) {
-	if r == nil || r.client == nil || minuteLimit <= 0 || burstLimit <= 0 {
-		return false, 0, false, RateLimitState{}, RateLimitState{}
+// AllowReportTokenBucket atomically consumes one report token. Tokens use
+// millionths so refill remains smooth for rates that do not divide 60.
+func (r *Redis) AllowReportTokenBucket(key string, capacity, refillPerMinute int, now time.Time) (allowed bool, retryAfter int, decided bool, state ReportBucketState) {
+	if r == nil || r.client == nil || capacity <= 0 || refillPerMinute <= 0 {
+		return false, 0, false, ReportBucketState{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	result, err := reportRateLimitScript.Run(ctx, r.client, []string{
-		r.prefix + "rate:" + minuteKey,
-		r.prefix + "rate:" + burstKey,
-	}, now.UnixMilli(), minuteLimit, (time.Minute).Milliseconds(), burstLimit, (10 * time.Second).Milliseconds()).Slice()
-	if err != nil || len(result) != 9 {
-		return false, 0, false, RateLimitState{}, RateLimitState{}
+	result, err := reportTokenBucketScript.Run(ctx, r.client, []string{r.prefix + "rate:" + key}, now.UnixMilli(), capacity, refillPerMinute).Slice()
+	if err != nil || len(result) != 4 {
+		return false, 0, false, ReportBucketState{}
 	}
 	allow, _ := redisInt64(result[0])
-	retryMillis, _ := redisInt64(result[1])
-	hit, _ := redisInt64(result[2])
-	minuteState = rateLimitState(result[3:6])
-	burstState = rateLimitState(result[6:9])
+	retry, _ := redisInt64(result[1])
+	tokens, _ := redisInt64(result[2])
+	refilled, _ := redisInt64(result[3])
 	if r.observer != nil {
-		r.observer.RecordCacheLookup("rate_limit", hit == 1)
+		r.observer.RecordCacheLookup("rate_limit", true)
 	}
-	return allow == 1, int((retryMillis + 999) / 1000), true, minuteState, burstState
+	return allow == 1, int(retry), true, ReportBucketState{TokensMicro: tokens, RefilledMS: refilled}
 }
 
 // AllowSpecialRate evaluates a single HMAC-keyed strict or authentication
@@ -215,41 +211,36 @@ return {0, retry, hit, classCount, classPrevious, classStart, globalCount, globa
 
 var weightedRateLimitScript = redis.NewScript(weightedRateLimitLua)
 
-const reportRateLimitLua = `
+const reportTokenBucketLua = `
 local now = tonumber(ARGV[1])
-local minuteLimit = tonumber(ARGV[2])
-local minuteWindow = tonumber(ARGV[3])
-local burstLimit = tonumber(ARGV[4])
-local burstWindow = tonumber(ARGV[5])
-local function update(key, limit, window)
-  local windowStart = math.floor(now / window) * window
-  local elapsed = now - windowStart
-  local currentKey = key .. ':' .. tostring(windowStart)
-  local previousKey = key .. ':' .. tostring(windowStart - window)
-  local previous = tonumber(redis.call('GET', previousKey) or '0')
-  local priorCurrent = tonumber(redis.call('GET', currentKey) or '0')
-  local current = priorCurrent + 1
-  redis.call('SET', currentKey, current, 'PX', window * 2)
-  local weighted = previous * (1 - elapsed / window) + current
-  local retry = window - elapsed
-  local allowed = 0
-  if weighted <= limit then allowed = 1 end
-  local hit = 0
-  if previous > 0 or priorCurrent > 0 then hit = 1 end
-  return allowed, retry, hit, current, previous, math.floor(windowStart / 1000)
+local capacity = tonumber(ARGV[2]) * 1000000
+local rate = tonumber(ARGV[3])
+local tokens = tonumber(redis.call('HGET', KEYS[1], 'tokens') or capacity)
+local last = tonumber(redis.call('HGET', KEYS[1], 'last') or now)
+if now > last then
+  local refill = math.floor((now - last) * rate * 1000000 / 60000)
+  tokens = tokens + refill
+  if tokens >= capacity then
+    tokens = capacity
+    last = now
+  else
+    last = last + math.floor(refill * 60000 / (rate * 1000000))
+  end
 end
-local minuteAllowed, minuteRetry, minuteHit, minuteCount, minutePrevious, minuteStart = update(KEYS[1], minuteLimit, minuteWindow)
-local burstAllowed, burstRetry, burstHit, burstCount, burstPrevious, burstStart = update(KEYS[2], burstLimit, burstWindow)
-local hit = 0
-if minuteHit == 1 or burstHit == 1 then hit = 1 end
-local retry = 0
-if minuteAllowed == 0 then retry = minuteRetry end
-if burstAllowed == 0 and burstRetry > retry then retry = burstRetry end
-if minuteAllowed == 1 and burstAllowed == 1 then return {1, 0, hit, minuteCount, minutePrevious, minuteStart, burstCount, burstPrevious, burstStart} end
-return {0, retry, hit, minuteCount, minutePrevious, minuteStart, burstCount, burstPrevious, burstStart}
+local allowed = 0
+local retry = 1
+if tokens >= 1000000 then
+  tokens = tokens - 1000000
+  allowed = 1
+else
+  retry = math.max(1, math.ceil((1000000 - tokens) * 60 / (rate * 1000000)))
+end
+redis.call('HSET', KEYS[1], 'tokens', tokens, 'last', last)
+redis.call('PEXPIRE', KEYS[1], 172800000)
+return {allowed, retry, tokens, last}
 `
 
-var reportRateLimitScript = redis.NewScript(reportRateLimitLua)
+var reportTokenBucketScript = redis.NewScript(reportTokenBucketLua)
 
 const specialRateLimitLua = `
 local now = tonumber(ARGV[1])

@@ -102,7 +102,7 @@ func RouteRegistry() *routecontract.Registry {
 		{Path: "/metrics/prometheus", Method: "get", Summary: "Get Prometheus metrics", OperationID: "getRootPrometheusMetrics", Response: routecontract.ModelRef{ContentType: "text/plain"}},
 		{Path: "/metrics/grafana", Method: "get", Summary: "Get Grafana metrics", OperationID: "getRootGrafanaMetrics", Response: routecontract.ModelRef{ContentType: "application/json"}},
 		{Path: "/metrics/loki", Method: "get", Summary: "Get Loki delivery status", OperationID: "getRootLokiMetrics", Response: routecontract.ModelRef{ContentType: "application/json"}},
-		{Path: "/api/{api_version}/server/reports/{name}", Method: "post", Summary: "Receive browser reports", OperationID: "report", PathParams: map[string]any{"name": map[string]any{"type": "string", "enum": []string{"csp", "nel", "default"}}}, Request: routecontract.ModelRef{Name: "ReportPayload"}, Response: routecontract.ModelRef{Status: "204", ContentType: ""}, ContentTypes: reportContentTypes(), Examples: map[string]any{"application/csp-report": map[string]any{"csp-report": map[string]any{"document-uri": "https://example.com/", "violated-directive": "script-src"}}, "application/reports+json": []any{map[string]any{"type": "network-error", "url": "https://example.com/", "body": map[string]any{"type": "tcp.reset"}}}}},
+		{Path: "/api/{api_version}/server/reports/{name}", Method: "post", Summary: "Receive browser reports", OperationID: "report", PathParams: map[string]any{"name": map[string]any{"type": "string", "enum": []string{"csp", "nel", "default", "deprecation", "intervention", "crash", "error"}}}, Request: routecontract.ModelRef{Name: "ReportPayload"}, Response: routecontract.ModelRef{Status: "204", ContentType: ""}, ContentTypes: reportContentTypes(), Examples: map[string]any{"application/csp-report": map[string]any{"csp-report": map[string]any{"document-uri": "https://example.com/", "violated-directive": "script-src"}}, "application/reports+json": []any{map[string]any{"type": "network-error", "url": "https://example.com/", "body": map[string]any{"type": "tcp.reset"}}}, "application/json": map[string]any{"message": "Script error", "filename": "https://example.com/app.js", "lineno": 42}}},
 		{Path: "/api/{api_version}/links", Method: "get", Summary: "List links", OperationID: "listLinks", Response: routecontract.ModelRef{Name: "LinkList", ContentType: "application/json"}},
 		{Path: "/api/{api_version}/links", Method: "post", Summary: "Create a link", OperationID: "createLink", Request: routecontract.ModelRef{Name: "CreateLinkRequest", ContentType: "application/json"}, Response: routecontract.ModelRef{Name: "CreateLinkResponse", Status: "201", ContentType: "application/json"}, Primary: "short_url", Example: map[string]any{"url": "https://example.com/article", "slug": "article"}},
 		{Path: "/api/{api_version}/links/{slug}", Method: "get", Summary: "Get a link", OperationID: "getLink", Response: routecontract.ModelRef{Name: "GetLinkResponse", ContentType: "application/json"}},
@@ -228,7 +228,7 @@ func IsReadPath(path string) bool {
 }
 
 func reportContentTypes() []string {
-	return []string{"application/csp-report", "application/reports+json"}
+	return []string{"application/csp-report", "application/reports+json", "application/json"}
 }
 
 // IsReadPathInRegistry reports whether path is a documented read-only API

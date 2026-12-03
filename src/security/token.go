@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // tokenAlphabet is the URL-safe base62 alphabet used for generated tokens,
@@ -97,6 +98,17 @@ func HashToken(raw string) string {
 func RateLimitKey(installationSecret, identity, endpointClass string) string {
 	mac := hmac.New(sha256.New, []byte(installationSecret))
 	_, _ = mac.Write([]byte(identity + "|" + endpointClass))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// DailyReportIPHash returns a keyed IP digest whose salt rotates at UTC
+// midnight, allowing report events to correlate an address for one day.
+func DailyReportIPHash(installationSecret, ip string, at time.Time) string {
+	day := at.UTC().Format("2006-01-02")
+	salt := hmac.New(sha256.New, []byte(installationSecret))
+	_, _ = salt.Write([]byte("browser-report-ip:" + day))
+	mac := hmac.New(sha256.New, salt.Sum(nil))
+	_, _ = mac.Write([]byte(ip))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

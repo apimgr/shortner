@@ -319,12 +319,21 @@ func (testI2PReporter) Running() bool          { return false }
 func (testI2PReporter) Healthy() bool          { return false }
 func (testI2PReporter) EepsiteAddress() string { return "" }
 func (r testI2PReporter) ProviderName() string { return r.provider }
-func (r testI2PReporter) Err() string          { return r.err }
+func (r testI2PReporter) State() string {
+	if r.provider == "none" && r.err != "" {
+		return "no_provider"
+	}
+	if r.enabled {
+		return "starting"
+	}
+	return "disabled"
+}
+func (r testI2PReporter) Err() string { return r.err }
 
 func TestI2PNoProviderReportsDisabled(t *testing.T) {
 	h := &healthDeps{i2p: testI2PReporter{enabled: true, provider: "none", err: "no provider available"}}
 	info, check := h.i2pInfo()
-	if info.Enabled || info.Running || info.Status != "disabled" || info.Provider != "none" {
+	if info.Enabled || info.Running || info.State != "no_provider" || info.Status != "disabled" || info.Provider != "none" {
 		t.Errorf("i2pInfo() = %#v, want disabled no-provider state", info)
 	}
 	if check != "" {

@@ -97,6 +97,7 @@ type Server struct {
 	SEO            SEO            `yaml:"seo"`
 	Contact        Contact        `yaml:"contact"`
 	Privacy        Privacy        `yaml:"privacy"`
+	Tracking       Tracking       `yaml:"tracking"`
 	Scheduler      Scheduler      `yaml:"scheduler"`
 	GeoIP          GeoIP          `yaml:"geoip"`
 	Metrics        Metrics        `yaml:"metrics"`
@@ -649,11 +650,36 @@ type ContactDPO struct {
 // Privacy holds `server.privacy`, per AI.md PART 16 "/server/privacy" ->
 // "Privacy Configuration (config file)".
 type Privacy struct {
-	Data       PrivacyData       `yaml:"data"`
-	Consent    PrivacyConsent    `yaml:"consent"`
-	Cookies    PrivacyCookies    `yaml:"cookies"`
-	Retention  PrivacyRetention  `yaml:"retention"`
-	ThirdParty PrivacyThirdParty `yaml:"third_party"`
+	Data          PrivacyData       `yaml:"data"`
+	Consent       PrivacyConsent    `yaml:"consent"`
+	Cookies       PrivacyCookies    `yaml:"cookies"`
+	Retention     PrivacyRetention  `yaml:"retention"`
+	ThirdParty    PrivacyThirdParty `yaml:"third_party"`
+	HashReportIPs bool              `yaml:"hash_report_ips"`
+}
+
+// Tracking configures one supported browser analytics provider.
+type Tracking struct {
+	Type string `yaml:"type"`
+	ID   string `yaml:"id"`
+	URL  string `yaml:"url"`
+}
+
+// GetAnalyticsDescription returns the configured description and the current
+// sold-status suffix shown on the privacy page.
+func (p Privacy) GetAnalyticsDescription() string {
+	description := p.Cookies.Analytics.Description
+	suffix := p.Cookies.Analytics.DescriptionSuffixNotSold
+	if p.Data.Sold {
+		suffix = p.Cookies.Analytics.DescriptionSuffixSold
+	}
+	if description == "" {
+		return suffix
+	}
+	if suffix == "" {
+		return description
+	}
+	return description + " " + suffix
 }
 
 // PrivacyData holds `server.privacy.data`.
@@ -673,17 +699,20 @@ type PrivacyDataShare struct {
 // PrivacyConsent holds `server.privacy.consent`, the cookie-consent banner
 // text, per AI.md PART 16 "Cookie Consent Banner" -> "Implementation".
 type PrivacyConsent struct {
-	Message         string                `yaml:"message"`
-	MessageIfSold   string                `yaml:"message_if_sold"`
-	Policy          PrivacyConsentPolicy  `yaml:"policy"`
-	Buttons         PrivacyConsentButtons `yaml:"buttons"`
-	PreferencesText string                `yaml:"preferences_text"`
+	Message               string                `yaml:"message"`
+	MessageIfSold         string                `yaml:"message_if_sold"`
+	ShowUntilAcknowledged bool                  `yaml:"show_until_acknowledged"`
+	Policy                PrivacyConsentPolicy  `yaml:"policy"`
+	Buttons               PrivacyConsentButtons `yaml:"buttons"`
+	ShowPreferences       bool                  `yaml:"show_preferences"`
+	PreferencesText       string                `yaml:"preferences_text"`
 }
 
 // PrivacyConsentPolicy holds the consent banner's policy link.
 type PrivacyConsentPolicy struct {
-	URL  string `yaml:"url"`
-	Text string `yaml:"text"`
+	URL     string `yaml:"url"`
+	Text    string `yaml:"text"`
+	Version string `yaml:"version"`
 }
 
 // PrivacyConsentButtons holds the consent banner's button labels.
@@ -712,15 +741,46 @@ type PrivacyCookies struct {
 // consent-preferences dialog and the privacy policy's Cookie Policy
 // section.
 type PrivacyCookieCategory struct {
-	Enabled     bool   `yaml:"enabled"`
-	Description string `yaml:"description"`
+	Enabled                  bool   `yaml:"enabled"`
+	Description              string `yaml:"description"`
+	DescriptionSuffixNotSold string `yaml:"description_suffix_not_sold"`
+	DescriptionSuffixSold    string `yaml:"description_suffix_sold"`
 }
 
 // PrivacyRetention holds `server.privacy.retention`.
 type PrivacyRetention struct {
-	Period            string `yaml:"period"`
-	ExportAvailable   bool   `yaml:"export_available"`
-	DeletionAvailable bool   `yaml:"deletion_available"`
+	Period            PrivacyPeriod `yaml:"period"`
+	ExportAvailable   bool          `yaml:"export_available"`
+	DeletionAvailable bool          `yaml:"deletion_available"`
+}
+
+// PrivacyPeriod accepts a string or a language map with a default value.
+type PrivacyPeriod struct {
+	LocalizedPageBody
+}
+
+func (p *PrivacyPeriod) UnmarshalYAML(node *yaml.Node) error {
+	var body LocalizedPageBody
+	if err := body.UnmarshalYAML(node); err != nil {
+		return err
+	}
+	p.LocalizedPageBody = body
+	return nil
+}
+
+func (p PrivacyPeriod) MarshalYAML() (any, error) {
+	return p.LocalizedPageBody.MarshalYAML()
+}
+
+// Resolve selects the requested language, then the configured default.
+func (p PrivacyPeriod) Resolve(language string) string {
+	if p.Values == nil {
+		return p.Plain
+	}
+	if value, ok := p.Values[language]; ok {
+		return value
+	}
+	return p.Values["default"]
 }
 
 // PrivacyThirdParty holds `server.privacy.third_party`.
@@ -896,13 +956,13 @@ type Logs struct {
 
 // RemoteLogs configures optional asynchronous remote log delivery.
 type RemoteLogs struct {
-	IncludeDebug bool         `yaml:"include_debug"`
-	Loki         RemoteLoki   `yaml:"loki"`
-	Syslog       RemoteSyslog `yaml:"syslog"`
+	Loki   RemoteLoki   `yaml:"loki"`
+	Syslog RemoteSyslog `yaml:"syslog"`
 }
 
 type RemoteLoki struct {
 	Enabled       bool            `yaml:"enabled"`
+	ForwardDebug  bool            `yaml:"forward_debug"`
 	PushURL       string          `yaml:"push_url"`
 	TenantID      string          `yaml:"tenant_id"`
 	Auth          RemoteLokiAuth  `yaml:"auth"`
@@ -925,12 +985,13 @@ type RemoteLogLabels struct {
 }
 
 type RemoteSyslog struct {
-	Enabled   bool            `yaml:"enabled"`
-	Address   string          `yaml:"address"`
-	Transport string          `yaml:"transport"`
-	AppName   string          `yaml:"app_name"`
-	Facility  string          `yaml:"facility"`
-	TLS       RemoteSyslogTLS `yaml:"tls"`
+	Enabled      bool            `yaml:"enabled"`
+	ForwardDebug bool            `yaml:"forward_debug"`
+	Address      string          `yaml:"address"`
+	Transport    string          `yaml:"transport"`
+	AppName      string          `yaml:"app_name"`
+	Facility     string          `yaml:"facility"`
+	TLS          RemoteSyslogTLS `yaml:"tls"`
 }
 
 type RemoteSyslogTLS struct {
@@ -1199,6 +1260,7 @@ func Default(dbPath string) *Config {
 			I2P:           DefaultI2P(),
 			Tokens:        Tokens{MaxLinked: 25, CookieMaxAge: "1y", IdlePurgeDays: 0},
 			Privacy: Privacy{
+				HashReportIPs: true,
 				Data: PrivacyData{
 					StoredOnServer: true,
 					Sharing: []PrivacyDataShare{
@@ -1208,31 +1270,38 @@ func Default(dbPath string) *Config {
 					},
 				},
 				Consent: PrivacyConsent{
-					Message: "We use essential cookies to make this site work. " +
-						"With your consent, we may also use cookies to improve " +
-						"your experience.",
+					ShowUntilAcknowledged: true,
+					Message:               "In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data is stored on our servers and is never sold.",
+					MessageIfSold:         "In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data may be shared with or sold to third parties as described in our Privacy Policy.",
+					Policy: PrivacyConsentPolicy{
+						URL:     "/server/privacy",
+						Text:    "Privacy Policy",
+						Version: "1",
+					},
 					Buttons: PrivacyConsentButtons{
 						Decline: "Decline",
 						Accept:  "Accept",
 					},
-					PreferencesText: "Cookie preferences",
+					ShowPreferences: true,
+					PreferencesText: "Manage Preferences",
 				},
 				Cookies: PrivacyCookies{
 					Essential: PrivacyCookieCategory{
 						Enabled:     true,
-						Description: "Required for the site to function (e.g. theme, CSRF protection).",
+						Description: "Required for the site to function. Includes the owner cookie, security tokens (CSRF) and the consent cookie itself. The theme and language preferences are NOT essential: they are the separate consent-controlled category below. These cookies are strictly necessary and cannot be disabled.",
 					},
 					Preferences: PrivacyCookieCategory{
 						Enabled:     true,
-						Description: "Remembers your display preferences.",
+						Description: "Remember your settings such as theme (dark/light), language, and UI preferences. Without it nothing is saved and the defaults apply on each visit.",
 					},
 					Analytics: PrivacyCookieCategory{
-						Enabled:     false,
-						Description: "Not used by this server.",
+						Enabled:                  true,
+						Description:              "Help us understand how visitors use our site to improve the experience.",
+						DescriptionSuffixNotSold: "Analytics data is anonymized and never sold.",
+						DescriptionSuffixSold:    "Analytics data may be shared with third parties.",
 					},
 				},
 				Retention: PrivacyRetention{
-					Period:            "Link and click data is retained until deleted by the owner.",
 					ExportAvailable:   true,
 					DeletionAvailable: true,
 				},
@@ -1281,6 +1350,10 @@ The available operations come from the live OpenAPI registry. Link creation is h
 // a first-run config via Save.
 func Load(path, dbPath string) (*Config, error) {
 	data, warningLocations, err := readMergedConfigWithLocations(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err = validatePrivacyBooleanValues(data, path, warningLocations)
 	if err != nil {
 		return nil, err
 	}
@@ -1397,6 +1470,52 @@ func Load(path, dbPath string) (*Config, error) {
 		cfg.warningLocations = warningLocations
 	}
 	return cfg, nil
+}
+
+func validatePrivacyBooleanValues(data []byte, configPath string, locations map[string]SettingLocation) ([]byte, error) {
+	document, err := parseConfigDocument(data)
+	if err != nil {
+		return nil, err
+	}
+	defaults := map[string]bool{
+		"server.privacy.hash_report_ips":                 true,
+		"server.privacy.data.sold":                       false,
+		"server.privacy.data.stored_on_server":           true,
+		"server.privacy.retention.export_available":      true,
+		"server.privacy.retention.deletion_available":    true,
+		"server.privacy.consent.show_until_acknowledged": true,
+		"server.privacy.consent.show_preferences":        true,
+		"server.privacy.cookies.essential.enabled":       true,
+		"server.privacy.cookies.preferences.enabled":     true,
+		"server.privacy.cookies.analytics.enabled":       true,
+	}
+	changed := false
+	for key, defaultValue := range defaults {
+		value := yamlPathValue(document.Content[0], key)
+		if value == nil {
+			continue
+		}
+		isBoolean := value.Kind == yaml.ScalarNode && value.Tag == "!!bool" && (value.Value == "true" || value.Value == "false")
+		mustBeTrue := key == "server.privacy.cookies.essential.enabled" || key == "server.privacy.consent.show_until_acknowledged"
+		if isBoolean && (!mustBeTrue || value.Value == "true") {
+			continue
+		}
+		location := locations[key]
+		if location.File == "" {
+			location.File = configPath
+			location.Line = value.Line
+		}
+		log.Printf("config: invalid value in %s line %d key %s; using default %t", location.File, location.Line, key, defaultValue)
+		value.Kind = yaml.ScalarNode
+		value.Tag = "!!bool"
+		value.Style = 0
+		value.Value = strconv.FormatBool(defaultValue)
+		changed = true
+	}
+	if !changed {
+		return data, nil
+	}
+	return encodeYAML(document)
 }
 
 // readMergedConfig reads server.yml, ordered yaml.d drop-ins, then secrets.yml.
@@ -1751,6 +1870,41 @@ func PeekServerSettings(path string) (address, port string, err error) {
 	return address, port, err
 }
 
+// PeekServerBaseURL reads the configured external path prefix without loading
+// secrets or applying migrations.
+func PeekServerBaseURL(path string) string {
+	data, _, err := readMergedConfigWithLocations(path)
+	if err != nil {
+		return ""
+	}
+	var probe struct {
+		Server struct {
+			BaseURL string `yaml:"baseurl"`
+		} `yaml:"server"`
+	}
+	if yaml.Unmarshal(data, &probe) != nil {
+		return ""
+	}
+	return strings.TrimSpace(probe.Server.BaseURL)
+}
+
+// PeekServerTLSEnabled reads only the TLS listener toggle without loading
+// secrets or applying migrations.
+func PeekServerTLSEnabled(path string) bool {
+	data, _, err := readMergedConfigWithLocations(path)
+	if err != nil {
+		return false
+	}
+	var probe struct {
+		Server struct {
+			TLS struct {
+				Enabled bool `yaml:"enabled"`
+			} `yaml:"ssl"`
+		} `yaml:"server"`
+	}
+	return yaml.Unmarshal(data, &probe) == nil && probe.Server.TLS.Enabled
+}
+
 // PeekServerStartupSettings reads only the startup-only listener and
 // daemonize values from server.yml and ordered yaml.d drop-ins.
 func PeekServerStartupSettings(path string) (address, port string, daemonize bool, err error) {
@@ -1893,6 +2047,12 @@ func cspModeIsExplicit(data []byte) bool {
 // written and fsync'd. A crash or full disk part-way through an in-place
 // truncate-and-write would leave the server with invalid configuration.
 func Save(path string, cfg *Config) (resultErr error) {
+	if err := validatePrivacyForSave(cfg.Server.Privacy); err != nil {
+		return err
+	}
+	if err := ValidateTracking(cfg.Server.Tracking); err != nil {
+		return fmt.Errorf("config: invalid server.tracking configuration: %w", err)
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("config: create dir for %s: %w", path, err)

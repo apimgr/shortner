@@ -80,6 +80,8 @@ type PageData struct {
 
 	FooterCustomHTML template.HTML
 	OperatorHeader   template.HTML
+	TrackingMarkup   template.HTML
+	TrackingNoscript template.HTML
 	// TorOnionAddress and I2PAddress carry the live overlay addresses
 	// (AI.md PART 31) so the footer can advertise them. Both are empty
 	// whenever that network is not published, which is how a host with no
@@ -92,7 +94,8 @@ type PageData struct {
 	// IsTorRequest marks a request that arrived over the hidden service.
 	// Templates use it to keep clearnet-identifying details off onion
 	// responses (AI.md PART 31 "Tor Privacy Rules").
-	IsTorRequest bool
+	IsTorRequest     bool
+	IsOverlayRequest bool
 
 	// HasConsentCookie gates the cookie-consent banner server-side, per
 	// AI.md PART 16 "Cookie Consent Banner" -> "Server-side behavior": the
@@ -102,8 +105,12 @@ type PageData struct {
 	ConsentRequired              bool
 	ConsentMessage               string
 	ConsentPolicyURL             string
+	ConsentPolicyExternal        bool
 	ConsentPolicyText            string
 	ConsentPreferencesText       string
+	ConsentShowPreferences       bool
+	CookiePreferencesEnabled     bool
+	CookieAnalyticsEnabled       bool
 	ConsentDeclineLabel          string
 	ConsentAcceptLabel           string
 	CookieEssentialDescription   string
@@ -193,6 +200,7 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 		resolver = NewProxyResolver(nil)
 	}
 	overlay := resolver.IsOverlay(r)
+	consent := readConsent(r).Analytics && cfg.Server.Privacy.Cookies.Analytics.Enabled
 	siteName := firstNonEmpty(brandConfig.Title, projectInfo.Name)
 	tagline := brandConfig.Tagline
 	if tagline == "" {
@@ -303,21 +311,28 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 
 		FooterCustomHTML: footerHTML,
 		OperatorHeader:   headerHTML,
+		TrackingMarkup:   trackingMarkup(cfg.Server.Tracking, consent, overlay),
+		TrackingNoscript: trackingNoscript(cfg.Server.Tracking, consent, overlay),
 		TorOnionAddress:  onionAddress,
 		I2PAddress:       i2pAddress,
 		IsTorRequest:     resolver.OverlayOf(r) == OverlayTor,
+		IsOverlayRequest: overlay,
 
 		HasConsentCookie:             hasConsentCookie(r),
 		ConsentRequired:              r.URL.Query().Get("consent_required") == "1",
 		ConsentMessage:               defaultString(cfg.Server.Privacy.GetConsentMessage(), i18n.Translate(lang, "privacy.consent.message")),
 		ConsentPolicyURL:             cfg.Server.Privacy.Consent.Policy.URL,
+		ConsentPolicyExternal:        strings.HasPrefix(strings.ToLower(cfg.Server.Privacy.Consent.Policy.URL), "https://"),
 		ConsentPolicyText:            defaultString(cfg.Server.Privacy.Consent.Policy.Text, i18n.Translate(lang, "privacy.consent.policy_label")),
 		ConsentPreferencesText:       defaultString(cfg.Server.Privacy.Consent.PreferencesText, i18n.Translate(lang, "privacy.consent.preferences")),
+		ConsentShowPreferences:       cfg.Server.Privacy.Consent.ShowPreferences,
+		CookiePreferencesEnabled:     cfg.Server.Privacy.Cookies.Preferences.Enabled,
+		CookieAnalyticsEnabled:       cfg.Server.Privacy.Cookies.Analytics.Enabled,
 		ConsentDeclineLabel:          defaultString(cfg.Server.Privacy.Consent.Buttons.Decline, i18n.Translate(lang, "privacy.consent.decline")),
 		ConsentAcceptLabel:           defaultString(cfg.Server.Privacy.Consent.Buttons.Accept, i18n.Translate(lang, "privacy.consent.accept")),
 		CookieEssentialDescription:   defaultString(cfg.Server.Privacy.Cookies.Essential.Description, i18n.Translate(lang, "cookie_consent.essential_description")),
 		CookiePreferencesDescription: defaultString(cfg.Server.Privacy.Cookies.Preferences.Description, i18n.Translate(lang, "cookie_consent.preference_description")),
-		CookieAnalyticsDescription:   defaultString(cfg.Server.Privacy.Cookies.Analytics.Description, i18n.Translate(lang, "cookie_consent.analytics_description")),
+		CookieAnalyticsDescription:   defaultString(cfg.Server.Privacy.GetAnalyticsDescription(), i18n.Translate(lang, "cookie_consent.analytics_description")),
 		CCPAEnabled:                  cfg.Server.Privacy.Data.Sold,
 		Announcements:                announcements,
 	}

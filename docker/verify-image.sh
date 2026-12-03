@@ -55,9 +55,11 @@ while [ "$(date +%s)" -lt "$health_deadline" ]; do
     (.status == "healthy" or .status == "degraded")
     and .checks.database == "ok"
     and .features.tor.enabled == true
+    and (.features.tor.state == "starting" or .features.tor.state == "running" or .features.tor.state == "error")
     and (.features.tor.status == "starting" or .features.tor.status == "healthy" or .features.tor.status == "unavailable")
     and .features.tor.hostname == ""
     and .features.i2p.enabled == true
+    and (.features.i2p.state == "starting" or .features.i2p.state == "building" or .features.i2p.state == "running" or .features.i2p.state == "error")
     and (.features.i2p.status == "starting" or .features.i2p.status == "healthy" or .features.i2p.status == "unavailable")
     and .features.i2p.hostname == ""
   ' >/dev/null 2>&1; then
@@ -69,6 +71,18 @@ done
 if [ "$health_ok" != 1 ]; then
   printf 'image health route failed: %s\n' "$response" >&2
   __docker logs "$container_name" 2>&1 | sed -E 's/(Operator token[^:]*: ).*/\1[REDACTED]/' >&2 || true
+  exit 1
+fi
+
+expected_status_code=1
+if printf '%s' "$response" | jq -e '.status == "healthy"' >/dev/null 2>&1; then
+  expected_status_code=0
+fi
+status_code=0
+__docker exec "$container_name" /usr/local/bin/shortner --status >/dev/null 2>&1 || status_code=$?
+if [ "$status_code" != "$expected_status_code" ]; then
+  printf 'container --status exited %s, expected %s for health status %s\n' \
+    "$status_code" "$expected_status_code" "$(printf '%s' "$response" | jq -r '.status')" >&2
   exit 1
 fi
 

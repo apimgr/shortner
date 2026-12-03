@@ -124,14 +124,15 @@ timeout -k 30 "${DOCKER_TIMEOUT:-3600}" docker run --rm --no-healthcheck \
 
 ```bash
 timeout -k 30 "${DOCKER_TIMEOUT:-3600}" docker buildx build --load -f docker/Dockerfile -t shortner:local .
-bash tests/verify-image.sh shortner:local
+bash docker/verify-image.sh shortner:local
 ```
 
 The image is a multi-stage build: `casjaysdev/go:latest` compiles the
 binary, `alpine:latest` runs it under `tini` as PID 1 with
 `STOPSIGNAL SIGRTMIN+3` and a `HEALTHCHECK` that calls
 `shortner --status`. The image verification checks its required runtime
-tools, health route, and Tor/I2P bootstrap behavior.
+tools, health route, Tor/I2P lifecycle and normalized status fields, and
+overlay bootstrap behavior.
 
 ## Run a Debug Build in Docker
 

@@ -336,6 +336,35 @@ func (m *Manager) Running() bool {
 	return m.service != nil
 }
 
+// Starting reports whether the first hidden-service startup is in progress.
+func (m *Manager) Starting() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.starting
+}
+
+// State returns the operator-facing lifecycle state without exposing errors.
+func (m *Manager) State() string {
+	if m == nil || !m.Enabled() {
+		return "no_provider"
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.starting {
+		return "starting"
+	}
+	if m.service != nil {
+		return "running"
+	}
+	if m.lastErr != nil {
+		return "error"
+	}
+	return "starting"
+}
+
 // Healthy reports whether the Tor control connection still answers. It is
 // the probe the tor_health scheduler task uses.
 func (m *Manager) Healthy() bool {

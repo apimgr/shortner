@@ -94,6 +94,7 @@ type FeaturesInfo struct {
 type TorInfo struct {
 	Enabled  bool   `json:"enabled"`
 	Running  bool   `json:"running"`
+	State    string `json:"state"`
 	Status   string `json:"status"`
 	Hostname string `json:"hostname"`
 }
@@ -104,6 +105,7 @@ type TorInfo struct {
 type I2PInfo struct {
 	Enabled  bool   `json:"enabled"`
 	Running  bool   `json:"running"`
+	State    string `json:"state"`
 	Status   string `json:"status"`
 	Hostname string `json:"hostname"`
 	Provider string `json:"provider"`
@@ -184,7 +186,9 @@ var projectInfo = ProjectInfo{
 type TorReporter interface {
 	Enabled() bool
 	Running() bool
+	Starting() bool
 	Healthy() bool
+	State() string
 	OnionAddress() string
 	// Err returns the most recent start/restart failure's message, or "".
 	Err() string
@@ -199,6 +203,7 @@ type I2PReporter interface {
 	Healthy() bool
 	EepsiteAddress() string
 	ProviderName() string
+	State() string
 	// Err returns the most recent start/restart failure's message, or "".
 	Err() string
 }
@@ -311,20 +316,24 @@ func (h *healthDeps) schedulerHealth() string {
 // entirely rather than reporting an error.
 func (h *healthDeps) torInfo() (TorInfo, string) {
 	if h.tor == nil || !h.tor.Enabled() {
-		return TorInfo{Status: "disabled"}, ""
+		return TorInfo{State: "no_provider", Status: "disabled"}, ""
 	}
-	info := TorInfo{Enabled: true, Running: h.tor.Running()}
+	info := TorInfo{Enabled: true, Running: h.tor.Running(), State: h.tor.State()}
+	if info.State == "" {
+		info.State = "starting"
+	}
 	if info.Running && h.tor.Healthy() {
 		if h.torExpose {
 			info.Hostname = h.tor.OnionAddress()
 		}
-		info.Status = "healthy"
+		info.State, info.Status = "running", "healthy"
 		return info, "ok"
 	}
-	if !info.Running && h.tor.Err() == "" {
+	if info.State == "starting" {
 		info.Status = "starting"
 		return info, "ok"
 	}
+	info.State = "error"
 	info.Status = "unavailable"
 	return info, "degraded"
 }
@@ -334,33 +343,38 @@ func (h *healthDeps) torInfo() (TorInfo, string) {
 // 13's fixed vocabulary never exposes error text.
 func (h *healthDeps) i2pInfo() (I2PInfo, string) {
 	if h.i2p == nil || !h.i2p.Enabled() {
-		return I2PInfo{Status: "disabled", Provider: "none"}, ""
+		state := "disabled"
+		if h.i2p != nil && h.i2p.State() == "no_provider" {
+			state = "no_provider"
+		}
+		return I2PInfo{State: state, Status: "disabled", Provider: "none"}, ""
 	}
-	if h.i2p.Starting() {
-		return I2PInfo{Enabled: true, Status: "starting", Provider: h.i2p.ProviderName()}, "ok"
+	if h.i2p.State() == "no_provider" {
+		return I2PInfo{State: "no_provider", Status: "disabled", Provider: "none"}, ""
 	}
 	provider := h.i2p.ProviderName()
-	if provider == "none" && h.i2p.Err() != "" {
-		return I2PInfo{Status: "disabled", Provider: "none"}, ""
-	}
 	info := I2PInfo{
 		Enabled:  true,
 		Running:  h.i2p.Running(),
+		State:    h.i2p.State(),
 		Hostname: "",
 		Provider: provider,
+	}
+	if info.State == "" {
+		info.State = "starting"
 	}
 	if h.i2pExpose {
 		info.Hostname = h.i2p.EepsiteAddress()
 	}
 	if info.Running && h.i2p.Healthy() {
-		info.Status = "healthy"
+		info.State, info.Status = "running", "healthy"
 		return info, "ok"
 	}
-	if !info.Running && h.i2p.Err() == "" {
+	if info.State == "starting" || info.State == "building" {
 		info.Status = "starting"
 		return info, "ok"
 	}
-	info.Status = "unavailable"
+	info.State, info.Status = "error", "unavailable"
 	return info, "degraded"
 }
 
@@ -670,6 +684,7 @@ func formatHealthText(resp HealthResponse) string {
 	if resp.Features.Tor.Hostname != "" {
 		fmt.Fprintf(&b, " %s", resp.Features.Tor.Hostname)
 	}
+	fmt.Fprintf(&b, " state=%s", resp.Features.Tor.State)
 	b.WriteByte('\n')
 	fmt.Fprintf(&b, "features.i2p: %s", resp.Features.I2P.Status)
 	if resp.Features.I2P.Hostname != "" {
@@ -677,6 +692,7 @@ func formatHealthText(resp HealthResponse) string {
 	} else if resp.Features.I2P.Provider != "" {
 		fmt.Fprintf(&b, " provider=%s", resp.Features.I2P.Provider)
 	}
+	fmt.Fprintf(&b, " state=%s", resp.Features.I2P.State)
 	b.WriteByte('\n')
 	fmt.Fprintf(&b, "features.geoip: %s\n", resp.Features.GeoIP)
 	fmt.Fprintf(&b, "checks.database: %s\n", resp.Checks.Database)
@@ -714,11 +730,13 @@ func formatHealthFrontendText(resp HealthResponse) string {
 	fmt.Fprintf(&b, "Checked:   %s\n\n", resp.Timestamp.UTC().Format("January 02, 2006 at 15:04:05 MST"))
 	b.WriteString("Features\n")
 	fmt.Fprintf(&b, "  Tor:     %s", resp.Features.Tor.Status)
+	fmt.Fprintf(&b, " (%s)", resp.Features.Tor.State)
 	if resp.Features.Tor.Hostname != "" {
 		fmt.Fprintf(&b, " - %s", resp.Features.Tor.Hostname)
 	}
 	b.WriteByte('\n')
 	fmt.Fprintf(&b, "  I2P:     %s", resp.Features.I2P.Status)
+	fmt.Fprintf(&b, " (%s)", resp.Features.I2P.State)
 	if resp.Features.I2P.Hostname != "" {
 		fmt.Fprintf(&b, " - %s", resp.Features.I2P.Hostname)
 	}

@@ -1,12 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/net/html"
 
+	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/pgp"
@@ -340,6 +343,45 @@ func TestPrivacyHandler(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "Cookie Policy") {
 		t.Errorf("expected Cookie Policy section, got: %s", rec.Body.String())
 	}
+	for _, required := range []string{"Pages visited and features used", "API token identifiers (hashed", "Connections are encrypted with HTTPS/TLS", "Your data is used solely to", "Last updated:"} {
+		if !strings.Contains(rec.Body.String(), required) {
+			t.Errorf("privacy page missing %q", required)
+		}
+	}
+}
+
+func TestPrivacyHandlerDoesNotLinkClearnetPolicyFromOverlay(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	fd.cfg.Server.Privacy.ThirdParty.Services = []config.PrivacyThirdPartyService{{
+		Name: "Example Analytics", Purpose: "Usage analytics", DataSent: "Page views", PolicyURL: "https://analytics.example/privacy",
+	}}
+	req := htmlRequest(http.MethodGet, "/server/privacy", nil)
+	req = req.WithContext(withOverlayNetwork(req.Context(), OverlayTor))
+	rec := httptest.NewRecorder()
+	fd.privacyHandler(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), `href="https://analytics.example/privacy"`) {
+		t.Fatal("overlay privacy page contains a clearnet policy link")
+	}
+	if !strings.Contains(rec.Body.String(), "https://analytics.example/privacy") {
+		t.Fatal("overlay privacy page should keep the policy URL readable as plain text")
+	}
+}
+
+func TestPrivacyHandlerShowsConfiguredAnalyticsProvider(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	fd.cfg.Server.Tracking.Type = "matomo"
+	fd.cfg.Server.Privacy.Cookies.Analytics.Description = "Usage details"
+	fd.cfg.Server.Privacy.Cookies.Analytics.DescriptionSuffixNotSold = "Anonymized and never sold."
+	rec := httptest.NewRecorder()
+	fd.privacyHandler(rec, htmlRequest(http.MethodGet, "/server/privacy", nil))
+	for _, want := range []string{"Usage details Anonymized and never sold.", "We use", "Matomo"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("privacy page missing configured analytics text %q", want)
+		}
+	}
 }
 
 func TestContactHandler_GET(t *testing.T) {
@@ -526,6 +568,13 @@ func TestContactHandler_Disabled(t *testing.T) {
 
 func TestConsentHandler_Accept(t *testing.T) {
 	fd, _ := testFrontendDeps(t)
+	auditPath := filepath.Join(t.TempDir(), "audit.log")
+	audit, err := applog.NewAuditLogger(auditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd.audit = audit
+	fd.cfg.Server.Privacy.Consent.Policy.Version = "2.1"
 	form := url.Values{"decision": {"accept"}}
 	rec := httptest.NewRecorder()
 	fd.consentHandler(rec, htmlRequest(http.MethodPost, "/server/consent", form))
@@ -548,6 +597,88 @@ func TestConsentHandler_Accept(t *testing.T) {
 	if !found {
 		t.Fatal("expected cookie_consent cookie to be set")
 	}
+	if err := audit.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event struct {
+		Actor   applog.Actor   `json:"actor"`
+		Details map[string]any `json:"details"`
+		Event   string         `json:"event"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(data), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Event != "compliance.consent_updated" || event.Actor.Type != "anonymous" || event.Actor.ID != "" || event.Actor.IP == "" {
+		t.Fatalf("consent audit identity/event = %#v/%q, want anonymized anonymous actor", event.Actor, event.Event)
+	}
+	if event.Details["policy_version"] != "2.1" || event.Details["consent_type"] != "cookie" {
+		t.Fatalf("consent audit details = %#v, want policy version and cookie consent type", event.Details)
+	}
+	newValue, ok := event.Details["new_value"].(map[string]any)
+	if !ok || newValue["essential"] != true || newValue["preferences"] != true || newValue["analytics"] != true {
+		t.Fatalf("consent audit new value = %#v, want all accepted categories", event.Details["new_value"])
+	}
+}
+
+func TestCookieConsentHidesPreferencesLinkWhenDisabled(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	fd.cfg.Server.Privacy.Consent.ShowPreferences = false
+	fd.cfg.Server.Privacy.Consent.Policy.URL = "https://policy.example.test/privacy"
+	fd.cfg.Server.Privacy.Consent.Policy.Text = "Privacy Policy"
+	fd.cfg.Server.Privacy.Cookies.Preferences.Enabled = false
+	fd.cfg.Server.Privacy.Cookies.Analytics.Enabled = false
+	rec := httptest.NewRecorder()
+	request := htmlRequest(http.MethodGet, "/", nil)
+	request.Host = "shortnerexample.onion"
+	fd.resolver.SetOverlayHost(OverlayTor, request.Host)
+	fd.homeHandler(rec, request)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("home page status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, `class="btn-preferences"`) {
+		t.Fatal("cookie consent banner rendered the preferences link while disabled")
+	}
+	if strings.Contains(body, `href="https://policy.example.test/privacy"`) {
+		t.Fatal("overlay consent banner linked to the operator's external policy URL")
+	}
+	if !strings.Contains(body, "Privacy Policy") {
+		t.Fatal("overlay consent banner omitted the plain-text policy label")
+	}
+	if strings.Contains(body, `name="preferences"`) || strings.Contains(body, `name="analytics"`) {
+		t.Fatal("consent dialog offered a disabled cookie category")
+	}
+}
+
+func TestConsentHandlerIgnoresDisabledCategories(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	fd.cfg.Server.Privacy.Cookies.Preferences.Enabled = false
+	fd.cfg.Server.Privacy.Cookies.Analytics.Enabled = false
+	form := url.Values{"decision": {"custom"}, "preferences": {"1"}, "analytics": {"1"}}
+	rec := httptest.NewRecorder()
+	fd.consentHandler(rec, htmlRequest(http.MethodPost, "/server/consent", form))
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name != consentCookieName {
+			continue
+		}
+		data, err := base64.RawURLEncoding.DecodeString(cookie.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var choice consentChoice
+		if err := json.Unmarshal(data, &choice); err != nil {
+			t.Fatal(err)
+		}
+		if choice.Preferences || choice.Analytics {
+			t.Fatalf("disabled categories were granted: %+v", choice)
+		}
+		return
+	}
+	t.Fatal("consent cookie was not set")
 }
 
 func TestConsentHandler_RejectsOpenRedirect(t *testing.T) {

@@ -190,8 +190,8 @@ func TestServerShutdownFlushesAPIAndReportCounters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadRateLimitCounters(): %v", err)
 	}
-	if len(stored) != 4 {
-		t.Fatalf("persisted API/report counters = %d, want 4", len(stored))
+	if len(stored) != 3 {
+		t.Fatalf("persisted API/report counters = %d, want 3", len(stored))
 	}
 }
 

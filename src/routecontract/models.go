@@ -174,9 +174,9 @@ type securityPolicyModel struct {
 }
 
 type dpoModel struct {
-	Name       string `json:"name"`
-	Email      string `json:"email"`
-	PrivacyURL string `json:"privacy_url"`
+	Name       string  `json:"name"`
+	Email      string  `json:"email"`
+	PrivacyURL *string `json:"privacy_url"`
 }
 
 type updateLinkDataModel struct {

@@ -54,10 +54,7 @@ func TestRedisURLTakesPrecedenceOverIndividualConnectionSettings(t *testing.T) {
 }
 
 func TestWeightedRateLimitScriptsUseSlidingWindowsAndCountDeniedAttempts(t *testing.T) {
-	for name, script := range map[string]string{
-		"api":     weightedRateLimitLua,
-		"reports": reportRateLimitLua,
-	} {
+	for name, script := range map[string]string{"api": weightedRateLimitLua} {
 		if !strings.Contains(script, "math.floor(now / window) * window") || !strings.Contains(script, "previous * (1 - elapsed / window) + current") {
 			t.Errorf("%s script is missing the weighted current/previous window calculation", name)
 		}
@@ -65,6 +62,11 @@ func TestWeightedRateLimitScriptsUseSlidingWindowsAndCountDeniedAttempts(t *test
 		limitIndex := strings.Index(script, "weighted <= limit")
 		if setIndex < 0 || limitIndex < 0 || setIndex > limitIndex {
 			t.Errorf("%s script must increment the counter before deciding whether to reject", name)
+		}
+	}
+	for _, want := range []string{"capacity", "math.floor((now - last) * rate", "tokens >= 1000000", "'tokens', tokens, 'last', last"} {
+		if !strings.Contains(reportTokenBucketLua, want) {
+			t.Errorf("report token bucket script is missing %q", want)
 		}
 	}
 	incrementIndex := strings.Index(specialRateLimitLua, "current = current + 1")

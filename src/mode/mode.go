@@ -1,5 +1,5 @@
-// Package mode resolves the application's operational mode (production or
-// development) and debug flag. See AI.md PART 6 for the authoritative rules.
+// Package mode resolves the application's operational mode (production,
+// development, or debug) and debug flag. See AI.md PART 6 for the rules.
 package mode
 
 import (

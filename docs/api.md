@@ -448,7 +448,7 @@ Every field is safe for anyone to see. Response:
   "mode": "production",
   "timestamp": "2026-01-15T10:30:00Z",
   "features": {
-    "tor": { "enabled": false, "running": false, "state": "disabled", "status": "disabled", "hostname": "" },
+    "tor": { "enabled": false, "running": false, "state": "no_provider", "status": "disabled", "hostname": "" },
     "i2p": { "enabled": false, "running": false, "state": "disabled", "status": "disabled", "hostname": "", "provider": "none" },
     "geoip": "active"
   },

@@ -53,7 +53,7 @@ var helpSections = []helpSection{
 			{"--server URL", "client.flag_server"},
 			{"--token TOKEN", "client.flag_token"},
 			{"--token-file FILE", "client.flag_token_file"},
-			{"--config NAME", "client.flag_config"},
+			{"--config PATH", "client.flag_config"},
 			{"--debug", "cli.flag_debug"},
 			{"--color {auto|yes|no}", "cli.flag_color"},
 			{"--lang CODE", "cli.flag_lang"},

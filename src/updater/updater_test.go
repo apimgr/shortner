@@ -221,7 +221,10 @@ func TestSelectDevelUsesBuildEpoch(t *testing.T) {
 	// Built after it: nothing to do, even though the tag is unchanged.
 	newer := published.Add(time.Hour).Unix()
 	if got := Select(releases, "devel", BranchDevel, newer, 0, time.Now().UTC()); got != nil {
-		t.Errorf("Select = %q, want nil (this build is newer than the nightly)", got.Version())
+		t.Errorf("Select = %q, want nil (candidate is not more than one hour newer)", got.Version())
+	}
+	if got := Select(releases, "devel", BranchDevel, published.Add(-61*time.Minute).Unix(), 0, time.Now().UTC()); got == nil {
+		t.Error("Select = nil, want candidate more than one hour newer")
 	}
 }
 
