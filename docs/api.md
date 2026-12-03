@@ -86,7 +86,11 @@ including their object and array forms.
 
 The route annotations cover API, CLI binary, report, link, and metrics routes.
 OpenAPI generation excludes internal routes, while GraphQL derives public read
-fields and excludes internal, authenticated, and binary routes.
+fields and excludes internal, authenticated, binary, state-changing GET, and
+cookie-personalized routes. Dynamic-key maps are represented as sorted
+`{ key, value }` entry lists; their values follow the OpenAPI value schema, and
+unconstrained JSON values use a recursively typed `JSONValue` object rather
+than a GraphQL JSON scalar.
 `src/swagger/openapi.json` and
 `src/graphql/schema.graphql` are committed generated snapshots embedded by the
 binary. Builds, tests, and provider workflows generate candidates under
