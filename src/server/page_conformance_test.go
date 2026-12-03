@@ -189,7 +189,10 @@ func assertPageCSSConformance(t *testing.T) {
 	if strings.Contains(styles, "body{overflow-x:hidden") || strings.Contains(styles, "body { overflow-x: hidden") {
 		t.Error("body hides horizontal overflow instead of preventing wide page content")
 	}
-	for _, rule := range []string{"body", "#main-content", ".site-header", ".site-footer", ".nav-panel", ".nav-overlay", ".nav-checkbox:checked"} {
+	if regexp.MustCompile(`(?m)(^|[,\s])#main-content(?:[\s.#:[>+~]|$)`).MatchString(styles) {
+		t.Error("shared stylesheet uses the main-content ID for layout")
+	}
+	for _, rule := range []string{"body", ".site-main", ".site-header", ".site-footer", ".nav-panel", ".nav-overlay", ".nav-checkbox:checked"} {
 		if !strings.Contains(styles, rule) {
 			t.Errorf("shared stylesheet is missing required layout or drawer selector %q", rule)
 		}
@@ -197,6 +200,29 @@ func assertPageCSSConformance(t *testing.T) {
 	honeypotRule := regexp.MustCompile(`(?s)\.contact-honeypot\s*\{[^}]*position:\s*absolute;[^}]*left:\s*-10000px;[^}]*\}`)
 	if !honeypotRule.MatchString(styles) {
 		t.Error("contact honeypot must remain off-screen with absolute positioning")
+	}
+}
+
+func TestUpdateBannerUsesServerRenderedTranslations(t *testing.T) {
+	script, err := fs.ReadFile(StaticFS, "static/js/app.js")
+	if err != nil {
+		t.Fatalf("read app.js: %v", err)
+	}
+	for _, required := range []string{
+		`getElementById("banner-dock")`,
+		`labels.updateAvailable`,
+		`labels.updateNow`,
+		`labels.updateLater`,
+		`textContent = labels.`,
+	} {
+		if !strings.Contains(string(script), required) {
+			t.Errorf("app.js does not use server-rendered update label %q", required)
+		}
+	}
+	for _, literal := range []string{"A new version is available", "Update Now"} {
+		if strings.Contains(string(script), literal) {
+			t.Errorf("app.js contains untranslated update label %q", literal)
+		}
 	}
 }
 
@@ -608,9 +634,18 @@ func assertBodyChromeConformance(t *testing.T, nodes []*html.Node, path string) 
 		index++
 	}
 	consume(index < len(children) && children[index].Data == "div" && nodeHasID(children[index], "banner-dock"), "banner dock")
+	dock := findByID(nodes, "banner-dock")
+	for _, key := range []string{"data-update-available", "data-update-now", "data-update-later"} {
+		if attrValue(dock, key) == "" {
+			t.Errorf("%s banner dock has no translated %s label", path, key)
+		}
+	}
 	consume(index < len(children) && children[index].Data == "input" && nodeHasID(children[index], "nav-toggle"), "nav checkbox")
 	consume(index < len(children) && children[index].Data == "header" && nodeHasClass(children[index], "site-header"), "site header")
 	consume(index < len(children) && children[index].Data == "main" && nodeHasID(children[index], "main-content"), "main content")
+	if !nodeHasClass(findByID(nodes, "main-content"), "site-main") {
+		t.Errorf("%s main content is missing site-main layout class", path)
+	}
 	consume(index < len(children) && children[index].Data == "footer" && nodeHasClass(children[index], "site-footer"), "site footer")
 	consume(index < len(children) && children[index].Data == "div" && nodeHasID(children[index], "nav-panel"), "navigation panel")
 	consume(index < len(children) && children[index].Data == "label" && nodeHasClass(children[index], "nav-overlay"), "navigation overlay")

@@ -161,12 +161,12 @@ body:has(.nav-checkbox:checked) {
   display: block;
 }
 
-#main-content > .container {
+.site-main > .container {
   padding-block: var(--space-4) var(--space-8);
   min-height: 60vh;
 }
 
-#main-content {
+.site-main {
   flex: 1 0 auto;
   min-width: 0;
 }

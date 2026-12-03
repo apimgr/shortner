@@ -904,6 +904,41 @@ func TestLoadUnreadableFileFallsBackToDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadInvalidTypedValueFallsBackWithoutFailing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	if err := os.WriteFile(path, []byte("server:\n  address: 127.0.0.1\n  port: [invalid]\n"), 0o600); err != nil {
+		t.Fatalf("setup: WriteFile: %v", err)
+	}
+
+	cfg, err := Load(path, "/db")
+	if err != nil {
+		t.Fatalf("Load() error = %v; invalid values must fall back", err)
+	}
+	if cfg.Server.Listen != "127.0.0.1" {
+		t.Errorf("server.address = %q, want valid value preserved", cfg.Server.Listen)
+	}
+	if cfg.Server.Port != Default("/db").Server.Port {
+		t.Errorf("server.port = %q, want default %q", cfg.Server.Port, Default("/db").Server.Port)
+	}
+}
+
+func TestLoadUnparseableFileFallsBackToDefaults(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	if err := os.WriteFile(path, []byte("server: [invalid\n"), 0o600); err != nil {
+		t.Fatalf("setup: WriteFile: %v", err)
+	}
+
+	cfg, err := Load(path, "/db")
+	if err != nil {
+		t.Fatalf("Load() error = %v; unparseable configuration must fall back", err)
+	}
+	if cfg.Server.Port != Default("/db").Server.Port {
+		t.Errorf("server.port = %q, want default %q", cfg.Server.Port, Default("/db").Server.Port)
+	}
+}
+
 func TestSaveAndReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "nested", "server.yml")

@@ -128,7 +128,7 @@ func TestWantsText(t *testing.T) {
 		{"accept html wins over curl", "/server/healthz", "text/html", "curl/8.0", false},
 		{"companion CLI defaults to JSON", "/server/healthz", "", "shortner-cli/1.0", false},
 		{"curl user agent", "/server/healthz", "", "curl/8.0", true},
-		{"empty user agent", "/server/healthz", "", "", true},
+		{"empty user agent defaults to HTML", "/server/healthz", "", "", false},
 		{"browser gets json", "/server/healthz", "", "Mozilla/5.0 (Macintosh)", false},
 	}
 	for _, tt := range tests {
@@ -157,7 +157,7 @@ func TestIsHTTPTool(t *testing.T) {
 		{"HTTPie/3.2", true},
 		{"shortner-cli/1.0", false},
 		{"Lynx/2.9", false},
-		{"", true},
+		{"", false},
 		{"Mozilla/5.0 (X11; Linux x86_64)", false},
 	}
 	for _, tt := range tests {
@@ -184,6 +184,7 @@ func TestDetectClientType(t *testing.T) {
 		{name: "text suffix is not explicit JSON", accept: "application/json-seq", userAgent: "Mozilla/5.0", want: clientHTML},
 		{name: "companion CLI is JSON", userAgent: "shortner-cli/1.0", want: clientJSON},
 		{name: "text browser is HTML", userAgent: "Lynx/2.9", want: clientHTML},
+		{name: "empty user agent is HTML", want: clientHTML},
 		{name: "curl is text", userAgent: "curl/8.0", want: clientText},
 		{name: "browser is HTML", userAgent: "Mozilla/5.0", want: clientHTML},
 	}

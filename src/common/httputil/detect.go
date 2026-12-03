@@ -45,9 +45,6 @@ func IsHTTPTool(r *http.Request) bool {
 		return false
 	}
 	ua := strings.ToLower(r.Header.Get("User-Agent"))
-	if ua == "" {
-		return true
-	}
 	for _, agent := range httpToolAgents {
 		if strings.Contains(ua, agent) {
 			return true

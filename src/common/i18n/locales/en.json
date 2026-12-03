@@ -1076,7 +1076,7 @@
     "flag_verbose": "Show additional detail",
     "output": "Output:",
     "shells": "Supported shells: {shells}",
-    "tui_hint": "Run with no command in a terminal to open the interactive interface. For screen readers, use the TUI or CLI; the optional GUI has no native accessibility bridge.",
+    "tui_hint": "Run with no command in a terminal to open the interactive interface. For screen readers, use CLI commands; the full-screen TUI redraws the screen and is not accessible. The optional GUI has no native accessibility bridge.",
     "shell_help": "Usage: {binary} --shell {completions,init,help} [SHELL]\n\nShell integration.\n\nCommands:\n  completions [SHELL]    Print shell completion script\n  init [SHELL]           Print the snippet to enable completions in this session\n  help                   Show this help\n\nSHELL is one of: {shells}. Auto-detected from $SHELL if omitted.",
     "shell_error": "{binary}: {error}",
     "shell_unknown": "{binary}: unknown --shell command \"{command}\" (run '{binary} --shell help')",
@@ -1303,6 +1303,7 @@
     "error_405_problem": "The endpoint received a method other than POST.",
     "error_405_fix": "Send JSON-RPC requests with POST."
   },
+  "update": { "available": "A new version of the app is ready.", "now": "Update now", "later": "Later" },
   "pwa": {
     "install_how": "How to install",
     "offline": "You are offline. Saved pages and assets may still be available.",
@@ -1310,8 +1311,6 @@
     "install_description": "Shortner opens in its own window with a home-screen icon, starts quickly, and may keep saved pages available offline. Installing adds no account or permission; remove it through your browser or system settings.",
     "ios_install_help": "In Safari, tap Share, then Add to Home Screen.",
     "install": "Install",
-    "update_available": "A new version of the app is ready.",
-    "update_now": "Update now",
     "install_chrome_edge": "Chrome and Edge: choose the install icon in the address bar, or open the menu and choose Install.",
     "install_safari_ios": "Safari on iPhone or iPad: tap Share, then Add to Home Screen.",
     "install_safari_macos": "Safari on macOS: choose File, then Add to Dock.",

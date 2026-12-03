@@ -60,6 +60,8 @@ __content_type() {
 printf 'content negotiation matrix against %s\n' "$base_url"
 
 __section "Frontend routes (smart detection)"
+out="$(__body "$base_url/server/healthz" -H 'User-Agent:')"
+__assert_contains "frontend + empty User-Agent defaults to HTML" "<!DOCTYPE" "$out"
 for path in / /server /server/about /server/healthz /list; do
   out="$(__body "$base_url$path" -H 'Accept: text/html' -H "User-Agent: $browser_ua")"
   __assert_contains "$path + text/html -> HTML" "<!DOCTYPE" "$out"
@@ -69,6 +71,8 @@ done
 
 __section "API routes"
 path=/server/healthz
+ctype="$(__content_type "$api_url$path" -H 'User-Agent:')"
+__assert_contains "$path + empty User-Agent defaults to JSON" "application/json" "$ctype"
 out="$(__body "$api_url$path" -H 'Accept: application/json')"
 if command -v -- jq >/dev/null 2>&1; then
   if printf '%s' "$out" | jq -e . >/dev/null 2>&1; then

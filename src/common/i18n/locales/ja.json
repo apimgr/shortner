@@ -1070,7 +1070,7 @@
     "flag_verbose": "詳細情報を表示する",
     "output": "出力:",
     "shells": "対応シェル: {shells}",
-    "tui_hint": "端末でコマンドを指定せずに実行すると対話インターフェースが開きます。スクリーンリーダーでは TUI または CLI を使用してください。オプションの GUI はネイティブのアクセシビリティに対応していません。",
+    "tui_hint": "端末でコマンドを指定せずに実行すると対話インターフェースが開きます。スクリーンリーダーでは CLI コマンドを使用してください。全画面 TUI は画面を再描画するため、スクリーンリーダーには対応しません。オプションの GUI はネイティブのアクセシビリティに対応していません。",
     "shell_help": "使用方法: {binary} --shell {completions,init,help} [SHELL]\n\nシェル連携。\n\nコマンド:\n  completions [SHELL]    シェル補完スクリプトを表示\n  init [SHELL]           補完を有効にするコマンドを表示\n  help                   このヘルプを表示\n\nSHELL: {shells}。省略時は $SHELL から検出します。",
     "shell_error": "{binary}: {error}",
     "shell_unknown": "{binary}: 不明な --shell コマンド「{command}」（{binary} --shell help を実行）",
@@ -1297,6 +1297,7 @@
     "error_405_problem": "POST 以外のメソッドがエンドポイントに送信されました。",
     "error_405_fix": "JSON-RPC リクエストには POST を使用してください。"
   },
+  "update": { "available": "アプリの新しいバージョンを利用できます。", "now": "今すぐ更新", "later": "後で" },
   "pwa": {
     "install_how": "インストール方法",
     "offline": "オフラインです。保存済みのページやアセットを利用できる場合があります。",
@@ -1304,8 +1305,6 @@
     "install_description": "Shortnerはホーム画面のアイコンから専用ウィンドウで素早く開き、保存済みページをオフラインで利用できる場合があります。インストールでアカウントや権限は追加されません。削除はブラウザーまたはシステムから行えます。",
     "ios_install_help": "Safariで共有をタップし、「ホーム画面に追加」を選びます。",
     "install": "インストール",
-    "update_available": "アプリの新しいバージョンを利用できます。",
-    "update_now": "今すぐ更新",
     "install_chrome_edge": "ChromeとEdge：アドレスバーのインストールアイコンを選ぶか、メニューからインストールを選びます。",
     "install_safari_ios": "iPhoneまたはiPadのSafari：共有をタップし、「ホーム画面に追加」を選びます。",
     "install_safari_macos": "macOSのSafari：「ファイル」から「Dockに追加」を選びます。",

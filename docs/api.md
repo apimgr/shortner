@@ -214,7 +214,8 @@ The format is chosen in this order:
    `text/plain` selects text. An explicit `Accept` header takes priority over
    client detection.
 3. **User-Agent** — non-interactive HTTP tools (`curl`, `wget`, `httpie`,
-   common HTTP libraries) and an empty User-Agent get text. The interactive
+   common HTTP libraries) get text. An empty or missing User-Agent uses the
+   browser/API default. The interactive
    `shortner-cli` gets JSON; browser clients get JSON from API routes and
    HTML from frontend routes. Text browsers receive no-JavaScript HTML.
 

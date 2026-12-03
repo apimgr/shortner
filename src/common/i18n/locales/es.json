@@ -1076,7 +1076,7 @@
     "flag_verbose": "Mostrar detalles adicionales",
     "output": "Salida:",
     "shells": "Shells compatibles: {shells}",
-    "tui_hint": "Ejecútalo sin comando en una terminal para abrir la interfaz interactiva. Para lectores de pantalla, usa la TUI o la CLI; la GUI opcional no tiene integración nativa de accesibilidad.",
+    "tui_hint": "Ejecútalo sin comando en una terminal para abrir la interfaz interactiva. Para lectores de pantalla, usa los comandos CLI; la TUI de pantalla completa redibuja la pantalla y no es accesible. La GUI opcional no tiene integración nativa de accesibilidad.",
     "shell_help": "Uso: {binary} --shell {completions,init,help} [SHELL]\n\nIntegración con el shell.\n\nComandos:\n  completions [SHELL]    Imprimir el script de autocompletado\n  init [SHELL]           Imprimir la instrucción para activar el autocompletado\n  help                   Mostrar esta ayuda\n\nSHELL puede ser: {shells}. Si se omite, se detecta desde $SHELL.",
     "shell_error": "{binary}: {error}",
     "shell_unknown": "{binary}: comando --shell desconocido «{command}» (ejecute «{binary} --shell help»)",
@@ -1303,6 +1303,7 @@
     "error_405_problem": "El endpoint recibió un método distinto de POST.",
     "error_405_fix": "Envía solicitudes JSON-RPC mediante POST."
   },
+  "update": { "available": "Hay una nueva versión de la aplicación.", "now": "Actualizar ahora", "later": "Más tarde" },
   "pwa": {
     "install_how": "Cómo instalar",
     "offline": "Estás sin conexión. Es posible que las páginas y los recursos guardados sigan disponibles.",
@@ -1310,8 +1311,6 @@
     "install_description": "Shortner se abre en su propia ventana con un icono en la pantalla de inicio, inicia rápidamente y puede mantener páginas guardadas disponibles sin conexión. La instalación no añade cuentas ni permisos; puedes quitarla desde el navegador o el sistema.",
     "ios_install_help": "En Safari, toca Compartir y luego Añadir a pantalla de inicio.",
     "install": "Instalar",
-    "update_available": "Hay una nueva versión de la aplicación.",
-    "update_now": "Actualizar ahora",
     "install_chrome_edge": "Chrome y Edge: elige el icono de instalación en la barra de direcciones o abre el menú y elige Instalar.",
     "install_safari_ios": "Safari en iPhone o iPad: toca Compartir y luego Añadir a pantalla de inicio.",
     "install_safari_macos": "Safari en macOS: elige Archivo y luego Añadir al Dock.",

@@ -1076,7 +1076,7 @@
     "flag_verbose": "Zusätzliche Details anzeigen",
     "output": "Ausgabe:",
     "shells": "Unterstützte Shells: {shells}",
-    "tui_hint": "Ohne Befehl in einem Terminal starten, um die interaktive Oberfläche zu öffnen. Für Screenreader die TUI oder CLI verwenden; die optionale GUI hat keine native Barrierefreiheitsanbindung.",
+    "tui_hint": "Ohne Befehl in einem Terminal starten, um die interaktive Oberfläche zu öffnen. Für Screenreader CLI-Befehle verwenden; die Vollbild-TUI zeichnet den Bildschirm neu und ist nicht barrierefrei. Die optionale GUI hat keine native Barrierefreiheitsanbindung.",
     "shell_help": "Verwendung: {binary} --shell {completions,init,help} [SHELL]\n\nShell-Integration.\n\nBefehle:\n  completions [SHELL]    Shell-Vervollständigungsskript ausgeben\n  init [SHELL]           Aktivierungszeile für Vervollständigungen ausgeben\n  help                   Diese Hilfe anzeigen\n\nSHELL: {shells}. Ohne Angabe wird $SHELL verwendet.",
     "shell_error": "{binary}: {error}",
     "shell_unknown": "{binary}: unbekannter --shell-Befehl „{command}“ (siehe „{binary} --shell help“)",
@@ -1303,6 +1303,7 @@
     "error_405_problem": "Der Endpunkt hat eine andere Methode als POST erhalten.",
     "error_405_fix": "Sende JSON-RPC-Anfragen mit POST."
   },
+  "update": { "available": "Eine neue App-Version ist bereit.", "now": "Jetzt aktualisieren", "later": "Später" },
   "pwa": {
     "install_how": "So wird installiert",
     "offline": "Du bist offline. Gespeicherte Seiten und Dateien sind möglicherweise weiterhin verfügbar.",
@@ -1310,8 +1311,6 @@
     "install_description": "Shortner öffnet sich in einem eigenen Fenster mit Startbildschirm-Symbol, startet schnell und kann gespeicherte Seiten offline verfügbar halten. Die Installation fügt weder Konto noch Berechtigungen hinzu; entfernt wird sie über Browser oder System.",
     "ios_install_help": "Tippe in Safari auf Teilen und dann auf Zum Home-Bildschirm.",
     "install": "Installieren",
-    "update_available": "Eine neue App-Version ist bereit.",
-    "update_now": "Jetzt aktualisieren",
     "install_chrome_edge": "Chrome und Edge: Wähle das Installationssymbol in der Adressleiste oder öffne das Menü und wähle Installieren.",
     "install_safari_ios": "Safari auf iPhone oder iPad: Tippe auf Teilen und dann auf Zum Home-Bildschirm.",
     "install_safari_macos": "Safari unter macOS: Wähle Ablage und dann Zum Dock hinzufügen.",

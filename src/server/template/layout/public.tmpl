@@ -5,13 +5,12 @@
 <a href="#main-content" class="skip-link">{{t .Base.Lang "a11y.skip_to_content"}}</a>
 <a href="#navigation" class="skip-link">{{t .Base.Lang "a11y.skip_to_navigation"}}</a>
 {{template "announcements" .}}
-<div class="banner-dock" id="banner-dock" data-update-label="{{t .Base.Lang "pwa.update_available"}}" data-update-action="{{t .Base.Lang "pwa.update_now"}}" data-update-later="{{t .Base.Lang "common.dismiss"}}">
+<div class="banner-dock" id="banner-dock" data-update-available="{{t .Base.Lang "update.available"}}" data-update-now="{{t .Base.Lang "update.now"}}" data-update-later="{{t .Base.Lang "update.later"}}">
 {{template "cookie-consent" .}}
-{{template "pwa" .}}
 </div>
 <input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .Base.Lang "nav.toggle_navigation"}}">
 {{template "header" .}}
-<main id="main-content" tabindex="-1">
+<main id="main-content" class="site-main" tabindex="-1">
 <div id="offline-strings" hidden data-lang="{{.Base.Lang}}" data-dir="{{.Base.Dir}}" data-title="{{t .Base.Lang "offline.title"}}" data-heading="{{t .Base.Lang "offline.heading"}}" data-message="{{t .Base.Lang "offline.message"}}"></div>
 {{if .Base.ConsentRequired}}<div class="consent-required-notice" role="alert">{{t .Base.Lang "preferences.consent_required_message"}} <a href="{{path "/server/preferences#preferences-privacy"}}">{{t .Base.Lang "privacy.preference_cookies"}}</a></div>{{end}}
 <div class="container {{containerModifier .Base.CurrentPath}}">

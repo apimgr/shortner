@@ -10,7 +10,7 @@ func TestClientDetection(t *testing.T) {
 		name, userAgent    string
 		tool, browser, cli bool
 	}{
-		{name: "empty agent", tool: true},
+		{name: "empty agent"},
 		{name: "curl", userAgent: "curl/8.4.0", tool: true},
 		{name: "text browser", userAgent: "Lynx/2.9", browser: true},
 		{name: "companion CLI", userAgent: "shortner-cli/1.2", cli: true},

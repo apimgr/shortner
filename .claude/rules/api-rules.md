@@ -12,6 +12,7 @@
 - Keep health/version output and its exceptional schema exactly aligned with PART 13.
 - Register every public route in the route contract, OpenAPI, tests, and docs; exclude internal routes.
 - Validate requests and return the exact error/status formats required by PART 14.
+- Treat an empty or missing User-Agent as the browser/API default; only recognized non-interactive HTTP tools default to formatted text.
 - Keep reporting media types specific: `csp` accepts `application/csp-report` and `application/reports+json`; `error` accepts `application/json`; `nel`, `default`, `deprecation`, `intervention`, and `crash` accept `application/reports+json`. Expose the parameterized route and all seven names in OpenAPI.
 - Keep REST, GraphQL, Swagger UI/spec, and documented API surfaces synchronized.
 - Derive one query-only GraphQL field per eligible public OpenAPI GET, excluding non-public, binary, cookie-writing, cookie-personalized, stateful, document, and redirect-only reads; all health aliases map to the single `health` field. Use lowerCamel operation IDs with read verbs removed unless that collides, typed lowerCamel arguments/results, no REST success envelope, and REST `code` plus HTTP `status` error extensions.

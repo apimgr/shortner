@@ -359,6 +359,8 @@ __test_content_negotiation() {
   __assert_contains "frontend + text/html returns an HTML document" "<!DOCTYPE" "$last_body"
   __request "$base_url/server/healthz" -H 'Accept: text/plain'
   __assert_not_contains "frontend + text/plain returns no HTML" "<!DOCTYPE" "$last_body"
+  __request "$base_url/server/healthz" -H 'User-Agent:'
+  __assert_contains "frontend + empty User-Agent defaults to HTML" "<!DOCTYPE" "$last_body"
 
   # API route: explicit Accept always wins over User-Agent sniffing.
   __request "$api_url/server/healthz" -H 'Accept: application/json'
@@ -373,6 +375,9 @@ __test_content_negotiation() {
   # Default (curl, no Accept) is plain text per PART 14's tool detection.
   __request "$api_url/server/healthz" -H 'User-Agent: curl/8.0.0'
   __assert_not_contains "API + curl UA defaults to plain text" '"ok":' "$last_body"
+
+  __request "$api_url/server/healthz" -H 'User-Agent:'
+  __assert_contains "API + empty User-Agent defaults to JSON" '"status":' "$last_body"
 
   # The health handler supports a plain-text .txt representation.
   local txt_status

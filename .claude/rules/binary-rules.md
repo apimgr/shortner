@@ -11,6 +11,7 @@
 ## CRITICAL - ALWAYS DO
 - Build static server and CLI binaries for Linux, macOS, Windows, and FreeBSD on amd64 and arm64.
 - Keep command-line parsing, validation, help, color, language, and NO_COLOR behavior aligned with AI.md.
+- Direct screen-reader users to line-oriented CLI commands; the full-screen TUI redraws and is not the accessible path.
 - Treat recognized command names as commands; unmatched first words remain bare search input where supported, and `-- <term>` explicitly forces a search term.
 - Explain the canonical server update branch setting accurately; it is server configuration and does not alter the client's server-following update channel.
 - Warn about server/CLI version incompatibility only when their major versions differ; minor and patch differences are compatible.

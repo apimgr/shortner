@@ -11,6 +11,8 @@
 ## CRITICAL - ALWAYS DO
 - Render pages with Go templates and progressively enhance forms and interactions.
 - Use mobile-first responsive CSS and WCAG 2.1 AA accessible markup.
+- Give the shared `<main id="main-content">` the `site-main` class and apply flex layout through `.site-main`, never through its ID.
+- Render translated update-banner labels on the banner dock; runtime-created update UI reads those server-rendered labels.
 - Use the documented mobile-first breakpoints at 640px, 768px, 1024px, and 1280px.
 - Format visible dates with the locale catalog and request-aware timezone helper; Tor pages use UTC.
 - Keep touch targets at least 44x44px and provide keyboard-visible focus.

@@ -46,10 +46,8 @@ func newChiRequest(method, target string, body []byte, slug string) *http.Reques
 		rctx.URLParams.Add("slug", slug)
 	}
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-	// wantsText (negotiate.go) treats an empty User-Agent as a
-	// non-interactive HTTP client and returns text/plain; tests that need
-	// the JSON body set a browser-like default here and override with
-	// their own User-Agent when they specifically want the text path.
+	// API routes default to JSON when the User-Agent is empty; tests that need
+	// the text path set a recognized HTTP-tool User-Agent explicitly.
 	req.Header.Set("User-Agent", "Mozilla/5.0")
 	return req
 }

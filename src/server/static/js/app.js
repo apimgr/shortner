@@ -126,7 +126,7 @@
 
   function registerServiceWorker() {
     var installButton = document.querySelector("[data-install-action]");
-    var updateBanner = document.getElementById("pwa-update-banner");
+    var updateBanner = null;
     var offlineIndicator = document.getElementById("offline-indicator");
     var installPrompt = null;
     var updateAccepted = false;
@@ -139,12 +139,42 @@
     function isInstalledApp() {
       return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
     }
+    function createUpdateBanner() {
+      var dock = document.getElementById("banner-dock");
+      if (!dock) return null;
+      var existing = dock.querySelector("[data-update-banner]");
+      if (existing) return existing;
+      var labels = dock.dataset;
+      var banner = document.createElement("div");
+      banner.className = "site-banner site-banner-info";
+      banner.setAttribute("data-update-banner", "");
+      banner.setAttribute("role", "status");
+      banner.setAttribute("aria-live", "polite");
+      var label = document.createElement("p");
+      label.textContent = labels.updateAvailable;
+      var updateButton = document.createElement("button");
+      updateButton.type = "button";
+      updateButton.className = "btn btn-primary btn-sm";
+      updateButton.setAttribute("data-action", "update-app");
+      updateButton.textContent = labels.updateNow;
+      updateButton.addEventListener("click", updateApp);
+      var laterButton = document.createElement("button");
+      laterButton.type = "button";
+      laterButton.className = "btn btn-secondary btn-sm";
+      laterButton.setAttribute("data-action", "dismiss-update");
+      laterButton.textContent = labels.updateLater;
+      laterButton.addEventListener("click", function () { banner.hidden = true; });
+      banner.append(label, updateButton, laterButton);
+      dock.appendChild(banner);
+      return banner;
+    }
     function showWaitingUpdate(registration) {
       if (!registration.waiting || !navigator.serviceWorker.controller) return;
       if (!isInstalledApp()) {
         registration.waiting.postMessage({ type: "SKIP_WAITING" });
         return;
       }
+      updateBanner = createUpdateBanner();
       if (updateBanner) updateBanner.hidden = false;
     }
     function updateApp() {
@@ -184,15 +214,9 @@
         });
       });
     }
-    if (!updateBanner || window.location.protocol !== "https:" || !("serviceWorker" in navigator)) return;
+    if (window.location.protocol !== "https:" || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.addEventListener("controllerchange", function () {
       if (updateAccepted) reloadOnce();
-    });
-    var updateButton = updateBanner.querySelector('[data-action="update-app"]');
-    var laterButton = updateBanner.querySelector('[data-action="dismiss-update"]');
-    if (updateButton) updateButton.addEventListener("click", updateApp);
-    if (laterButton) laterButton.addEventListener("click", function () {
-      updateBanner.hidden = true;
     });
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(function (registration) {

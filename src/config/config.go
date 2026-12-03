@@ -1381,7 +1381,7 @@ func Load(path, dbPath string) (*Config, error) {
 	}
 	legacyToken, legacyKey := legacy.Server.Token, legacy.Server.Security.EncryptionKey
 	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("config: parse merged configuration: %w", err)
+		logConfigDecodeError(path, err, warningLocations)
 	}
 	var addressProbe struct {
 		Server struct {
@@ -1390,7 +1390,12 @@ func Load(path, dbPath string) (*Config, error) {
 		} `yaml:"server"`
 	}
 	if err := yaml.Unmarshal(data, &addressProbe); err != nil {
-		return nil, fmt.Errorf("config: parse merged configuration: %w", err)
+		addressProbe = struct {
+			Server struct {
+				Address *string `yaml:"address"`
+				Listen  *string `yaml:"listen"`
+			} `yaml:"server"`
+		}{}
 	}
 	if addressProbe.Server.Address == nil && addressProbe.Server.Listen != nil {
 		cfg.Server.Listen = *addressProbe.Server.Listen
@@ -1479,6 +1484,45 @@ func Load(path, dbPath string) (*Config, error) {
 		cfg.warningLocations = warningLocations
 	}
 	return cfg, nil
+}
+
+func logConfigDecodeError(fallbackFile string, decodeErr error, locations map[string]SettingLocation) {
+	var typeErr *yaml.TypeError
+	if !errors.As(decodeErr, &typeErr) {
+		log.Printf("config: invalid configuration in %s: %v; using defaults", fallbackFile, decodeErr)
+		return
+	}
+	for _, message := range typeErr.Errors {
+		line := configDecodeErrorLine(message)
+		key, location := "", SettingLocation{}
+		for candidate, candidateLocation := range locations {
+			if candidateLocation.Line == line && len(candidate) > len(key) {
+				key, location = candidate, candidateLocation
+			}
+		}
+		if location.File == "" {
+			location = SettingLocation{File: fallbackFile, Line: line}
+		}
+		if key == "" {
+			log.Printf("config: invalid value in %s line %d: %s; using its default", location.File, line, message)
+			continue
+		}
+		log.Printf("config: invalid value in %s line %d key %s; using its default", location.File, location.Line, key)
+	}
+}
+
+func configDecodeErrorLine(message string) int {
+	lineMarker := strings.Index(message, "line ")
+	if lineMarker < 0 {
+		return 0
+	}
+	start := lineMarker + len("line ")
+	end := strings.IndexByte(message[start:], ':')
+	if end < 0 {
+		return 0
+	}
+	line, _ := strconv.Atoi(message[start : start+end])
+	return line
 }
 
 func validatePrivacyBooleanValues(data []byte, configPath string, locations map[string]SettingLocation) ([]byte, error) {
