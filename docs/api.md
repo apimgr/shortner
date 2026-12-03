@@ -44,10 +44,14 @@ protocol revision `2026-07-28`; OAuth is not implemented. See
 [`/server/help/mcp`](https://csj.lol/server/help/mcp) for client
 setup and the live public tool list.
 
-GraphQL exposes one typed query field for each public read operation. Field
-names come from the OpenAPI operation IDs with a leading `get`, `list`,
-`read`, or `fetch` removed; path and query parameters become typed arguments.
-REST-backed fields return the `data` payload, without the REST success envelope.
+GraphQL exposes one typed query field for each eligible public read. Internal,
+authenticated, binary, cookie-writing, cookie-personalized, stateful, document,
+and redirect-only reads are excluded; health aliases share the single
+`health` field. Other field names come from the OpenAPI operation IDs with a
+leading `get`, `list`, `read`, or
+`fetch` removed. Path and query parameters become typed arguments, dynamic-key
+maps become sorted `{ key, value }` entry lists, and REST-backed fields return
+the `data` payload without the REST success envelope.
 For example:
 
 ```graphql
@@ -63,8 +67,7 @@ For example:
 }
 ```
 
-The schema has no mutation fields. Binary, service-authenticated, internal,
-and cookie-changing reads are excluded. REST failures appear as GraphQL errors
+The schema has no mutation fields. REST failures appear as GraphQL errors
 with the REST code and HTTP status in `extensions`. GraphQL requests are limited to 100
 field and fragment-spread nodes; use REST for create, update, and delete
 operations.
@@ -86,9 +89,10 @@ including their object and array forms.
 
 The route annotations cover API, CLI binary, report, link, and metrics routes.
 OpenAPI generation excludes internal routes, while GraphQL derives public read
-fields and excludes internal, authenticated, binary, state-changing GET, and
-cookie-personalized routes. Dynamic-key maps are represented as sorted
-`{ key, value }` entry lists; their values follow the OpenAPI value schema, and
+fields and excludes internal, authenticated, binary, state-changing GET,
+cookie-personalized, stateful, document, and redirect-only routes. Dynamic-key
+maps are represented as sorted `{ key, value }` entry lists; their values
+follow the OpenAPI value schema, and
 unconstrained JSON values use a recursively typed `JSONValue` object rather
 than a GraphQL JSON scalar.
 `src/swagger/openapi.json` and
