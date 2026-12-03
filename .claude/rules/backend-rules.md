@@ -15,7 +15,7 @@
 - Auto-enable Tor when available; compute I2P's default from the host/container context in PART 31.2.
 - Protect credentials and tokens in logs and errors; retain security auditability.
 - Keep the built-in scheduler responsible for periodic work.
-- Use the specified weighted fixed-window rate counter with an HMAC-SHA-256 canonical identity; never persist raw IPs, tokens, or token prefixes as rate-limit keys.
+- Use the specified HMAC-SHA-256 identity for rate counters; standard API limits use weighted fixed windows, while browser reports use PART 11's shared per-IP token bucket. Never persist raw IPs, tokens, or token prefixes as rate-limit keys.
 - Evaluate log rotation in UTC, independent of the configurable scheduler timezone.
 - Persist cookie-migration deadlines atomically in non-secret `server_state`; keep audit records in the prescribed append-only, verifiable format.
 - Keep `server.token` stable: generate it only when absent or blank; never silently replace or rotate a nonempty configured value. Primary owner tokens never expire; cookie expiry and refresh do not change the token, and restore changes no token records.

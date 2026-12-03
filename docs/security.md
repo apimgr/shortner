@@ -155,7 +155,9 @@ is never collected in the first place.
 - **GeoIP resolution is local.** Country and region come from a local
   MMDB database. Visitor IPs are never sent to the database provider; the
   server contacts the upstream only to download database updates.
-- **No third-party analytics, no telemetry, no tracking scripts.**
+- **No third-party analytics by default.** An operator may configure one
+  provider; its tracking script loads only after visitor consent and never on
+  Tor or I2P. The service does not send telemetry.
 
 Because there is no login, there is no session to hijack and no password
 database to leak.

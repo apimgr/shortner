@@ -437,8 +437,9 @@ Stated explicitly so they are not assumed:
   not implemented as a shared cache feature. IP and domain blocklist feeds
   are loaded into the blocklist manager and checked by request middleware;
   their feed files use independent atomic refresh and freshness handling.
-- **No third-party analytics and no telemetry**, by design and
-  permanently.
+- **Optional third-party analytics** require an operator-configured provider
+  and visitor consent. Tracking is omitted on Tor and I2P. The service does
+  not send telemetry.
 
 ## Progressive Web App
 

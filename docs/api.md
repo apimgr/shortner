@@ -499,8 +499,10 @@ the background. Writes return the canonical `MAINTENANCE` error with
 available only when `server.database.cache.offline_mode` is enabled and a
 successful cache snapshot exists.
 
-The process exit status of `shortner --status` mirrors this: `0` when
-running, `1` when not.
+The `shortner --status` command queries this local health endpoint: it exits
+`0` for `healthy` or `restart_required`, and `1` for degraded or unavailable
+health. On Windows it also reports the Service Control Manager state; the exit
+code follows the health result.
 
 ## Metrics
 
@@ -546,10 +548,13 @@ necessity — the browser sends them. Audit events hash report IP addresses
 with a daily rotating salt by default; `server.privacy.hash_report_ips: false`
 opts into recording the raw address.
 
-Accepted report requests return `204 No Content` with an empty body. A
-request over either per-IP weighted limit returns `429 Too Many Requests`
-with `Retry-After` and an empty body; rejected attempts still count against
-both limits. Unsupported media types return `415`.
+Accepted or malformed reports with a supported media type return `204 No
+Content` with an empty body; malformed payloads are silently discarded.
+Every report attempt consumes one token from the shared per-IP bucket, which
+refills at `rate_limit_per_minute` and starts with capacity
+`rate_limit_per_ip_burst`. A depleted bucket returns `429 Too Many Requests`
+with `Retry-After` and an empty body. Unsupported media types return `415`;
+unknown names and methods return `404` and `405`.
 Nothing the caller sent is ever echoed back, so the endpoints cannot be used
 as an open reflector.
 

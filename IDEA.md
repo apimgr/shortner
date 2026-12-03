@@ -81,6 +81,8 @@ owner_token: shortner_owner_token_zgnygola
 - No identity provider, no OAuth, or payment processor. Operator notifications and
   report routing support configured outbound webhooks; these are server-to-operator
   integrations, not user-facing callbacks.
+- Optional browser analytics use one configured provider only after visitor consent;
+  tracking scripts and third-party tracking requests are omitted on Tor and I2P.
 - Optional remote log delivery sends redacted operational and security events to
   configured Loki or RFC 5424 syslog collectors; local log files remain canonical.
 - User-supplied `destination_url` is untrusted input: validated for well-formed URL

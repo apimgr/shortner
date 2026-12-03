@@ -26,6 +26,7 @@ the originating IP anonymized for privacy-respecting analytics.
   `/server/preferences/sync`
 - Custom slugs and link expiration (expired links return `410 Gone`)
 - Click analytics with IP anonymization
+- Optional external site analytics, loaded only after consent and never on Tor or I2P
 - Bot-exclusion for click analytics
 - Server-side rendered web UI — works fully without JavaScript
 - Security, abuse, DMCA, and privacy reports through a private report form

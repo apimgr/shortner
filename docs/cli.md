@@ -24,7 +24,7 @@ behaves correctly if you rename it.
 | `--mode {value}` | `production`, `development`, `dev`, or `debug` |
 | `--color {value}` | `auto` (default), `yes`, or `no` |
 | `--lang {code}` | Output language; `--lang` overrides `server.i18n.default_language`, then `LC_ALL`/`LANG`, then English |
-| `--status` | Print server status and health; exits `0` if running, `1` if not |
+| `--status` | Query local health (and Windows service state); exits `0` for healthy or restart-required, `1` for degraded, unavailable, or unhealthy |
 | `--daemon` | Run in the background (ignored inside containers) |
 | `--shell {value}` | Shell integration: `completions`, `init`, `help` |
 
@@ -369,8 +369,8 @@ restart.
 
 | Code | Meaning |
 |------|---------|
-| `0` | Success, or `--status` found the server running |
-| `1` | Error, or `--status` found the server not running |
+| `0` | Success, or `--status` found the server healthy or restart-required |
+| `1` | Error, or `--status` found degraded/unhealthy health or could not query the server |
 
 ## Client (`shortner-cli`)
 
