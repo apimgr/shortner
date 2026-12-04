@@ -159,8 +159,10 @@ is never collected in the first place.
   provider; its tracking script loads only after visitor consent and never on
   Tor or I2P. The service does not send telemetry.
 
-Because there is no login, there is no session to hijack and no password
-database to leak.
+There are no account login sessions or password database. The browser's
+HttpOnly owner-token cookie is still a bearer credential: anyone who obtains
+it can act as that owner until it expires or is revoked, so protect the
+browser and use the explicit token-revocation controls if it is compromised.
 
 ## Privacy Signals
 

@@ -296,9 +296,13 @@ There is no Makefile target that creates or publishes release tags.
   files. Multi-item implementation backlogs belong in `TODO.AI.md`.
 - No CGO, ever. `CGO_ENABLED=0` in every build path, which is why the
   database driver is pure-Go `modernc.org/sqlite`.
-- Remote libSQL may use the opt-in SQLite read replica configured at
-  `server.database.cache`; synchronization is remote-wins and cache data is
-  never a source of writes.
+- Remote libSQL always uses the SQLite mirror configured at
+  `server.database.cache`. The remote database is authoritative during normal
+  operation; while it is unavailable, the mirror serves reads and accepts
+  writes into a durable journal. On reconnection, journal entries replay in
+  order only when their base row is unchanged; conflicting remote rows are
+  kept and audited. A full table-by-table synchronization completes before
+  writes return to the remote database.
 - Server-side rendering only. No React, Vue, or any client-side framework;
   JavaScript may enhance a page but must never be required for a feature.
 - Validate on the server for everything. Client-side validation is a
