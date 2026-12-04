@@ -1373,49 +1373,49 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `cli.binary_download.require_auth` | boolean | false | No | Controls Cli binary download require auth. |
 | `data.cve.api_key` | string | empty | No | Controls Data cve api key. |
 | `data.cve.filter_by_cpe` | boolean | false | No | Controls Data cve filter by cpe. |
-| `data.cve.source` | string | empty | No | Controls Data cve source. |
+| `data.cve.source` | string | `https://services.nvd.nist.gov/rest/json/cves/2.0` | No | Controls Data cve source. |
 | `data.security_dir` | string | empty | No | Controls Data security dir. |
 | `data.trivy.enabled` | boolean | false | No | Controls Data trivy enabled. |
-| `data.trivy.source` | string | empty | No | Controls Data trivy source. |
-| `output.color` | string | empty | No | Controls Output color. |
+| `data.trivy.source` | string | `ghcr.io/aquasecurity/trivy-db:2` | No | Controls Data trivy source. |
+| `output.color` | string | `auto` | No | Controls Output color. |
 | `output.emoji` | boolean | false | No | Controls Output emoji. |
-| `server.address` | string | empty | Yes | Controls Server address. |
-| `server.api_version` | string | empty | No | APIVersion is the version segment of /api/{api_version}/ routes |
-| `server.backup.disk_threshold` | integer | 0 | No | DiskThreshold is the disk-usage percentage above which the backup_daily task refuses to create a backup, per AI.md PART 21 "Backup Creation Flow" s… |
+| `server.address` | string | `[::]` | Yes | Controls Server address. |
+| `server.api_version` | string | `v1` | No | APIVersion is the version segment of /api/{api_version}/ routes |
+| `server.backup.disk_threshold` | integer | 90 | No | DiskThreshold is the disk-usage percentage above which the backup_daily task refuses to create a backup, per AI.md PART 21 "Backup Creation Flow" s… |
 | `server.backup.encryption.enabled` | boolean | false | No | Controls Server backup encryption enabled. |
 | `server.backup.encryption.hint` | string | empty | No | Controls Server backup encryption hint. |
 | `server.backup.encryption_password` | string | empty | No | Controls Server backup encryption password. |
 | `server.backup.retention.keep_monthly` | integer | 0 | No | Controls Server backup retention keep monthly. |
 | `server.backup.retention.keep_weekly` | integer | 0 | No | Controls Server backup retention keep weekly. |
 | `server.backup.retention.keep_yearly` | integer | 0 | No | Controls Server backup retention keep yearly. |
-| `server.backup.retention.max_backups` | integer | 0 | No | Controls Server backup retention max backups. |
-| `server.backup.retention.max_total_size` | string | empty | No | MaxTotalSize is a percent of the backup volume ("10%") or an absolute size ("50G"); any falsey value disables the cap. |
-| `server.baseurl` | string | empty | No | Controls Server baseurl. |
+| `server.backup.retention.max_backups` | integer | 1 | No | Controls Server backup retention max backups. |
+| `server.backup.retention.max_total_size` | string | `10%` | No | MaxTotalSize is a percent of the backup volume ("10%") or an absolute size ("50G"); any falsey value disables the cap. |
+| `server.baseurl` | string | `/` | No | Controls Server baseurl. |
 | `server.branding.content.about.format` | string | empty | No | Controls Server branding content about format. |
 | `server.branding.content.footer.format` | string | empty | No | Controls Server branding content footer format. |
 | `server.branding.content.header.format` | string | empty | No | Controls Server branding content header format. |
 | `server.branding.content.privacy.format` | string | empty | No | Controls Server branding content privacy format. |
 | `server.branding.content.terms.format` | string | empty | No | Controls Server branding content terms format. |
 | `server.branding.description` | string | empty | No | Controls Server branding description. |
-| `server.branding.favicon` | string | empty | No | Controls Server branding favicon. |
-| `server.branding.logo` | string | empty | No | Controls Server branding logo. |
+| `server.branding.favicon` | string | embedded default | No | Controls Server branding favicon. |
+| `server.branding.logo` | string | embedded default | No | Controls Server branding logo. |
 | `server.branding.tagline` | string | empty | No | Controls Server branding tagline. |
 | `server.branding.title` | string | empty | No | Controls Server branding title. |
 | `server.cache.db` | integer | 0 | No | Controls Server cache db. |
-| `server.cache.host` | string | empty | No | Controls Server cache host. |
-| `server.cache.min_idle` | integer | 0 | No | Controls Server cache min idle. |
+| `server.cache.host` | string | `localhost` | No | Controls Server cache host. |
+| `server.cache.min_idle` | integer | 2 | No | Controls Server cache min idle. |
 | `server.cache.password` | string | empty | No | Controls Server cache password. |
-| `server.cache.pool_size` | integer | 0 | No | Controls Server cache pool size. |
-| `server.cache.port` | integer | 0 | No | Controls Server cache port. |
-| `server.cache.prefix` | string | empty | No | Controls Server cache prefix. |
-| `server.cache.timeout` | string | empty | No | Controls Server cache timeout. |
+| `server.cache.pool_size` | integer | 10 | No | Controls Server cache pool size. |
+| `server.cache.port` | integer | 6379 | No | Controls Server cache port. |
+| `server.cache.prefix` | string | `shortner:` | No | Controls Server cache prefix. |
+| `server.cache.timeout` | string | `5s` | No | Controls Server cache timeout. |
 | `server.cache.tls` | boolean | false | No | Controls Server cache tls. |
 | `server.cache.tls_ca` | string | empty | No | Controls Server cache tls ca. |
 | `server.cache.tls_cert` | string | empty | No | Controls Server cache tls cert. |
 | `server.cache.tls_key` | string | empty | No | Controls Server cache tls key. |
 | `server.cache.tls_skip_verify` | boolean | false | No | Controls Server cache tls skip verify. |
-| `server.cache.ttl` | string | empty | No | Controls Server cache ttl. |
-| `server.cache.type` | string | empty | No | Controls Server cache type. |
+| `server.cache.ttl` | string | `1h` | No | Controls Server cache ttl. |
+| `server.cache.type` | string | `memory` | No | Controls Server cache type. |
 | `server.cache.url` | string | empty | No | Controls Server cache url. |
 | `server.cache.username` | string | empty | No | Controls Server cache username. |
 | `server.compliance.appi` | boolean | false | No | Controls Server compliance appi. |
@@ -1430,29 +1430,29 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.compliance.pdpa` | boolean | false | No | Controls Server compliance pdpa. |
 | `server.compliance.pipeda` | boolean | false | No | Controls Server compliance pipeda. |
 | `server.compliance.soc2` | boolean | false | No | Controls Server compliance soc2. |
-| `server.compression.enabled` | boolean | false | No | Controls Server compression enabled. |
-| `server.compression.level` | integer | 0 | No | Controls Server compression level. |
+| `server.compression.enabled` | boolean | true | No | Controls Server compression enabled. |
+| `server.compression.level` | integer | 5 | No | Controls Server compression level. |
 | `server.compression.types` | list of string | [] | No | Controls Server compression types. |
 | `server.contact.abuse.email` | string | empty | No | Controls Server contact abuse email. |
 | `server.contact.abuse.webhooks` | map | {} | No | Controls Server contact abuse webhooks. |
 | `server.contact.admin.email` | string | empty | No | Controls Server contact admin email. |
 | `server.contact.admin.webhooks` | map | {} | No | Controls Server contact admin webhooks. |
-| `server.contact.antispam.ban_hours` | integer | 0 | No | Controls Server contact antispam ban hours. |
+| `server.contact.antispam.ban_hours` | integer | 24 | No | Controls Server contact antispam ban hours. |
 | `server.contact.antispam.blocked_email_domains` | list of string | [] | No | Controls Server contact antispam blocked email domains. |
 | `server.contact.antispam.blocked_words` | list of string | [] | No | Controls Server contact antispam blocked words. |
-| `server.contact.antispam.duplicate_window_hours` | integer | 0 | No | Controls Server contact antispam duplicate window hours. |
-| `server.contact.antispam.global` | integer | 0 | No | Controls Server contact antispam global. |
-| `server.contact.antispam.honeypot` | boolean | false | No | Controls Server contact antispam honeypot. |
-| `server.contact.antispam.max_age_seconds` | integer | 0 | No | Controls Server contact antispam max age seconds. |
-| `server.contact.antispam.max_links` | integer | 0 | No | Controls Server contact antispam max links. |
-| `server.contact.antispam.min_fill_seconds` | integer | 0 | No | Controls Server contact antispam min fill seconds. |
-| `server.contact.antispam.per_email` | integer | 0 | No | Controls Server contact antispam per email. |
-| `server.contact.antispam.per_ip` | integer | 0 | No | Controls Server contact antispam per ip. |
-| `server.contact.antispam.reject_markup` | boolean | false | No | Controls Server contact antispam reject markup. |
-| `server.contact.antispam.review_max_seconds` | integer | 0 | No | Controls Server contact antispam review max seconds. |
-| `server.contact.antispam.review_min_seconds` | integer | 0 | No | Controls Server contact antispam review min seconds. |
-| `server.contact.antispam.strikes` | integer | 0 | No | Controls Server contact antispam strikes. |
-| `server.contact.antispam.window` | string | empty | No | Controls Server contact antispam window. |
+| `server.contact.antispam.duplicate_window_hours` | integer | 24 | No | Controls Server contact antispam duplicate window hours. |
+| `server.contact.antispam.global` | integer | 60 | No | Controls Server contact antispam global. |
+| `server.contact.antispam.honeypot` | boolean | true | No | Controls Server contact antispam honeypot. |
+| `server.contact.antispam.max_age_seconds` | integer | 43200 | No | Controls Server contact antispam max age seconds. |
+| `server.contact.antispam.max_links` | integer | 10 | No | Controls Server contact antispam max links. |
+| `server.contact.antispam.min_fill_seconds` | integer | 3 | No | Controls Server contact antispam min fill seconds. |
+| `server.contact.antispam.per_email` | integer | 3 | No | Controls Server contact antispam per email. |
+| `server.contact.antispam.per_ip` | integer | 5 | No | Controls Server contact antispam per ip. |
+| `server.contact.antispam.reject_markup` | boolean | true | No | Controls Server contact antispam reject markup. |
+| `server.contact.antispam.review_max_seconds` | integer | 900 | No | Controls Server contact antispam review max seconds. |
+| `server.contact.antispam.review_min_seconds` | integer | 2 | No | Controls Server contact antispam review min seconds. |
+| `server.contact.antispam.strikes` | integer | 3 | No | Controls Server contact antispam strikes. |
+| `server.contact.antispam.window` | string | `1h` | No | Controls Server contact antispam window. |
 | `server.contact.dpo.address` | string | empty | No | Controls Server contact dpo address. |
 | `server.contact.dpo.email` | string | empty | No | Controls Server contact dpo email. |
 | `server.contact.dpo.name` | string | empty | No | Controls Server contact dpo name. |
@@ -1462,26 +1462,26 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.contact.security.webhooks` | map | {} | No | Controls Server contact security webhooks. |
 | `server.cors.allow_credentials` | boolean | false | No | Controls Server cors allow credentials. |
 | `server.cors.allowed_origins` | list of string | [] | No | Controls Server cors allowed origins. |
-| `server.cors.max_age` | integer | 0 | No | Controls Server cors max age. |
-| `server.csrf.cookie_name` | string | empty | No | Controls Server csrf cookie name. |
-| `server.csrf.enabled` | boolean | false | No | Controls Server csrf enabled. |
+| `server.cors.max_age` | integer | 600 | No | Controls Server cors max age. |
+| `server.csrf.cookie_name` | string | `csrf_token` | No | Controls Server csrf cookie name. |
+| `server.csrf.enabled` | boolean | true | No | Controls Server csrf enabled. |
 | `server.csrf.exempt_paths` | list of string | [] | No | Controls Server csrf exempt paths. |
-| `server.csrf.header_name` | string | empty | No | Controls Server csrf header name. |
-| `server.csrf.secure` | string | empty | No | Secure is "auto" (Secure when the request is HTTPS), "true", or "false". |
-| `server.csrf.token_length` | integer | 0 | No | Controls Server csrf token length. |
+| `server.csrf.header_name` | string | `X-CSRF-Token` | No | Controls Server csrf header name. |
+| `server.csrf.secure` | string | `auto` | No | Secure is "auto" (Secure when the request is HTTPS), "true", or "false". |
+| `server.csrf.token_length` | integer | 32 | No | Controls Server csrf token length. |
 | `server.daemonize` | boolean | false | Yes | Controls Server daemonize. |
-| `server.database.cache.max_age` | string | empty | Yes | Controls Server database cache max age. |
+| `server.database.cache.max_age` | string | `1h` | Yes | Controls Server database cache max age. |
 | `server.database.cache.path` | string | empty | Yes | Controls Server database cache path. |
-| `server.database.cache.sync_interval` | string | empty | Yes | Controls Server database cache sync interval. |
-| `server.database.driver` | string | empty | Yes | Driver is "sqlite" (default, pure Go modernc.org/sqlite) or "libsql". |
+| `server.database.cache.sync_interval` | string | `30s` | Yes | Controls Server database cache sync interval. |
+| `server.database.driver` | string | `sqlite` | Yes | Driver is "sqlite" (default, pure Go modernc.org/sqlite) or "libsql". |
 | `server.database.token` | string | empty | Yes | Controls Server database token. |
-| `server.database.url` | string | empty | Yes | Controls Server database url. |
+| `server.database.url` | string | `{data_dir}/db/server.db` (local SQLite) | Yes | Controls Server database url. |
 | `server.geoip.allow_countries` | list of string | [] | No | Controls Server geoip allow countries. |
 | `server.geoip.content_restrictions` | map | {} | No | Controls Server geoip content restrictions. |
 | `server.geoip.deny_countries` | list of string | [] | No | Controls Server geoip deny countries. |
 | `server.geoip.presets` | map | {} | No | Controls Server geoip presets. |
-| `server.geoip.tor_behavior` | string | empty | No | Controls Server geoip tor behavior. |
-| `server.geoip.unknown_behavior` | string | empty | No | Controls Server geoip unknown behavior. |
+| `server.geoip.tor_behavior` | string | `allow` | No | Controls Server geoip tor behavior. |
+| `server.geoip.unknown_behavior` | string | `allow` | No | Controls Server geoip unknown behavior. |
 | `server.healthz.root.enabled` | boolean | false | No | Controls Server healthz root enabled. |
 | `server.i18n.abuse_detection.auto_alert` | boolean | false | No | AutoAlert writes the detection to the audit log so the configured alert transports can pick it up. |
 | `server.i18n.abuse_detection.auto_block_ip` | boolean | false | No | AutoBlockIP adds a temporary block when a flood is detected. |
@@ -1494,7 +1494,7 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.i18n.assetlinks.enabled` | boolean | false | No | Controls Server i18n assetlinks enabled. |
 | `server.i18n.auto_alert` | boolean | false | No | AutoAlert writes the detection to the audit log so the configured alert transports can pick it up. |
 | `server.i18n.auto_block_ip` | boolean | false | No | AutoBlockIP adds a temporary block when a flood is detected. |
-| `server.i18n.available_languages` | list of string | [] | No | AvailableLanguages is the subset of embedded locales the language selector offers |
+| `server.i18n.available_languages` | list of string | configured | No | AvailableLanguages is the subset of embedded locales the language selector offers |
 | `server.i18n.backup_complete` | boolean | false | No | Controls Server i18n backup complete. |
 | `server.i18n.backup_failed` | boolean | false | No | Controls Server i18n backup failed. |
 | `server.i18n.bandwidth_burst` | string | empty | No | BandwidthBurst is the burst allowance ("2 MB") passed to torrc. |
@@ -1529,7 +1529,7 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.i18n.database_error.failures` | integer | 0 | No | Controls Server i18n database error failures. |
 | `server.i18n.database_error.repeat` | string | empty | No | Controls Server i18n database error repeat. |
 | `server.i18n.date` | string | empty | No | Controls Server i18n date. |
-| `server.i18n.default_language` | string | empty | No | DefaultLanguage is used when a request expresses no preference, and is also the config-file source of the CLI's own output language. |
+| `server.i18n.default_language` | string | `en` | No | DefaultLanguage is used when a request expresses no preference, and is also the config-file source of the CLI's own output language. |
 | `server.i18n.default_src_extra` | string | empty | No | Controls Server i18n default src extra. |
 | `server.i18n.default_src_override` | string | empty | No | Controls Server i18n default src override. |
 | `server.i18n.deny` | list of string | [] | No | Controls Server i18n deny. |
@@ -1701,86 +1701,86 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.i18n.worker_src_extra` | string | empty | No | Controls Server i18n worker src extra. |
 | `server.i18n.worker_src_override` | string | empty | No | Controls Server i18n worker src override. |
 | `server.i18n.year` | integer | 0 | No | Controls Server i18n year. |
-| `server.i2p.binary` | string | empty | Subsystem | Binary is an explicit path to `i2pd` |
-| `server.i2p.bootstrap_timeout` | integer | 0 | Subsystem | BootstrapTimeout is how long to wait for the eepsite destination to become ready, in seconds (30-600). |
+| `server.i2p.binary` | string | `` | Subsystem | Binary is an explicit path to `i2pd` |
+| `server.i2p.bootstrap_timeout` | integer | 300 | Subsystem | BootstrapTimeout is how long to wait for the eepsite destination to become ready, in seconds (30-600). |
 | `server.i2p.enabled` | boolean | false | Subsystem | Enabled is the opt-in switch |
 | `server.i2p.expose` | boolean | false | Subsystem | Controls Server i2p expose. |
-| `server.i2p.inbound_length` | integer | 0 | Subsystem | InboundLength is the inbound tunnel hop count (0-7). |
-| `server.i2p.inbound_quantity` | integer | 0 | Subsystem | InboundQuantity is the number of parallel inbound tunnels (1-16). |
-| `server.i2p.outbound_length` | integer | 0 | Subsystem | OutboundLength is the outbound tunnel hop count (0-7). |
-| `server.i2p.outbound_quantity` | integer | 0 | Subsystem | OutboundQuantity is the number of parallel outbound tunnels (1-16). |
-| `server.i2p.sam_address` | string | empty | Subsystem | SAMAddress is the SAMv3 bridge endpoint used by the external-router provider (Model B). |
-| `server.i2p.signature_type` | integer | 0 | Subsystem | SignatureType is the destination key signature type (7 = EdDSA-SHA512-Ed25519). |
-| `server.i2p.virtual_port` | integer | 0 | Subsystem | VirtualPort is the port the .b32.i2p address is published on. |
-| `server.limits.idle_timeout` | string | empty | No | Controls Server limits idle timeout. |
-| `server.limits.max_active_requests` | integer | 0 | No | Controls Server limits max active requests. |
-| `server.limits.max_body_size` | string | empty | No | Controls Server limits max body size. |
-| `server.limits.read_timeout` | string | empty | No | Controls Server limits read timeout. |
-| `server.limits.write_timeout` | string | empty | No | Controls Server limits write timeout. |
+| `server.i2p.inbound_length` | integer | 3 | Subsystem | InboundLength is the inbound tunnel hop count (0-7). |
+| `server.i2p.inbound_quantity` | integer | 5 | Subsystem | InboundQuantity is the number of parallel inbound tunnels (1-16). |
+| `server.i2p.outbound_length` | integer | 3 | Subsystem | OutboundLength is the outbound tunnel hop count (0-7). |
+| `server.i2p.outbound_quantity` | integer | 5 | Subsystem | OutboundQuantity is the number of parallel outbound tunnels (1-16). |
+| `server.i2p.sam_address` | string | `127.0.0.1:7656` | Subsystem | SAMAddress is the SAMv3 bridge endpoint used by the external-router provider (Model B). |
+| `server.i2p.signature_type` | integer | 7 | Subsystem | SignatureType is the destination key signature type (7 = EdDSA-SHA512-Ed25519). |
+| `server.i2p.virtual_port` | integer | 80 | Subsystem | VirtualPort is the port the .b32.i2p address is published on. |
+| `server.limits.idle_timeout` | string | `120s` | No | Controls Server limits idle timeout. |
+| `server.limits.max_active_requests` | integer | configured | No | Controls Server limits max active requests. |
+| `server.limits.max_body_size` | string | `10MB` | No | Controls Server limits max body size. |
+| `server.limits.read_timeout` | string | `30s` | No | Controls Server limits read timeout. |
+| `server.limits.write_timeout` | string | `30s` | No | Controls Server limits write timeout. |
 | `server.logs.access.compress` | boolean | false | No | Controls Server logs access compress. |
 | `server.logs.access.custom` | string | empty | No | Controls Server logs access custom. |
 | `server.logs.access.enabled` | boolean | false | No | Controls Server logs access enabled. |
 | `server.logs.access.filename` | string | empty | No | Controls Server logs access filename. |
-| `server.logs.access.format` | string | empty | No | Controls Server logs access format. |
+| `server.logs.access.format` | string | `apache` | No | Controls Server logs access format. |
 | `server.logs.access.group` | string | empty | No | Controls Server logs access group. |
 | `server.logs.access.keep` | string | empty | No | Controls Server logs access keep. |
-| `server.logs.access.rotate` | string | empty | No | Controls Server logs access rotate. |
+| `server.logs.access.rotate` | string | `monthly` | No | Controls Server logs access rotate. |
 | `server.logs.audit.compress` | boolean | false | No | Controls Server logs audit compress. |
 | `server.logs.audit.custom` | string | empty | No | Controls Server logs audit custom. |
-| `server.logs.audit.enabled` | boolean | false | No | Controls Server logs audit enabled. |
+| `server.logs.audit.enabled` | boolean | configured | No | Controls Server logs audit enabled. |
 | `server.logs.audit.filename` | string | empty | No | Controls Server logs audit filename. |
-| `server.logs.audit.format` | string | empty | No | Controls Server logs audit format. |
+| `server.logs.audit.format` | string | `json` | No | Controls Server logs audit format. |
 | `server.logs.audit.group` | string | empty | No | Controls Server logs audit group. |
 | `server.logs.audit.keep` | string | empty | No | Controls Server logs audit keep. |
-| `server.logs.audit.rotate` | string | empty | No | Controls Server logs audit rotate. |
+| `server.logs.audit.rotate` | string | `daily` | No | Controls Server logs audit rotate. |
 | `server.logs.debug.compress` | boolean | false | No | Controls Server logs debug compress. |
 | `server.logs.debug.custom` | string | empty | No | Controls Server logs debug custom. |
-| `server.logs.debug.enabled` | boolean | false | No | Controls Server logs debug enabled. |
+| `server.logs.debug.enabled` | boolean | configured | No | Controls Server logs debug enabled. |
 | `server.logs.debug.filename` | string | empty | No | Controls Server logs debug filename. |
-| `server.logs.debug.format` | string | empty | No | Controls Server logs debug format. |
+| `server.logs.debug.format` | string | `text` | No | Controls Server logs debug format. |
 | `server.logs.debug.group` | string | empty | No | Controls Server logs debug group. |
 | `server.logs.debug.keep` | string | empty | No | Controls Server logs debug keep. |
 | `server.logs.debug.rotate` | string | empty | No | Controls Server logs debug rotate. |
 | `server.logs.defaults.custom` | string | empty | No | Controls Server logs defaults custom. |
-| `server.logs.defaults.keep` | string | empty | No | Controls Server logs defaults keep. |
-| `server.logs.defaults.rotate` | string | empty | No | Controls Server logs defaults rotate. |
+| `server.logs.defaults.keep` | string | `none` | No | Controls Server logs defaults keep. |
+| `server.logs.defaults.rotate` | string | `weekly,50MB` | No | Controls Server logs defaults rotate. |
 | `server.logs.error.compress` | boolean | false | No | Controls Server logs error compress. |
 | `server.logs.error.custom` | string | empty | No | Controls Server logs error custom. |
 | `server.logs.error.enabled` | boolean | false | No | Controls Server logs error enabled. |
 | `server.logs.error.filename` | string | empty | No | Controls Server logs error filename. |
-| `server.logs.error.format` | string | empty | No | Controls Server logs error format. |
+| `server.logs.error.format` | string | `text` | No | Controls Server logs error format. |
 | `server.logs.error.group` | string | empty | No | Controls Server logs error group. |
 | `server.logs.error.keep` | string | empty | No | Controls Server logs error keep. |
 | `server.logs.error.rotate` | string | empty | No | Controls Server logs error rotate. |
-| `server.logs.level` | string | empty | No | Controls Server logs level. |
+| `server.logs.level` | string | `` | No | Controls Server logs level. |
 | `server.logs.remote.loki.auth.bearer_token` | string | empty | No | Controls Server logs remote loki auth bearer token. |
 | `server.logs.remote.loki.auth.password` | string | empty | No | Controls Server logs remote loki auth password. |
-| `server.logs.remote.loki.auth.type` | string | empty | No | Controls Server logs remote loki auth type. |
+| `server.logs.remote.loki.auth.type` | string | `none` | No | Controls Server logs remote loki auth type. |
 | `server.logs.remote.loki.auth.username` | string | empty | No | Controls Server logs remote loki auth username. |
-| `server.logs.remote.loki.batch_size` | integer | 0 | No | Controls Server logs remote loki batch size. |
+| `server.logs.remote.loki.batch_size` | integer | 1000 | No | Controls Server logs remote loki batch size. |
 | `server.logs.remote.loki.enabled` | boolean | false | No | Controls Server logs remote loki enabled. |
-| `server.logs.remote.loki.flush_interval` | string | empty | No | Controls Server logs remote loki flush interval. |
+| `server.logs.remote.loki.flush_interval` | string | `1s` | No | Controls Server logs remote loki flush interval. |
 | `server.logs.remote.loki.forward_debug` | boolean | false | No | Controls Server logs remote loki forward debug. |
 | `server.logs.remote.loki.labels.environment` | string | empty | No | Controls Server logs remote loki labels environment. |
-| `server.logs.remote.loki.labels.service` | string | empty | No | Controls Server logs remote loki labels service. |
+| `server.logs.remote.loki.labels.service` | string | configured | No | Controls Server logs remote loki labels service. |
 | `server.logs.remote.loki.push_url` | string | empty | No | Controls Server logs remote loki push url. |
-| `server.logs.remote.loki.queue_capacity` | integer | 0 | No | Controls Server logs remote loki queue capacity. |
+| `server.logs.remote.loki.queue_capacity` | integer | 10000 | No | Controls Server logs remote loki queue capacity. |
 | `server.logs.remote.loki.tenant_id` | string | empty | No | Controls Server logs remote loki tenant id. |
 | `server.logs.remote.syslog.address` | string | empty | No | Controls Server logs remote syslog address. |
-| `server.logs.remote.syslog.app_name` | string | empty | No | Controls Server logs remote syslog app name. |
+| `server.logs.remote.syslog.app_name` | string | configured | No | Controls Server logs remote syslog app name. |
 | `server.logs.remote.syslog.enabled` | boolean | false | No | Controls Server logs remote syslog enabled. |
-| `server.logs.remote.syslog.facility` | string | empty | No | Controls Server logs remote syslog facility. |
+| `server.logs.remote.syslog.facility` | string | `user` | No | Controls Server logs remote syslog facility. |
 | `server.logs.remote.syslog.forward_debug` | boolean | false | No | Controls Server logs remote syslog forward debug. |
 | `server.logs.remote.syslog.tls.ca_file` | string | empty | No | Controls Server logs remote syslog tls ca file. |
 | `server.logs.remote.syslog.tls.client_cert_file` | string | empty | No | Controls Server logs remote syslog tls client cert file. |
 | `server.logs.remote.syslog.tls.client_key_file` | string | empty | No | Controls Server logs remote syslog tls client key file. |
-| `server.logs.remote.syslog.tls.verify_peer` | boolean | false | No | Controls Server logs remote syslog tls verify peer. |
-| `server.logs.remote.syslog.transport` | string | empty | No | Controls Server logs remote syslog transport. |
+| `server.logs.remote.syslog.tls.verify_peer` | boolean | configured | No | Controls Server logs remote syslog tls verify peer. |
+| `server.logs.remote.syslog.transport` | string | `udp` | No | Controls Server logs remote syslog transport. |
 | `server.logs.security.compress` | boolean | false | No | Controls Server logs security compress. |
 | `server.logs.security.custom` | string | empty | No | Controls Server logs security custom. |
 | `server.logs.security.enabled` | boolean | false | No | Controls Server logs security enabled. |
 | `server.logs.security.filename` | string | empty | No | Controls Server logs security filename. |
-| `server.logs.security.format` | string | empty | No | Controls Server logs security format. |
+| `server.logs.security.format` | string | `fail2ban` | No | Controls Server logs security format. |
 | `server.logs.security.group` | string | empty | No | Controls Server logs security group. |
 | `server.logs.security.keep` | string | empty | No | Controls Server logs security keep. |
 | `server.logs.security.rotate` | string | empty | No | Controls Server logs security rotate. |
@@ -1788,146 +1788,146 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.logs.server.custom` | string | empty | No | Controls Server logs server custom. |
 | `server.logs.server.enabled` | boolean | false | No | Controls Server logs server enabled. |
 | `server.logs.server.filename` | string | empty | No | Controls Server logs server filename. |
-| `server.logs.server.format` | string | empty | No | Controls Server logs server format. |
+| `server.logs.server.format` | string | `text` | No | Controls Server logs server format. |
 | `server.logs.server.group` | string | empty | No | Controls Server logs server group. |
 | `server.logs.server.keep` | string | empty | No | Controls Server logs server keep. |
 | `server.logs.server.rotate` | string | empty | No | Controls Server logs server rotate. |
-| `server.maintenance.cleanup.disk_threshold` | integer | 0 | No | Controls Server maintenance cleanup disk threshold. |
-| `server.maintenance.cleanup.log_retention_days` | integer | 0 | No | Controls Server maintenance cleanup log retention days. |
-| `server.maintenance.notify.on_enter` | boolean | false | No | Controls Server maintenance notify on enter. |
-| `server.maintenance.notify.on_exit` | boolean | false | No | Controls Server maintenance notify on exit. |
+| `server.maintenance.cleanup.disk_threshold` | integer | 90 | No | Controls Server maintenance cleanup disk threshold. |
+| `server.maintenance.cleanup.log_retention_days` | integer | 7 | No | Controls Server maintenance cleanup log retention days. |
+| `server.maintenance.notify.on_enter` | boolean | true | No | Controls Server maintenance notify on enter. |
+| `server.maintenance.notify.on_exit` | boolean | true | No | Controls Server maintenance notify on exit. |
 | `server.maintenance.self_healing.max_attempts` | integer | 0 | No | Controls Server maintenance self healing max attempts. |
-| `server.maintenance.self_healing.retry_interval` | string | empty | No | Controls Server maintenance self healing retry interval. |
+| `server.maintenance.self_healing.retry_interval` | string | `30s` | No | Controls Server maintenance self healing retry interval. |
 | `server.metrics.auth.allow_unauthenticated` | boolean | false | No | Controls Server metrics auth allow unauthenticated. |
-| `server.metrics.auth.tokens.grafana` | string | empty | No | Controls Server metrics auth tokens grafana. |
-| `server.metrics.auth.tokens.loki` | string | empty | No | Controls Server metrics auth tokens loki. |
-| `server.metrics.auth.tokens.prometheus` | string | empty | No | Controls Server metrics auth tokens prometheus. |
+| `server.metrics.auth.tokens.grafana` | string | generated at first start | No | Controls Server metrics auth tokens grafana. |
+| `server.metrics.auth.tokens.loki` | string | generated at first start | No | Controls Server metrics auth tokens loki. |
+| `server.metrics.auth.tokens.prometheus` | string | generated at first start | No | Controls Server metrics auth tokens prometheus. |
 | `server.metrics.duration_buckets` | list of number | [] | No | Controls Server metrics duration buckets. |
-| `server.metrics.enabled` | boolean | false | No | Controls Server metrics enabled. |
-| `server.metrics.include_runtime` | boolean | false | No | IncludeRuntime toggles the go_* Go-runtime metrics. |
-| `server.metrics.include_system` | boolean | false | No | IncludeSystem toggles the gopsutil-backed system_* metrics (CPU, memory, disk). |
-| `server.metrics.root.enabled` | boolean | false | No | Controls Server metrics root enabled. |
+| `server.metrics.enabled` | boolean | true | No | Controls Server metrics enabled. |
+| `server.metrics.include_runtime` | boolean | true | No | IncludeRuntime toggles the go_* Go-runtime metrics. |
+| `server.metrics.include_system` | boolean | true | No | IncludeSystem toggles the gopsutil-backed system_* metrics (CPU, memory, disk). |
+| `server.metrics.root.enabled` | boolean | true | No | Controls Server metrics root enabled. |
 | `server.metrics.size_buckets` | list of number | [] | No | Controls Server metrics size buckets. |
-| `server.mode` | string | empty | No | Mode is the persisted operational mode, overridden by MODE and --mode. |
-| `server.notifications.database_error.check_interval` | string | empty | No | Controls Server notifications database error check interval. |
-| `server.notifications.database_error.enabled` | boolean | false | No | Controls Server notifications database error enabled. |
-| `server.notifications.database_error.failures` | integer | 0 | No | Controls Server notifications database error failures. |
-| `server.notifications.database_error.repeat` | string | empty | No | Controls Server notifications database error repeat. |
-| `server.notifications.disk_low.check_interval` | string | empty | No | Controls Server notifications disk low check interval. |
-| `server.notifications.disk_low.enabled` | boolean | false | No | Controls Server notifications disk low enabled. |
-| `server.notifications.disk_low.repeat` | string | empty | No | Controls Server notifications disk low repeat. |
-| `server.notifications.disk_low.threshold_percent` | number | 0 | No | Controls Server notifications disk low threshold percent. |
+| `server.mode` | string | `production` | No | Mode is the persisted operational mode, overridden by MODE and --mode. |
+| `server.notifications.database_error.check_interval` | string | `1m` | No | Controls Server notifications database error check interval. |
+| `server.notifications.database_error.enabled` | boolean | true | No | Controls Server notifications database error enabled. |
+| `server.notifications.database_error.failures` | integer | 3 | No | Controls Server notifications database error failures. |
+| `server.notifications.database_error.repeat` | string | `24h` | No | Controls Server notifications database error repeat. |
+| `server.notifications.disk_low.check_interval` | string | `5m` | No | Controls Server notifications disk low check interval. |
+| `server.notifications.disk_low.enabled` | boolean | true | No | Controls Server notifications disk low enabled. |
+| `server.notifications.disk_low.repeat` | string | `24h` | No | Controls Server notifications disk low repeat. |
+| `server.notifications.disk_low.threshold_percent` | number | 85 | No | Controls Server notifications disk low threshold percent. |
 | `server.notifications.email.events.backup_complete` | boolean | false | No | Controls Server notifications email events backup complete. |
-| `server.notifications.email.events.backup_failed` | boolean | false | No | Controls Server notifications email events backup failed. |
+| `server.notifications.email.events.backup_failed` | boolean | true | No | Controls Server notifications email events backup failed. |
 | `server.notifications.email.events.disk_low` | boolean | false | No | Controls Server notifications email events disk low. |
 | `server.notifications.email.events.maintenance_recovered` | boolean | false | No | Controls Server notifications email events maintenance recovered. |
-| `server.notifications.email.events.scheduler_error` | boolean | false | No | Controls Server notifications email events scheduler error. |
-| `server.notifications.email.events.security_alert` | boolean | false | No | Controls Server notifications email events security alert. |
+| `server.notifications.email.events.scheduler_error` | boolean | true | No | Controls Server notifications email events scheduler error. |
+| `server.notifications.email.events.security_alert` | boolean | true | No | Controls Server notifications email events security alert. |
 | `server.notifications.email.events.shutdown` | boolean | false | No | Controls Server notifications email events shutdown. |
-| `server.notifications.email.events.ssl_expiring` | boolean | false | No | Controls Server notifications email events ssl expiring. |
-| `server.notifications.email.events.ssl_renewal_failed` | boolean | false | No | Controls Server notifications email events ssl renewal failed. |
+| `server.notifications.email.events.ssl_expiring` | boolean | true | No | Controls Server notifications email events ssl expiring. |
+| `server.notifications.email.events.ssl_renewal_failed` | boolean | true | No | Controls Server notifications email events ssl renewal failed. |
 | `server.notifications.email.events.ssl_renewed` | boolean | false | No | Controls Server notifications email events ssl renewed. |
 | `server.notifications.email.events.startup` | boolean | false | No | Controls Server notifications email events startup. |
 | `server.notifications.email.events.update_available` | boolean | false | No | Controls Server notifications email events update available. |
-| `server.notifications.email.events.update_failed` | boolean | false | No | Controls Server notifications email events update failed. |
-| `server.notifications.email.events.update_installed` | boolean | false | No | Controls Server notifications email events update installed. |
-| `server.notifications.email.events.update_staged` | boolean | false | No | Controls Server notifications email events update staged. |
+| `server.notifications.email.events.update_failed` | boolean | true | No | Controls Server notifications email events update failed. |
+| `server.notifications.email.events.update_installed` | boolean | true | No | Controls Server notifications email events update installed. |
+| `server.notifications.email.events.update_staged` | boolean | true | No | Controls Server notifications email events update staged. |
 | `server.notifications.email.from.email` | string | empty | No | Controls Server notifications email from email. |
 | `server.notifications.email.from.name` | string | empty | No | Controls Server notifications email from name. |
 | `server.notifications.email.reply_to` | string | empty | No | ReplyTo backs the `{notification_reply_to}` template variable and the Reply-To header, per AI.md PART 17 "Default Sender" |
-| `server.notifications.email.smtp.host` | string | empty | No | Controls Server notifications email smtp host. |
+| `server.notifications.email.smtp.host` | string | `` | No | Controls Server notifications email smtp host. |
 | `server.notifications.email.smtp.password` | string | empty | No | Controls Server notifications email smtp password. |
-| `server.notifications.email.smtp.port` | integer | 0 | No | Controls Server notifications email smtp port. |
-| `server.notifications.email.smtp.tls` | string | empty | No | TLS is one of auto, starttls, tls, none. |
+| `server.notifications.email.smtp.port` | integer | 587 | No | Controls Server notifications email smtp port. |
+| `server.notifications.email.smtp.tls` | string | configured | No | TLS is one of auto, starttls, tls, none. |
 | `server.notifications.email.smtp.username` | string | empty | No | Controls Server notifications email smtp username. |
-| `server.notifications.webui.duration` | integer | 0 | No | Duration is the auto-dismiss time in seconds (0 = manual dismiss). |
-| `server.notifications.webui.position` | string | empty | No | Position is one of top-right, top-left, bottom-right, bottom-left. |
-| `server.notifications.webui.warning_duration` | integer | 0 | No | Controls Server notifications webui warning duration. |
-| `server.pages.contact.captcha` | string | empty | No | Controls Server pages contact captcha. |
-| `server.pages.contact.captcha_secret_key` | string | empty | No | Controls Server pages contact captcha secret key. |
-| `server.pages.contact.captcha_site_key` | string | empty | No | Controls Server pages contact captcha site key. |
-| `server.pages.contact.enabled` | boolean | false | No | Controls Server pages contact enabled. |
-| `server.pages.contact.success_message` | string | empty | No | Controls Server pages contact success message. |
-| `server.pages.help.mcp` | string | empty | No | Controls Server pages help mcp. |
-| `server.pidfile` | boolean | false | Yes | Controls Server pidfile. |
-| `server.port` | string | empty | Yes | Controls Server port. |
-| `server.privacy.consent.buttons.accept` | string | empty | No | Controls Server privacy consent buttons accept. |
-| `server.privacy.consent.buttons.decline` | string | empty | No | Controls Server privacy consent buttons decline. |
-| `server.privacy.consent.message` | string | empty | No | Controls Server privacy consent message. |
-| `server.privacy.consent.message_if_sold` | string | empty | No | Controls Server privacy consent message if sold. |
-| `server.privacy.consent.policy.text` | string | empty | No | Controls Server privacy consent policy text. |
-| `server.privacy.consent.policy.url` | string | empty | No | Controls Server privacy consent policy url. |
-| `server.privacy.consent.policy.version` | string | empty | No | Controls Server privacy consent policy version. |
-| `server.privacy.consent.preferences_text` | string | empty | No | Controls Server privacy consent preferences text. |
-| `server.privacy.consent.show_preferences` | boolean | false | No | Controls Server privacy consent show preferences. |
-| `server.privacy.consent.show_until_acknowledged` | boolean | false | No | Controls Server privacy consent show until acknowledged. |
-| `server.privacy.cookies.analytics.description` | string | empty | No | Controls Server privacy cookies analytics description. |
-| `server.privacy.cookies.analytics.description_suffix_not_sold` | string | empty | No | Controls Server privacy cookies analytics description suffix not sold. |
-| `server.privacy.cookies.analytics.description_suffix_sold` | string | empty | No | Controls Server privacy cookies analytics description suffix sold. |
-| `server.privacy.cookies.analytics.enabled` | boolean | false | No | Controls Server privacy cookies analytics enabled. |
-| `server.privacy.cookies.essential.description` | string | empty | No | Controls Server privacy cookies essential description. |
+| `server.notifications.webui.duration` | integer | 3 | No | Duration is the auto-dismiss time in seconds (0 = manual dismiss). |
+| `server.notifications.webui.position` | string | `top-right` | No | Position is one of top-right, top-left, bottom-right, bottom-left. |
+| `server.notifications.webui.warning_duration` | integer | 5 | No | Controls Server notifications webui warning duration. |
+| `server.pages.contact.captcha` | string | `simple` | No | Controls Server pages contact captcha. |
+| `server.pages.contact.captcha_secret_key` | string | `` | No | Controls Server pages contact captcha secret key. |
+| `server.pages.contact.captcha_site_key` | string | `` | No | Controls Server pages contact captcha site key. |
+| `server.pages.contact.enabled` | boolean | true | No | Controls Server pages contact enabled. |
+| `server.pages.contact.success_message` | string | `Thank you for your message. We'll respond soon.` | No | Controls Server pages contact success message. |
+| `server.pages.help.mcp` | string | configured | No | Controls Server pages help mcp. |
+| `server.pidfile` | boolean | true | Yes | Controls Server pidfile. |
+| `server.port` | string | `8090` | Yes | Controls Server port. |
+| `server.privacy.consent.buttons.accept` | string | `Accept` | No | Controls Server privacy consent buttons accept. |
+| `server.privacy.consent.buttons.decline` | string | `Decline` | No | Controls Server privacy consent buttons decline. |
+| `server.privacy.consent.message` | string | `In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data is stored on our servers and is never sold.` | No | Controls Server privacy consent message. |
+| `server.privacy.consent.message_if_sold` | string | `In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data may be shared with or sold to third parties as described in our Privacy Policy.` | No | Controls Server privacy consent message if sold. |
+| `server.privacy.consent.policy.text` | string | `Privacy Policy` | No | Controls Server privacy consent policy text. |
+| `server.privacy.consent.policy.url` | string | `/server/privacy` | No | Controls Server privacy consent policy url. |
+| `server.privacy.consent.policy.version` | string | `1` | No | Controls Server privacy consent policy version. |
+| `server.privacy.consent.preferences_text` | string | `Manage Preferences` | No | Controls Server privacy consent preferences text. |
+| `server.privacy.consent.show_preferences` | boolean | true | No | Controls Server privacy consent show preferences. |
+| `server.privacy.consent.show_until_acknowledged` | boolean | true | No | Controls Server privacy consent show until acknowledged. |
+| `server.privacy.cookies.analytics.description` | string | `Help us understand how visitors use our site to improve the experience.` | No | Controls Server privacy cookies analytics description. |
+| `server.privacy.cookies.analytics.description_suffix_not_sold` | string | `Analytics data is anonymized and never sold.` | No | Controls Server privacy cookies analytics description suffix not sold. |
+| `server.privacy.cookies.analytics.description_suffix_sold` | string | `Analytics data may be shared with third parties.` | No | Controls Server privacy cookies analytics description suffix sold. |
+| `server.privacy.cookies.analytics.enabled` | boolean | true | No | Controls Server privacy cookies analytics enabled. |
+| `server.privacy.cookies.essential.description` | string | `Required for the site to function. Includes the owner cookie, security tokens (CSRF) and the consent cookie itself. The theme and language preferences are NOT essential: they are the separate consent-controlled category below. These cookies are strictly necessary and cannot be disabled.` | No | Controls Server privacy cookies essential description. |
 | `server.privacy.cookies.essential.description_suffix_not_sold` | string | empty | No | Controls Server privacy cookies essential description suffix not sold. |
 | `server.privacy.cookies.essential.description_suffix_sold` | string | empty | No | Controls Server privacy cookies essential description suffix sold. |
-| `server.privacy.cookies.essential.enabled` | boolean | false | No | Controls Server privacy cookies essential enabled. |
-| `server.privacy.cookies.preferences.description` | string | empty | No | Controls Server privacy cookies preferences description. |
+| `server.privacy.cookies.essential.enabled` | boolean | true | No | Controls Server privacy cookies essential enabled. |
+| `server.privacy.cookies.preferences.description` | string | `Remember your settings such as theme (dark/light), language, and UI preferences. Without it nothing is saved and the defaults apply on each visit.` | No | Controls Server privacy cookies preferences description. |
 | `server.privacy.cookies.preferences.description_suffix_not_sold` | string | empty | No | Controls Server privacy cookies preferences description suffix not sold. |
 | `server.privacy.cookies.preferences.description_suffix_sold` | string | empty | No | Controls Server privacy cookies preferences description suffix sold. |
-| `server.privacy.cookies.preferences.enabled` | boolean | false | No | Controls Server privacy cookies preferences enabled. |
+| `server.privacy.cookies.preferences.enabled` | boolean | true | No | Controls Server privacy cookies preferences enabled. |
 | `server.privacy.data.sharing` | list of PrivacyDataShare | [] | No | Controls Server privacy data sharing. |
 | `server.privacy.data.sold` | boolean | false | No | Controls Server privacy data sold. |
-| `server.privacy.data.stored_on_server` | boolean | false | No | Controls Server privacy data stored on server. |
-| `server.privacy.hash_report_ips` | boolean | false | No | Controls Server privacy hash report ips. |
-| `server.privacy.retention.deletion_available` | boolean | false | No | Controls Server privacy retention deletion available. |
-| `server.privacy.retention.export_available` | boolean | false | No | Controls Server privacy retention export available. |
+| `server.privacy.data.stored_on_server` | boolean | true | No | Controls Server privacy data stored on server. |
+| `server.privacy.hash_report_ips` | boolean | true | No | Controls Server privacy hash report ips. |
+| `server.privacy.retention.deletion_available` | boolean | true | No | Controls Server privacy retention deletion available. |
+| `server.privacy.retention.export_available` | boolean | true | No | Controls Server privacy retention export available. |
 | `server.privacy.third_party.services` | list of PrivacyThirdPartyService | [] | No | Controls Server privacy third party services. |
-| `server.rate_limit.auth_failures.requests` | integer | 0 | No | Controls Server rate limit auth failures requests. |
-| `server.rate_limit.auth_failures.window` | integer | 0 | No | Controls Server rate limit auth failures window. |
-| `server.rate_limit.global_burst` | integer | 0 | No | Controls Server rate limit global burst. |
-| `server.rate_limit.health.requests` | integer | 0 | No | Controls Server rate limit health requests. |
-| `server.rate_limit.health.window` | integer | 0 | No | Controls Server rate limit health window. |
-| `server.rate_limit.read.requests` | integer | 0 | No | Controls Server rate limit read requests. |
-| `server.rate_limit.read.window` | integer | 0 | No | Controls Server rate limit read window. |
-| `server.rate_limit.strict.requests` | integer | 0 | No | Controls Server rate limit strict requests. |
-| `server.rate_limit.strict.window` | integer | 0 | No | Controls Server rate limit strict window. |
-| `server.rate_limit.write.requests` | integer | 0 | No | Controls Server rate limit write requests. |
-| `server.rate_limit.write.window` | integer | 0 | No | Controls Server rate limit write window. |
-| `server.restore.max_archive_size` | string | empty | No | Controls Server restore max archive size. |
-| `server.restore.max_expanded_size` | string | empty | No | Controls Server restore max expanded size. |
-| `server.restore.max_file_size` | string | empty | No | Controls Server restore max file size. |
-| `server.restore.max_files` | integer | 0 | No | Controls Server restore max files. |
-| `server.restore.max_ratio` | integer | 0 | No | Controls Server restore max ratio. |
-| `server.scheduler.catch_up_window` | string | empty | No | Controls Server scheduler catch up window. |
+| `server.rate_limit.auth_failures.requests` | integer | 5 | No | Controls Server rate limit auth failures requests. |
+| `server.rate_limit.auth_failures.window` | integer | 900 | No | Controls Server rate limit auth failures window. |
+| `server.rate_limit.global_burst` | integer | 240 | No | Controls Server rate limit global burst. |
+| `server.rate_limit.health.requests` | integer | 120 | No | Controls Server rate limit health requests. |
+| `server.rate_limit.health.window` | integer | 60 | No | Controls Server rate limit health window. |
+| `server.rate_limit.read.requests` | integer | 120 | No | Controls Server rate limit read requests. |
+| `server.rate_limit.read.window` | integer | 60 | No | Controls Server rate limit read window. |
+| `server.rate_limit.strict.requests` | integer | 10 | No | Controls Server rate limit strict requests. |
+| `server.rate_limit.strict.window` | integer | 900 | No | Controls Server rate limit strict window. |
+| `server.rate_limit.write.requests` | integer | 10 | No | Controls Server rate limit write requests. |
+| `server.rate_limit.write.window` | integer | 60 | No | Controls Server rate limit write window. |
+| `server.restore.max_archive_size` | string | `1G` | No | Controls Server restore max archive size. |
+| `server.restore.max_expanded_size` | string | `4G` | No | Controls Server restore max expanded size. |
+| `server.restore.max_file_size` | string | `512M` | No | Controls Server restore max file size. |
+| `server.restore.max_files` | integer | 10000 | No | Controls Server restore max files. |
+| `server.restore.max_ratio` | integer | 100 | No | Controls Server restore max ratio. |
+| `server.scheduler.catch_up_window` | string | `1h` | No | Controls Server scheduler catch up window. |
 | `server.scheduler.tasks` | map | {} | No | Controls Server scheduler tasks. |
-| `server.scheduler.timezone` | string | empty | No | Controls Server scheduler timezone. |
-| `server.security.abuse_detection.auto_alert` | boolean | false | No | AutoAlert writes the detection to the audit log so the configured alert transports can pick it up. |
-| `server.security.abuse_detection.auto_block_ip` | boolean | false | No | AutoBlockIP adds a temporary block when a flood is detected. |
-| `server.security.abuse_detection.enabled` | boolean | false | No | Controls Server security abuse detection enabled. |
-| `server.security.abuse_detection.request_flood.block_duration` | string | empty | No | Controls Server security abuse detection request flood block duration. |
-| `server.security.abuse_detection.request_flood.multiplier` | integer | 0 | No | Controls Server security abuse detection request flood multiplier. |
+| `server.scheduler.timezone` | string | `America/New_York` | No | Controls Server scheduler timezone. |
+| `server.security.abuse_detection.auto_alert` | boolean | true | No | AutoAlert writes the detection to the audit log so the configured alert transports can pick it up. |
+| `server.security.abuse_detection.auto_block_ip` | boolean | true | No | AutoBlockIP adds a temporary block when a flood is detected. |
+| `server.security.abuse_detection.enabled` | boolean | true | No | Controls Server security abuse detection enabled. |
+| `server.security.abuse_detection.request_flood.block_duration` | string | `1h` | No | Controls Server security abuse detection request flood block duration. |
+| `server.security.abuse_detection.request_flood.multiplier` | integer | 10 | No | Controls Server security abuse detection request flood multiplier. |
 | `server.security.allowlist` | list of AllowlistEntry | [] | No | Allowlist entries bypass blocklists, rate limiting, GeoIP country blocking, and auto-blocking — never CSRF, path security, or TLS. |
 | `server.security.blocked_ips` | list of BlockedIPEntry | [] | No | BlockedIPs are permanent, config-file-only blocks |
-| `server.security.blocklists.enabled` | boolean | false | No | Controls Server security blocklists enabled. |
+| `server.security.blocklists.enabled` | boolean | true | No | Controls Server security blocklists enabled. |
 | `server.security.blocklists.extra_sources` | list of BlocklistSource | [] | No | Controls Server security blocklists extra sources. |
-| `server.security.encryption_key` | string | empty | No | EncryptionKey is the canonical at-rest AES-256-GCM key, base64 (standard encoding) of 32 random bytes |
+| `server.security.encryption_key` | string | generated at first start | No | EncryptionKey is the canonical at-rest AES-256-GCM key, base64 (standard encoding) of 32 random bytes |
 | `server.security.encryption_key_version` | integer | 0 | No | Controls Server security encryption key version. |
-| `server.security.reports.retention_days` | integer | 0 | No | Controls Server security reports retention days. |
+| `server.security.reports.retention_days` | integer | 365 | No | Controls Server security reports retention days. |
 | `server.seo.author` | string | empty | No | Controls Server seo author. |
 | `server.seo.canonical` | string | empty | No | Controls Server seo canonical. |
-| `server.seo.feed.max_items` | integer | 0 | No | Controls Server seo feed max items. |
+| `server.seo.feed.max_items` | integer | 50 | No | Controls Server seo feed max items. |
 | `server.seo.feed.title` | string | empty | No | Controls Server seo feed title. |
 | `server.seo.keywords` | list of string | [] | No | Controls Server seo keywords. |
 | `server.seo.meta_tags` | map | {} | No | Controls Server seo meta tags. |
 | `server.seo.noindex` | boolean | false | No | Controls Server seo noindex. |
-| `server.seo.og_image` | string | empty | No | Controls Server seo og image. |
-| `server.seo.opengraph.enabled` | boolean | false | No | Controls Server seo opengraph enabled. |
+| `server.seo.og_image` | string | embedded default | No | Controls Server seo og image. |
+| `server.seo.opengraph.enabled` | boolean | true | No | Controls Server seo opengraph enabled. |
 | `server.seo.opengraph.site_name` | string | empty | No | Controls Server seo opengraph site name. |
-| `server.seo.opengraph.type` | string | empty | No | Controls Server seo opengraph type. |
+| `server.seo.opengraph.type` | string | `website` | No | Controls Server seo opengraph type. |
 | `server.seo.sitemap.include_images` | boolean | false | No | Controls Server seo sitemap include images. |
-| `server.seo.sitemap.max_urls` | integer | 0 | No | Controls Server seo sitemap max urls. |
-| `server.seo.title_separator` | string | empty | No | Controls Server seo title separator. |
-| `server.seo.twitter.card` | string | empty | No | Controls Server seo twitter card. |
+| `server.seo.sitemap.max_urls` | integer | 50000 | No | Controls Server seo sitemap max urls. |
+| `server.seo.title_separator` | string | ` - ` | No | Controls Server seo title separator. |
+| `server.seo.twitter.card` | string | `summary_large_image` | No | Controls Server seo twitter card. |
 | `server.seo.twitter.creator` | string | empty | No | Controls Server seo twitter creator. |
-| `server.seo.twitter.enabled` | boolean | false | No | Controls Server seo twitter enabled. |
+| `server.seo.twitter.enabled` | boolean | true | No | Controls Server seo twitter enabled. |
 | `server.seo.twitter_handle` | string | empty | No | Controls Server seo twitter handle. |
 | `server.seo.verification.baidu` | string | empty | No | Controls Server seo verification baidu. |
 | `server.seo.verification.bing` | string | empty | No | Controls Server seo verification bing. |
@@ -1939,41 +1939,41 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.ssl.cert` | string | empty | Yes | Controls Server ssl cert. |
 | `server.ssl.enabled` | boolean | false | Yes | Enabled turns on HTTPS/ACME certificate handling for the resolved FQDN |
 | `server.ssl.key` | string | empty | Yes | Controls Server ssl key. |
-| `server.ssl.letsencrypt.challenge` | string | empty | No | Controls Server ssl letsencrypt challenge. |
+| `server.ssl.letsencrypt.challenge` | string | `http-01` | No | Controls Server ssl letsencrypt challenge. |
 | `server.ssl.letsencrypt.dns_credentials` | map | {} | No | DNSCredentials maps lego environment variable names to encrypted values. |
 | `server.ssl.letsencrypt.dns_provider` | string | empty | No | DNSProvider is a lego provider name, such as cloudflare or route53. |
-| `server.ssl.letsencrypt.domains` | list of string | [] | No | Controls Server ssl letsencrypt domains. |
+| `server.ssl.letsencrypt.domains` | list of string | resolved FQDN + DOMAIN values | No | Controls Server ssl letsencrypt domains. |
 | `server.ssl.letsencrypt.email` | string | empty | No | Controls Server ssl letsencrypt email. |
 | `server.ssl.letsencrypt.enabled` | boolean | false | No | Controls Server ssl letsencrypt enabled. |
 | `server.ssl.letsencrypt.staging` | boolean | false | No | Controls Server ssl letsencrypt staging. |
-| `server.ssl.min_version` | string | empty | Yes | Controls Server ssl min version. |
-| `server.token` | string | empty | No | Token is the global operator token (adm_ prefix) |
-| `server.tokens.cookie_max_age` | string | empty | No | Controls Server tokens cookie max age. |
+| `server.ssl.min_version` | string | `TLS1.2` | Yes | Controls Server ssl min version. |
+| `server.token` | string | generated at first start | No | Token is the global operator token (adm_ prefix) |
+| `server.tokens.cookie_max_age` | string | `1y` | No | Controls Server tokens cookie max age. |
 | `server.tokens.idle_purge_days` | integer | 0 | No | Controls Server tokens idle purge days. |
-| `server.tokens.max_linked` | integer | 0 | No | Controls Server tokens max linked. |
-| `server.tor.bandwidth_burst` | string | empty | Subsystem | BandwidthBurst is the burst allowance ("2 MB") passed to torrc. |
-| `server.tor.bandwidth_rate` | string | empty | Subsystem | BandwidthRate is the sustained rate ("1 MB") passed to torrc. |
-| `server.tor.binary` | string | empty | Subsystem | Binary is an explicit path to the `tor` executable |
-| `server.tor.bootstrap_timeout` | integer | 0 | Subsystem | BootstrapTimeout is how long to wait for Tor to reach the network, in seconds (30-600), before giving up on this start attempt. |
-| `server.tor.circuit_timeout` | integer | 0 | Subsystem | CircuitTimeout is the per-circuit build timeout in seconds (10-300). |
-| `server.tor.close_circuit_on_stream_limit` | boolean | false | Subsystem | CloseCircuitOnStreamLimit closes a circuit that exceeds the stream cap rather than silently queueing. |
-| `server.tor.contact_email` | string | empty | Subsystem | ContactEmail is the operator address published in the Tor variant of security.txt (AI.md PART 12 "Tor Privacy Rules") |
+| `server.tokens.max_linked` | integer | 25 | No | Controls Server tokens max linked. |
+| `server.tor.bandwidth_burst` | string | `2 MB` | Subsystem | BandwidthBurst is the burst allowance ("2 MB") passed to torrc. |
+| `server.tor.bandwidth_rate` | string | `1 MB` | Subsystem | BandwidthRate is the sustained rate ("1 MB") passed to torrc. |
+| `server.tor.binary` | string | `` | Subsystem | Binary is an explicit path to the `tor` executable |
+| `server.tor.bootstrap_timeout` | integer | 180 | Subsystem | BootstrapTimeout is how long to wait for Tor to reach the network, in seconds (30-600), before giving up on this start attempt. |
+| `server.tor.circuit_timeout` | integer | 60 | Subsystem | CircuitTimeout is the per-circuit build timeout in seconds (10-300). |
+| `server.tor.close_circuit_on_stream_limit` | boolean | true | Subsystem | CloseCircuitOnStreamLimit closes a circuit that exceeds the stream cap rather than silently queueing. |
+| `server.tor.contact_email` | string | `` | Subsystem | ContactEmail is the operator address published in the Tor variant of security.txt (AI.md PART 12 "Tor Privacy Rules") |
 | `server.tor.expose` | boolean | false | Subsystem | Controls Server tor expose. |
-| `server.tor.max_circuits` | integer | 0 | Subsystem | MaxCircuits caps concurrent circuits (1-128). |
-| `server.tor.max_monthly_bandwidth` | string | empty | Subsystem | MaxMonthlyBandwidth is the accounting cap ("100 GB") |
-| `server.tor.max_streams_per_circuit` | integer | 0 | Subsystem | MaxStreamsPerCircuit caps streams multiplexed onto one circuit (10-500). |
-| `server.tor.num_intro_points` | integer | 0 | Subsystem | NumIntroPoints is the number of introduction points for the v3 hidden service descriptor (3-10). |
-| `server.tor.safe_logging` | boolean | false | Subsystem | SafeLogging keeps sensitive strings out of Tor's own log |
-| `server.tor.startup_timeout` | integer | 0 | Subsystem | StartupTimeout bounds Tor's control-port startup wait, in seconds (10-300). |
+| `server.tor.max_circuits` | integer | 32 | Subsystem | MaxCircuits caps concurrent circuits (1-128). |
+| `server.tor.max_monthly_bandwidth` | string | `100 GB` | Subsystem | MaxMonthlyBandwidth is the accounting cap ("100 GB") |
+| `server.tor.max_streams_per_circuit` | integer | 100 | Subsystem | MaxStreamsPerCircuit caps streams multiplexed onto one circuit (10-500). |
+| `server.tor.num_intro_points` | integer | 3 | Subsystem | NumIntroPoints is the number of introduction points for the v3 hidden service descriptor (3-10). |
+| `server.tor.safe_logging` | boolean | true | Subsystem | SafeLogging keeps sensitive strings out of Tor's own log |
+| `server.tor.startup_timeout` | integer | 60 | Subsystem | StartupTimeout bounds Tor's control-port startup wait, in seconds (10-300). |
 | `server.tor.use_network` | boolean | false | Subsystem | UseNetwork makes the server build an outbound SOCKS dialer through its own Tor instance |
-| `server.tor.virtual_port` | integer | 0 | Subsystem | VirtualPort is the port the .onion address is published on |
+| `server.tor.virtual_port` | integer | 80 | Subsystem | VirtualPort is the port the .onion address is published on |
 | `server.tracking.id` | string | empty | No | Controls Server tracking id. |
 | `server.tracking.type` | string | empty | No | Controls Server tracking type. |
 | `server.tracking.url` | string | empty | No | Controls Server tracking url. |
 | `server.trusted_proxies.additional` | list of string | [] | No | Controls Server trusted proxies additional. |
 | `server.update.auto_install` | boolean | false | No | AutoInstall lets the update_check task run the full `--update yes` flow |
 | `server.update.branch` | string | empty | No | Branch is the release channel: stable / beta / devel. |
-| `server.update.cli_min_version` | string | empty | No | CLIMinVersion is the minimum accepted CLI version returned by autodiscover. |
+| `server.update.cli_min_version` | string | unset (no minimum) | No | CLIMinVersion is the minimum accepted CLI version returned by autodiscover. |
 | `server.update.defer_days` | integer | 0 | No | DeferDays (0-365) is the age a release must reach before the update_check task considers it |
 | `web.accent` | string | empty | No | Controls Web accent. |
 | `web.access.compress` | boolean | false | No | Controls Web access compress. |
@@ -2038,7 +2038,7 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.csp.default_src_extra` | string | empty | No | Controls Web csp default src extra. |
 | `web.csp.default_src_override` | string | empty | No | Controls Web csp default src override. |
 | `web.csp.deny` | list of string | [] | No | Controls Web csp deny. |
-| `web.csp.enabled` | boolean | false | No | Controls Web csp enabled. |
+| `web.csp.enabled` | boolean | true | No | Controls Web csp enabled. |
 | `web.csp.expires` | string | empty | No | Expires is the RFC 9116 Expires value |
 | `web.csp.font_src_extra` | string | empty | No | Controls Web csp font src extra. |
 | `web.csp.font_src_override` | string | empty | No | Controls Web csp font src override. |
@@ -2057,7 +2057,7 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.csp.manifest_src_override` | string | empty | No | Controls Web csp manifest src override. |
 | `web.csp.media_src_extra` | string | empty | No | Controls Web csp media src extra. |
 | `web.csp.media_src_override` | string | empty | No | Controls Web csp media src override. |
-| `web.csp.mode` | string | empty | No | Mode is enforce / report-only. |
+| `web.csp.mode` | string | `enforce` | No | Mode is enforce / report-only. |
 | `web.csp.mta_sts.enabled` | boolean | false | No | Controls Web csp mta sts enabled. |
 | `web.csp.name` | string | empty | No | Controls Web csp name. |
 | `web.csp.object_src_extra` | string | empty | No | Controls Web csp object src extra. |
@@ -2067,8 +2067,8 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.csp.preferred_languages` | string | empty | No | PreferredLanguages is the RFC 9116 Preferred-Languages value. |
 | `web.csp.publish_pgp_key` | boolean | false | No | PublishPGPKey controls whether security.txt advertises the `Encryption:` line and whether /.well-known/pgp-key.asc serves. |
 | `web.csp.report_url` | string | empty | No | ReportURL is the primary reporting channel: the repository's private vulnerability reporting form |
-| `web.csp.reports_enabled` | boolean | false | No | Controls Web csp reports enabled. |
-| `web.csp.reports_sample_rate` | number | 0 | No | Controls Web csp reports sample rate. |
+| `web.csp.reports_enabled` | boolean | true | No | Controls Web csp reports enabled. |
+| `web.csp.reports_sample_rate` | number | 1.0 | No | Controls Web csp reports sample rate. |
 | `web.csp.script_src_extra` | string | empty | No | Controls Web csp script src extra. |
 | `web.csp.script_src_override` | string | empty | No | Controls Web csp script src override. |
 | `web.csp.severity` | string | empty | No | Controls Web csp severity. |
@@ -2121,30 +2121,30 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.global_burst` | integer | 0 | No | Controls Web global burst. |
 | `web.group` | string | empty | No | Controls Web group. |
 | `web.headers.clear_site_data.execution_contexts` | boolean | false | No | ExecutionContexts is opt-in only — it breaks SPA back-navigation. |
-| `web.headers.clear_site_data.on_consent_withdrawal` | boolean | false | No | Controls Web headers clear site data on consent withdrawal. |
-| `web.headers.clear_site_data.on_token_revocation` | boolean | false | No | Controls Web headers clear site data on token revocation. |
-| `web.headers.coep` | string | empty | No | Controls Web headers coep. |
-| `web.headers.coop` | string | empty | No | Controls Web headers coop. |
-| `web.headers.corp` | string | empty | No | Controls Web headers corp. |
-| `web.headers.cross_domain_policies` | string | empty | No | Controls Web headers cross domain policies. |
-| `web.headers.dns_prefetch_control` | string | empty | No | Controls Web headers dns prefetch control. |
+| `web.headers.clear_site_data.on_consent_withdrawal` | boolean | true | No | Controls Web headers clear site data on consent withdrawal. |
+| `web.headers.clear_site_data.on_token_revocation` | boolean | true | No | Controls Web headers clear site data on token revocation. |
+| `web.headers.coep` | string | `unsafe-none` | No | Controls Web headers coep. |
+| `web.headers.coop` | string | `unsafe-none` | No | Controls Web headers coop. |
+| `web.headers.corp` | string | `cross-origin` | No | Controls Web headers corp. |
+| `web.headers.cross_domain_policies` | string | `none` | No | Controls Web headers cross domain policies. |
+| `web.headers.dns_prefetch_control` | string | `` | No | Controls Web headers dns prefetch control. |
 | `web.headers.honor_dnt` | boolean | false | No | Controls Web headers honor dnt. |
-| `web.headers.honor_sec_gpc` | boolean | false | No | Controls Web headers honor sec gpc. |
-| `web.headers.nel.enabled` | boolean | false | No | Controls Web headers nel enabled. |
-| `web.headers.nel.include_subdomains` | boolean | false | No | Controls Web headers nel include subdomains. |
-| `web.headers.nel.max_age_seconds` | integer | 0 | No | Controls Web headers nel max age seconds. |
-| `web.headers.nel.sample_rate` | number | 0 | No | Controls Web headers nel sample rate. |
-| `web.headers.origin_agent_cluster` | boolean | false | No | Controls Web headers origin agent cluster. |
-| `web.headers.sec_fetch_validation` | boolean | false | No | Controls Web headers sec fetch validation. |
-| `web.headers.server_timing_in_debug_only` | boolean | false | No | Controls Web headers server timing in debug only. |
+| `web.headers.honor_sec_gpc` | boolean | true | No | Controls Web headers honor sec gpc. |
+| `web.headers.nel.enabled` | boolean | true | No | Controls Web headers nel enabled. |
+| `web.headers.nel.include_subdomains` | boolean | true | No | Controls Web headers nel include subdomains. |
+| `web.headers.nel.max_age_seconds` | integer | 2592000 | No | Controls Web headers nel max age seconds. |
+| `web.headers.nel.sample_rate` | number | 1.0 | No | Controls Web headers nel sample rate. |
+| `web.headers.origin_agent_cluster` | boolean | true | No | Controls Web headers origin agent cluster. |
+| `web.headers.sec_fetch_validation` | boolean | true | No | Controls Web headers sec fetch validation. |
+| `web.headers.server_timing_in_debug_only` | boolean | true | No | Controls Web headers server timing in debug only. |
 | `web.health.requests` | integer | 0 | No | Controls Web health requests. |
 | `web.health.window` | integer | 0 | No | Controls Web health window. |
 | `web.help.mcp` | string | empty | No | Controls Web help mcp. |
 | `web.host` | string | empty | No | Controls Web host. |
-| `web.hsts.enabled` | boolean | false | No | Controls Web hsts enabled. |
-| `web.hsts.include_subdomains` | boolean | false | No | Controls Web hsts include subdomains. |
-| `web.hsts.max_age_seconds` | integer | 0 | No | Controls Web hsts max age seconds. |
-| `web.hsts.preload` | boolean | false | No | Controls Web hsts preload. |
+| `web.hsts.enabled` | boolean | true | No | Controls Web hsts enabled. |
+| `web.hsts.include_subdomains` | boolean | true | No | Controls Web hsts include subdomains. |
+| `web.hsts.max_age_seconds` | integer | 63072000 | No | Controls Web hsts max age seconds. |
+| `web.hsts.preload` | boolean | true | No | Controls Web hsts preload. |
 | `web.id` | string | empty | No | Controls Web id. |
 | `web.idle_timeout` | string | empty | No | Controls Web idle timeout. |
 | `web.keep` | string | empty | No | Controls Web keep. |
@@ -2160,9 +2160,9 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.letsencrypt.staging` | boolean | false | No | Controls Web letsencrypt staging. |
 | `web.level` | integer | 0 | No | Controls Web level. |
 | `web.listen` | string | empty | No | Controls Web listen. |
-| `web.llms.custom_sections` | LLMCustomSections | built-in | No | Controls Web llms custom sections. |
-| `web.llms.enabled` | boolean | false | No | Controls Web llms enabled. |
-| `web.llms.include_endpoints` | boolean | false | No | Controls Web llms include endpoints. |
+| `web.llms.custom_sections` | LLMCustomSections | configured | No | Controls Web llms custom sections. |
+| `web.llms.enabled` | boolean | true | No | Controls Web llms enabled. |
+| `web.llms.include_endpoints` | boolean | true | No | Controls Web llms include endpoints. |
 | `web.llms.include_schemas` | boolean | false | No | Controls Web llms include schemas. |
 | `web.loki.auth.bearer_token` | string | empty | No | Controls Web loki auth bearer token. |
 | `web.loki.auth.password` | string | empty | No | Controls Web loki auth password. |
@@ -2220,8 +2220,8 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.remote.syslog.tls.client_key_file` | string | empty | No | Controls Web remote syslog tls client key file. |
 | `web.remote.syslog.tls.verify_peer` | boolean | false | No | Controls Web remote syslog tls verify peer. |
 | `web.remote.syslog.transport` | string | empty | No | Controls Web remote syslog transport. |
-| `web.reports.rate_limit_per_ip_burst` | integer | 0 | No | Controls Web reports rate limit per ip burst. |
-| `web.reports.rate_limit_per_minute` | integer | 0 | No | Controls Web reports rate limit per minute. |
+| `web.reports.rate_limit_per_ip_burst` | integer | 10 | No | Controls Web reports rate limit per ip burst. |
+| `web.reports.rate_limit_per_minute` | integer | 60 | No | Controls Web reports rate limit per minute. |
 | `web.requests` | integer | 0 | No | Controls Web requests. |
 | `web.robots.allow` | list of string | [] | No | Controls Web robots allow. |
 | `web.robots.deny` | list of string | [] | No | Controls Web robots deny. |
@@ -2230,16 +2230,16 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.security.compress` | boolean | false | No | Controls Web security compress. |
 | `web.security.custom` | string | empty | No | Controls Web security custom. |
 | `web.security.enabled` | boolean | false | No | Controls Web security enabled. |
-| `web.security.expires` | string | empty | No | Expires is the RFC 9116 Expires value |
+| `web.security.expires` | string | `` | No | Expires is the RFC 9116 Expires value |
 | `web.security.filename` | string | empty | No | Controls Web security filename. |
 | `web.security.format` | string | empty | No | Controls Web security format. |
 | `web.security.group` | string | empty | No | Controls Web security group. |
 | `web.security.keep` | string | empty | No | Controls Web security keep. |
 | `web.security.keyservers` | list of string | [] | No | Keyservers receive the project's PGP public key on generate/rotate. |
-| `web.security.policy` | string | empty | No | Policy is the disclosure-policy body rendered at /server/security/policy |
-| `web.security.preferred_languages` | string | empty | No | PreferredLanguages is the RFC 9116 Preferred-Languages value. |
-| `web.security.publish_pgp_key` | boolean | false | No | PublishPGPKey controls whether security.txt advertises the `Encryption:` line and whether /.well-known/pgp-key.asc serves. |
-| `web.security.report_url` | string | empty | No | ReportURL is the primary reporting channel: the repository's private vulnerability reporting form |
+| `web.security.policy` | string | `` | No | Policy is the disclosure-policy body rendered at /server/security/policy |
+| `web.security.preferred_languages` | string | `en` | No | PreferredLanguages is the RFC 9116 Preferred-Languages value. |
+| `web.security.publish_pgp_key` | boolean | true | No | PublishPGPKey controls whether security.txt advertises the `Encryption:` line and whether /.well-known/pgp-key.asc serves. |
+| `web.security.report_url` | string | `https://github.com/apimgr/shortner/security/advisories/new` | No | ReportURL is the primary reporting channel: the repository's private vulnerability reporting form |
 | `web.security.rotate` | string | empty | No | Controls Web security rotate. |
 | `web.security.thanks` | list of SecurityThanks | [] | No | Thanks lists researchers who opted into credit, rendered at /server/security/thanks. |
 | `web.server.compress` | boolean | false | No | Controls Web server compress. |
@@ -2294,7 +2294,7 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.well_known.assetlinks.enabled` | boolean | false | No | Controls Web well known assetlinks enabled. |
 | `web.well_known.mta_sts.enabled` | boolean | false | No | Controls Web well known mta sts enabled. |
 | `web.well_known.openid_configuration.enabled` | boolean | false | No | Controls Web well known openid configuration enabled. |
-| `web.well_known.unsupported_behavior` | integer | 0 | No | UnsupportedBehavior is fixed at 404 by the Well-Known Namespace Contract ("Unknown entries never redirect"); the key exists so the rendered server.… |
+| `web.well_known.unsupported_behavior` | integer | 404 | No | UnsupportedBehavior is fixed at 404 by the Well-Known Namespace Contract ("Unknown entries never redirect"); the key exists so the rendered server.… |
 | `web.well_known.webfinger.enabled` | boolean | false | No | Controls Web well known webfinger enabled. |
 | `web.window` | integer | 0 | No | Controls Web window. |
 | `web.write.requests` | integer | 0 | No | Controls Web write requests. |
