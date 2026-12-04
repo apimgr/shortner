@@ -6,6 +6,7 @@
 - Never run Go builds, tests, or binaries on the host; never place runtime/test output in the project tree.
 - Never use production/development Compose for AI testing or silently fall back from Docker tests to Incus.
 - Never accept less than 60% Go coverage or incomplete endpoint coverage.
+- Test SQLite rollback after callback and commit failures, and verify file URLs and absolute paths open the same database.
 - Never omit a localization key or ship untranslated visible UI strings.
 - Never claim accessibility or documentation checks that were not performed.
 

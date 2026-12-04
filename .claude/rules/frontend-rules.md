@@ -7,6 +7,8 @@
 - Never put business logic in JavaScript or inline CSS/JavaScript.
 - Never use placeholder, stub, or “coming soon” server pages.
 - Never let long tokens, hashes, or addresses break mobile layouts.
+- Keep project CSS in the declared cascade layers; shared components belong in `components.css`, and `public.css` contains page placement only.
+- Use token variables for colors and token-bound dimensions, logical properties for directional layout, and only cataloged or hook-only classes.
 
 ## CRITICAL - ALWAYS DO
 - Render pages with Go templates and progressively enhance forms and interactions.
@@ -22,7 +24,7 @@
 - Protect mutating browser forms with the signed double-submit CSRF token bound to the current owner-cookie context; validate canonical encoding, size, cookie equality, and MAC in constant time.
 - Cache only identical public navigation pages when the server marks them `X-Offline-Cache: public`; preserve `Vary: Cookie, Accept-Language` for HTTP caches and use the validated theme/language/consent variant in synthetic Cache API keys, remove every stale variant when a response is ineligible, and synthesize the offline response on a variant miss.
 - Keep owner and operator credentials out of JavaScript-readable storage; token reveal is an explicit one-use POST flow, and HEAD must not issue, reveal, refresh, or rotate credentials.
-- Keep generated runtime CSS limited to valid accent variables and non-default toast settings, and never use inline styles to inject branding values.
+- Always generate and link `runtime.css`; it always carries toast-duration tokens and includes accent variables only for a valid configured accent. Never use inline styles to inject branding values.
 - Render `data-toast-duration` and `data-toast-warning-duration` on `#toast-container`; toast JavaScript reads that region and never reads duration settings from `<body>`.
 
 ## PAGE CONTENT SOURCING

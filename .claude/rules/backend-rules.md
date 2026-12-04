@@ -12,6 +12,8 @@
 ## CRITICAL - ALWAYS DO
 - Validate inputs and use consistent error, cache, database, security, and audit patterns.
 - Use transactional, additive migrations that preserve existing user data.
+- Give every SQLite file separate serialized write and query-only read handles; always roll back a write transaction after callback or commit failure.
+- Root-run CLI maintenance prepares and repairs app paths, then drops to `{internal_name}:{internal_name}` before opening the database or writing app data.
 - After schema creation and updates, verify every declared table and column; a missing element marks the affected database anomalous and gates its writes. Never identify corruption by parsing driver error text.
 - Auto-enable Tor when available; compute I2P's default from the host/container context in PART 31.2.
 - Protect credentials and tokens in logs and errors; retain security auditability.

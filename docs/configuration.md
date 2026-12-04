@@ -310,6 +310,13 @@ keep its authentication token in `secrets.yml` as
 uses the `srv_` prefix for server tables and indexes. Both drivers use pure Go;
 there is no CGO or system SQLite dependency.
 
+For SQLite, `url` can be an absolute path, a `file:` URL, or a relative path.
+Relative paths resolve under `DATABASE_DIR` (default `{data_dir}/db`), and a
+`file:` URL is decoded to the same filesystem path before it is opened. SQLite
+URLs with query options such as `mode=ro` or `_pragma` are rejected; connection
+pragmas and transaction mode are controlled by the server. `DATABASE_DIR` is
+read at every start and changes the location of the default `server.db` file.
+
 With remote libSQL, the server creates a local SQLite mirror at
 `{data_dir}/db/cache.db` by default, with `0700` directory and `0600` file
 permissions. `sync_interval` defaults to `30s`; `max_age` defaults to `1h`.
@@ -1548,7 +1555,7 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.database.cache.sync_interval` | string | `30s` | No | Time between background reconciliations of the local mirror with the remote primary. |
 | `server.database.driver` | string | `sqlite` | Yes | Driver is "sqlite" (default, pure Go modernc.org/sqlite) or "libsql". |
 | `server.database.token` | string | empty | Yes | Authentication token used to connect to a remote libsql database. |
-| `server.database.url` | string | `{data_dir}/db/server.db` (local SQLite) | Yes | Connection URL for the primary database; empty selects the local SQLite database. |
+| `server.database.url` | string | `{data_dir}/db/server.db` (local SQLite) | Yes | Primary database URL or SQLite path. SQLite `file:` URLs resolve to a file path; query options are rejected. |
 
 #### Server Geoip
 

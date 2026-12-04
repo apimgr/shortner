@@ -7,6 +7,7 @@
 - Never enable CGO or omit `CGO_ENABLED=0` for builds.
 - Never omit the required `shortner-cli` companion or its shared CLI behavior.
 - Never print secrets, tokens, or passwords in CLI output or logs.
+- Root-run maintenance commands repair runtime directories and ownership, then drop to the service identity before database access or application-file writes.
 
 ## CRITICAL - ALWAYS DO
 - Build static server and CLI binaries for Linux, macOS, Windows, and FreeBSD on amd64 and arm64.

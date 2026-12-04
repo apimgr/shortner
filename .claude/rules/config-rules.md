@@ -11,6 +11,8 @@
 ## CRITICAL - ALWAYS DO
 - Use canonical `server.*` keys and the exact config paths defined in AI.md.
 - Validate config values and environment/flag overrides before use.
+- Resolve SQLite file URLs to one absolute filesystem path before opening; reject SQLite URL query options and resolve relative paths under `DATABASE_DIR` (`{data_dir}/db` by default).
+- Treat database/cache connection environment variables as first-run seeds only; later changes are ignored with a warning.
 - Treat invalid configuration values and unparseable files as recoverable: apply defaults or the last good copy, log the warning, and keep the server running.
 - Preserve precedence: command-line flags, environment variables, config files, embedded defaults.
 - Store the owner-cookie legacy-name migration window once in persistent `server_state`; restart or later config changes must not reset its expiry.
