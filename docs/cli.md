@@ -501,7 +501,7 @@ without UTF-8 get an ASCII symbol set automatically.
 
 The server publishes `https://csj.lol/api/autodiscover` and serves
 operator-provisioned client binaries from `{data_dir}/cli/` by default. Set
-`cli.binary_download.dir` in `yaml.d/maintenance.yml` to use another
+`cli.binary_download.dir` in `server.yml` or a `server.d/` drop-in to use another
 directory, or `cli.binary_download.require_auth: true` to require the
 operator bearer token for downloads. Place release binaries together with
 `version.txt` and `sha256.txt` there; the server recomputes each checksum

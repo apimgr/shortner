@@ -165,7 +165,7 @@ curl -q -LSsf https://github.com/apimgr/shortner/releases/latest/download/shortn
 ## Configuration
 
 Shortner auto-creates `server.yml` with sane defaults on first run and keeps
-generated credentials in the private `secrets.yml`. Optional `yaml.d/`
+generated credentials in the private `secrets.yml`. Optional `server.d/`
 drop-ins split larger configurations. Key flags (see `shortner --help`):
 
 | Flag | Description |
@@ -185,7 +185,7 @@ config files win over built-in defaults.
 
 | Variable | Description |
 |----------|-------------|
-| `CONFIG_DIR` | config directory (holds `server.yml`, `yaml.d/`, `secrets.yml`, and `assets/`) |
+| `CONFIG_DIR` | config directory (holds `server.yml`, `server.d/`, and `secrets.yml`) |
 | `DATA_DIR` | data directory |
 | `LOG_DIR` | log directory |
 | `DATABASE_DIR` | database directory (defaults inside the data directory) |
@@ -193,10 +193,8 @@ config files win over built-in defaults.
 | `LISTEN` | bind address (default `[::]`, dual-stack; `0.0.0.0` is IPv4-only) |
 | `PORT` | bind port (same as `--port`) |
 | `DOMAIN` | public FQDN used for URL and certificate resolution |
-| `HOSTNAME` | fallback hostname when `DOMAIN` is unset |
 | `MODE` | `production` (default), `development`, or `debug` (defaults debug output on) |
 | `DEBUG` | truthy value enables debug output (wins over `MODE=debug`) |
-| `CONTAINER` | truthy value forces container path layout (`/config`, `/data`) |
 | `TZ` | timezone used for user-facing timestamps |
 | `NO_COLOR` | any non-empty value disables ANSI color output |
 | `TERM` | `dumb` disables ANSI output and animated spinners |

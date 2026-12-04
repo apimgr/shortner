@@ -1,35 +1,50 @@
 # Configuration
 
-Configuration is merged from `server.yml`, optional ordered files in
-`yaml.d/`, and `secrets.yml` (which has the final precedence). `server.yml`
-contains this node's listener and identity settings. At startup, legacy area
-settings are migrated into `yaml.d/`, with the original preserved as
-`server.yml.bak`. Credential migrations also preserve each changed source as
-`{source}.bak` before moving values into `secrets.yml`; a failed encrypted DNS
-credential conversion leaves the original value in place. See
-[Installation](installation.md#filesystem-paths) for where it lands on each
-platform.
+## Files
 
-Area files are named by purpose: `branding.yml`, `web.yml`, `pages.yml`,
-`contact.yml`, `privacy.yml`, `security.yml`, `logs.yml`, `metrics.yml`,
-`notifications.yml`, `tor.yml`, `i2p.yml`, `maintenance.yml`, `accounts.yml`,
-and `app.yml`. `secrets.yml` contains credentials only. Files are private
-(`0600`; directories `0700`).
+`{config_dir}` is `/etc/apimgr/shortner` for a system installation,
+`~/.config/apimgr/shortner` for a user installation, and `/config` in the
+container. See [Installation](installation.md#filesystem-paths) for details.
+
+| File | Purpose |
+|------|---------|
+| `{config_dir}/server.yml` | Base configuration, created on first run; any setting can be stored here |
+| `{config_dir}/server.d/*.yml` | Optional drop-ins, merged in byte-wise filename order; only regular `.yml` and `.yaml` files count; hidden files, backups, other extensions and subdirectories are ignored |
+| `{config_dir}/secrets.yml` | The single credentials file; credentials override values in other files |
+
+The server does not create files in `server.d/`. Configuration files are
+private (`0600`; directories `0700`).
 
 ## Precedence
 
-For any setting that has more than one source:
+For any setting, precedence from lowest to highest is:
 
 ```
-command-line flag  >  environment variable  >  merged config files  >  built-in default
+built-in default  <  server.yml  <  server.d/*.yml  <  secrets.yml
+                 <  every-start environment variables  <  command-line flags
 ```
 
-File precedence is built-in defaults, `server.yml`, `yaml.d/` files in
-filename order, and `secrets.yml`. Drop-in maps merge recursively; later
-scalar or list values replace earlier values. Generated operator, encryption,
-and metrics credentials are stored in `secrets.yml`. Credentials found in
-`server.yml` or drop-ins are moved there before the merged configuration is
-loaded.
+Maps merge recursively; a scalar or list replaces the lower value. For
+example, if `server.port` is `8080` in `server.yml`, `8081` in
+`server.d/20-network.yml`, and `8082` in `server.d/90-override.yml`, the
+effective value is `8082`.
+
+Missing, `null`, empty, and invalid values fall through to the next lower
+layer. Invalid values produce one warning naming the source file, line and
+key. Empty is meaningful only for settings whose definitions explicitly
+assign meaning to it (for example, an empty branding image selects the
+embedded default); otherwise it is treated as missing. Environment or flag
+overrides shadow file values, so shadowed invalid file values are not checked.
+
+## Where Changes Are Saved
+
+The server changes only the file that supplies a setting: a drop-in when it
+defines the value, `server.yml` when it defines the value or only the built-in
+default applies, and `secrets.yml` for credentials. It preserves other values
+and comments, writes atomically with mode `0600`, and reports an error instead
+of writing elsewhere when the supplying file is read-only. The server never
+moves settings between files, except credentials, which are moved to
+`secrets.yml`.
 
 ## Validation Never Blocks Startup
 
@@ -46,10 +61,10 @@ list.
 
 ## Hot Reload
 
-Changes to `server.yml`, `yaml.d/`, `secrets.yml`, and `assets/` trigger a
-configuration reload. Invalid values use their defaults; an unparseable file
-keeps the last valid configuration. Listener address and port changes require
-a restart. `SIGHUP` is ignored.
+Changes to `server.yml`, `server.d/`, `secrets.yml`, and
+`{data_dir}/assets/` trigger a configuration reload. Invalid values use their
+defaults; an unparseable file keeps the last valid configuration. Listener
+address and port changes require a restart. `SIGHUP` is ignored.
 
 ## Modes and Debug
 
@@ -96,23 +111,35 @@ win.
 
 ## Environment Variables
 
-Beyond the directory overrides above, the following are read:
+Every-start variables override files and are never saved. Directory variables
+are also applied on every start; command-line flags take precedence.
 
 | Variable | Effect |
 |----------|--------|
-| `MODE` | Operational mode |
-| `DEBUG` | Debug flag |
-| `CONTAINER` | Forces container detection |
-| `SMTP_HOST` | Overrides `server.notifications.email.smtp.host` |
-| `SMTP_PORT` | Overrides the SMTP port |
-| `SMTP_USERNAME` | Overrides the SMTP username |
-| `SMTP_PASSWORD` | Overrides the SMTP password |
-| `SMTP_TLS` | Overrides the SMTP TLS mode |
-| `SMTP_FROM_NAME` | Overrides the From display name |
-| `SMTP_FROM_EMAIL` | Overrides the From address |
+| `NO_COLOR`, `TERM` | Terminal output policy |
+| `DOMAIN`, `PORT`, `LISTEN`, `MODE`, `DEBUG`, `PID_FILE`, `TZ` | Host, listener, mode, debug, PID path and server display timezone |
+| `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `DATABASE_DIR`, `BACKUP_DIR`, `CACHE_DIR` | Directory locations |
 
-An unset or empty variable changes nothing, so a container can override
-exactly the fields it needs and leave the rest to `server.yml`.
+Init-only variables are read on the first run only. Later changes have no
+effect; update the saved configuration instead.
+
+| Variable | First-run setting |
+|----------|-------------------|
+| `APPLICATION_NAME`, `APPLICATION_TAGLINE` | `server.branding.title`, `server.branding.tagline` |
+| `DATABASE_DRIVER`, `DATABASE_URL`, `CACHE_URL` | Initial database and cache connection |
+| `I2P_ENABLED` | `server.i2p.enabled` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Initial mail configuration; password is stored in `secrets.yml` |
+
+No generic project-prefixed environment override exists. Command-scoped
+backup password variables are documented under Backup and Restore.
+
+## Upgrading
+
+At startup, the server renames `yaml.d/` to `server.d/` once when the new
+directory does not exist. If both exist, it uses `server.d/` and warns that
+the legacy directory is ignored. Legacy configuration keys are renamed in
+their existing file after a byte-for-byte `.bak` copy. Credentials are the
+exception: they move to `secrets.yml` with a backup of the source file.
 
 ## Language
 
@@ -583,9 +610,9 @@ and stores it with the webhook URL in `secrets.yml`. Configure the generated
 secret on the receiving side. Security report webhooks receive metadata
 summaries only, never the report body or reporter contact details.
 
-Branding, SEO, and the default visitor theme belong in
-`{config_dir}/yaml.d/branding.yml`. The server does not generate this file;
-create it with mode `0600` to override embedded defaults:
+Branding, SEO, and the default visitor theme use the same configuration
+sources as every other setting. Put them in `server.yml` or an optional
+`server.d/` drop-in:
 
 ```yaml
 server:
@@ -644,10 +671,9 @@ web:
 ```
 
 Image values may be HTTPS URLs, `data:` URIs (up to 256 KiB), or file names
-in `{config_dir}/assets/`. Local files must use `.svg`, `.png`, `.ico`,
-`.webp`, or `.jpg` and be no larger than 2 MiB. An empty value uses the
-embedded default. SEO settings, including feed and sitemap settings, are
-assigned to `yaml.d/branding.yml` by the area-file schema.
+in `{data_dir}/assets/`. Local files must use `.svg`, `.png`, `.ico`,
+`.webp`, or `.jpg` and be no larger than 256 KiB. An empty value uses the
+embedded default.
 
 Page content supports `md`, `html`, or `txt`; header and footer content use
 HTML only. Language maps select the request language, then `default`.
@@ -696,7 +722,7 @@ name require it.
 
 The help page content is configured under `server.pages:`. About, privacy, terms,
 header, and footer extensions are configured as
-`server.branding.content.*` in `yaml.d/branding.yml` and sanitized before
+`server.branding.content.*` and sanitized before
 rendering. The terms entry replaces the built-in page; about and privacy
 extend their built-in content.
 
@@ -1013,7 +1039,7 @@ staged update on the next start or explicit service restart.
 `https://csj.lol/api/autodiscover` and is empty by default, so no minimum CLI
 version is enforced.
 
-Client binary publishing options live in `yaml.d/maintenance.yml`:
+Client binary publishing options live in `server.yml` or a `server.d/` drop-in:
 
 ```yaml
 cli:
