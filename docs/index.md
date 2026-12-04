@@ -13,7 +13,7 @@ generates its own operator token, and starts serving.
 
 - Shortens a long URL to a 6-character code, or to a custom slug of 3–20
   alphanumeric characters and hyphens.
-- Redirects `/{slug}` to the destination, recording an anonymized click.
+- Redirects `/{slug}` to the destination and records click activity.
 - Serves per-link click analytics at `/{slug}/stats` — totals, referrers, a
   daily time series, and recent clicks with GeoIP country/region.
 - Exposes the same functionality over a REST API at
@@ -31,10 +31,9 @@ token can be restored on a new browser and rotated without changing link
 ownership. The operator token in the private `secrets.yml` grants global
 authority.
 
-**Privacy by default.** Client IP addresses are anonymized *before* they
-are written — the last octet of an IPv4 address and the last 80 bits of an
-IPv6 address are zeroed. The full address is never persisted. Requests
-from known bot user agents are excluded from click counts entirely.
+Full clearnet client IPs are retained in server-side click records for operator
+investigations and omitted from public statistics. Requests from known bot
+user agents are excluded from click counts entirely.
 
 **Works without JavaScript.** Every feature is reachable through
 server-rendered HTML forms. JavaScript enhances the interface but is never

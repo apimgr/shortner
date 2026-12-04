@@ -5,8 +5,8 @@ interfaces, a server-rendered web interface, and companion CLI/TUI with optional
 native GUI. Anyone can shorten a URL anonymously (rate-limited); created links
 belong to a persistent anonymous owner whose primary token can be restored and
 managed. Owners may create linked tokens for integrations. Every link has a full
-click-analytics page, with anonymized IPs, so link owners can see traffic without
-exposing visitor identity.
+click-analytics page, while full client IPs remain in restricted server-side
+records for operator investigations and are omitted from public statistics.
 
 The GeoIP content-restriction resource type is `link`; its immutable canonical
 ID is the decimal `links.id` primary key.
@@ -54,17 +54,17 @@ owner_token: shortner_owner_token_zgnygola
 - Link: id, short_code (or custom slug), destination_url, created_at, expires_at,
   click_count, owner_id. Tier 2/3 (PART 11) — destination_url and click_count are shown
   on the link's public stats page; owner_id identifies an anonymous owner, not a person.
-- Click: id, link_id, timestamp, ip (anonymized — IPv4: last octet zeroed; IPv6: last 80
-  bits zeroed — before any write; the raw IP is never persisted), user_agent, referrer,
-  country/region (GeoIP, derived from the already-anonymized IP where possible).
+- Click: id, link_id, timestamp, full client ip (restricted to server-side records),
+  user_agent, referrer, country/region (GeoIP, derived from the full client IP where
+  possible). Public analytics omit the IP address.
 - `owners` (PART 8): random owner id, created and last-seen timestamps. Owners with
   resources are never idle-purged.
 - `api_tokens` (PART 8): owner id, primary/linked kind, optional linked-token name,
   SHA-256 token hash, masked prefix, encrypted copy for explicit reveal, creation,
   rotation, expiry, last-used, and revocation timestamps. Raw tokens never appear in
   logs or list responses.
-- No Tier 1 data is ever collected: no passwords, no accounts, no raw visitor IPs after
-  anonymization.
+- No passwords or accounts are collected. Full visitor IPs are retained in click records
+  and restricted to server-side records; they are omitted from public analytics.
 - Operators can export an owner's resource and token metadata without token secrets,
   delete owner data, and generate an aggregate compliance summary.
 
@@ -74,7 +74,7 @@ owner_token: shortner_owner_token_zgnygola
 
 ### Trust boundaries & external services
 - GeoIP database (PART 19): local/offline lookup only, used to derive approximate click
-  location from the already-anonymized IP — not a live third-party API call per click.
+  location from the full client IP — not a live third-party API call per click.
 - Tor and I2P provide optional overlay ingress for the same server-rendered service.
   Tor starts when its runtime is present; I2P defaults off on hosts and on in
   containers. Overlay addresses use HTTP within their networks.
@@ -90,14 +90,14 @@ owner_token: shortner_owner_token_zgnygola
   the client's browser — the server never fetches, renders, or proxies the destination.
 
 ### Threat model & abuse cases
-- Primary assets: integrity of the link → destination-URL mapping, visitor privacy in
-  click-analytics data (via IP anonymization), and resource owner tokens (link
+- Primary assets: integrity of the link → destination-URL mapping, click records
+  containing client IPs, and resource owner tokens (link
   management authority).
 - Untrusted inputs: `destination_url`, custom slug, and the `User-Agent`/`Referer`
   headers on both link creation and click events.
 - Attacker/abuser goals: mass-create links for spam/phishing redirect abuse, brute-force
   or guess a resource owner token to hijack a link, scrape/enumerate short codes to
-  discover all live links, deanonymize a visitor from click data.
+  discover all live links, or misuse visitor IP data from click records.
 - Abuse cases & defenses:
   - Spam/phishing redirect abuse → write-rate-limited anonymous creation and the
     built-in IP/operator-configured domain blocklists required by AI.md (PART 7/11/18).
@@ -111,9 +111,9 @@ owner_token: shortner_owner_token_zgnygola
     which is a faster enumeration path than guessing but an accepted trade-off, not an
     oversight, since every link is public data by design (no accounts to scope
     visibility to).
-  - Visitor deanonymization via click data → IP anonymized before any write, the public
-    stats page exposes only Tier 2/3 fields (never a raw visitor IP), and known bot/
-    crawler user agents are excluded from click counts.
+  - Misuse of visitor IPs in click data → restrict raw addresses to server-side records,
+    omit them from public statistics, and follow AI.md retention and access controls;
+    known bot/crawler user agents are excluded from click counts.
 
 ### Security decisions & exceptions
 - Anonymous, unauthenticated link creation is an intentional design choice (no account
@@ -147,7 +147,7 @@ owner_token: shortner_owner_token_zgnygola
 - **URL shortening**: generate a short code (auto) or a custom slug on create
 - **Redirect**: resolving a short link 302-redirects to the destination URL
 - **Analytics**: per-link click statistics page — total clicks, referrers, time series,
-  approximate location (GeoIP), all with the visitor's IP anonymized before storage
+  and approximate location (GeoIP); public statistics omit IP addresses
 - **Management**: update destination, set/clear expiration, delete — via resource owner
   token (issued at creation) or the operator's `server.token`
 - **Privacy operations**: operators can export an owner's data without token
@@ -159,8 +159,8 @@ owner_token: shortner_owner_token_zgnygola
   list (PART 16 → "Reserved Names") before registration
 - Expired links resolve with 410 Gone instead of redirecting
 - Click tracking excludes known bot/crawler user agents
-- IP addresses are anonymized (IPv4: zero last octet; IPv6: zero last 80 bits) before
-  any write to the Click table — the raw IP is never persisted
+- Full client IP addresses are retained in server-side click records for operator
+  investigation and abuse blocking; public statistics omit the IP address
 - Single fixed domain (`official_site`) — no per-user custom domains; the framework has
   no user accounts, so there is no owner to scope a custom domain to (PART 11)
 

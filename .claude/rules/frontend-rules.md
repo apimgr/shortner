@@ -23,6 +23,8 @@
 - Ensure all core forms and routes work without JavaScript.
 - Protect mutating browser forms with the signed double-submit CSRF token bound to the current owner-cookie context; validate canonical encoding, size, cookie equality, and MAC in constant time.
 - Cache only identical public navigation pages when the server marks them `X-Offline-Cache: public`; preserve `Vary: Cookie, Accept-Language` for HTTP caches and use the validated theme/language/consent variant in synthetic Cache API keys, remove every stale variant when a response is ineligible, and synthesize the offline response on a variant miss.
+- Retry a failed service-worker navigation once within the original `NAV_TIMEOUT_MS` budget; timeout or retry failure must still resolve through the cached public page or synthesized offline response.
+- Make feature rows with sub-content full-width using `:has(.code-block)` on the cataloged `.feature-enabled` and `.feature-disabled` classes; never add a dedicated row class.
 - Keep owner and operator credentials out of JavaScript-readable storage; token reveal is an explicit one-use POST flow, and HEAD must not issue, reveal, refresh, or rotate credentials.
 - Always generate and link `runtime.css`; it always carries toast-duration tokens and includes accent variables only for a valid configured accent. Never use inline styles to inject branding values.
 - Render `data-toast-duration` and `data-toast-warning-duration` on `#toast-container`; toast JavaScript reads that region and never reads duration settings from `<body>`.

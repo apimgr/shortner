@@ -807,7 +807,6 @@ ban. Rejected submissions are logged with only the reason and client IP.
 ```yaml
 server:
   privacy:
-    hash_report_ips: true
     data:
       sold: false
       stored_on_server: true
@@ -842,10 +841,6 @@ server:
 
 Setting `data.sold: true` routes the `/server/ccpa` page and swaps in the
 alternate consent message.
-
-`hash_report_ips` defaults to `true` and hashes IP addresses in browser-report
-audit events with a daily rotating salt. Set it to `false` to record the raw
-address in those events.
 
 ### Analytics Tracking
 
@@ -1810,7 +1805,6 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.privacy.data.sharing` | list of PrivacyDataShare | [] | No | Describes categories and recipients of data sharing shown in privacy disclosures. |
 | `server.privacy.data.sold` | boolean | false | No | Declares whether visitor data may be sold or shared for value. |
 | `server.privacy.data.stored_on_server` | boolean | true | No | Declares whether application data is stored on this server. |
-| `server.privacy.hash_report_ips` | boolean | true | No | Hashes IP addresses retained with privacy or security reports. |
 | `server.privacy.retention.deletion_available` | boolean | true | No | Declares whether users can request deletion of their stored data. |
 | `server.privacy.retention.export_available` | boolean | true | No | Declares whether users can request an export of their stored data. |
 | `server.privacy.third_party.services` | list of PrivacyThirdPartyService | [] | No | Lists third-party services and their disclosed data processing purposes. |

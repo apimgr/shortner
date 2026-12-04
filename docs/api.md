@@ -408,7 +408,6 @@ No authentication.
     "recent": [
       {
         "timestamp": "2026-01-16T14:30:00Z",
-        "ip": "192.0.2.0",
         "referrer": "https://example.com",
         "country": "US",
         "region": "CA"
@@ -418,11 +417,10 @@ No authentication.
 }
 ```
 
-`recent` holds the most recent clicks, newest first. The `ip` field is
-**already anonymized** — the last IPv4 octet, or the last 80 bits of an
-IPv6 address, is zeroed before the record is written, so the full address
-was never stored. `country` and `region` come from GeoIP and are omitted
-when the address is not found.
+`recent` holds the most recent clicks, newest first. Clearnet client IPs are
+retained in server-side click records for operator investigations but are
+omitted from public statistics. `country` and `region` come from GeoIP and are
+omitted when the address is not found.
 
 Clicks from recognized bot user agents are not counted at all.
 
@@ -571,9 +569,9 @@ accept `application/reports+json`.
 
 Receives Content Security Policy violation reports, Network Error Logging
 reports and other browser reporting types. These are unauthenticated by
-necessity — the browser sends them. Audit events hash report IP addresses
-with a daily rotating salt by default; `server.privacy.hash_report_ips: false`
-opts into recording the raw address.
+necessity — the browser sends them. Audit events record the canonical client
+IP address, like other security events, so operators can investigate and block
+abuse. The report body and URL paths are never retained.
 
 Accepted or malformed reports with a supported media type return `204 No
 Content` with an empty body; malformed payloads are silently discarded.

@@ -9,8 +9,8 @@
 
 Shortner is a self-hosted URL shortener with an API and web UI. Anyone can
 create a short link with no account required; links belong to an anonymous
-owner with a persistent primary token, and every click is recorded with
-the originating IP anonymized for privacy-respecting analytics.
+owner with a persistent primary token. Full clearnet client IPs are retained in
+server-side click records for operator investigations, not public statistics.
 
 ## Official Site
 
@@ -25,7 +25,7 @@ the originating IP anonymized for privacy-respecting analytics.
 - Cookie-only guest preferences with cross-device export/import at
   `/server/preferences/sync`
 - Custom slugs and link expiration (expired links return `410 Gone`)
-- Click analytics with IP anonymization
+- Click analytics with server-side client IP retention and IP-free public stats
 - Optional external site analytics, loaded only after consent and never on Tor or I2P
 - Bot-exclusion for click analytics
 - Server-side rendered web UI — works fully without JavaScript

@@ -39,7 +39,7 @@ Key packages under `src/`:
 | `mode` | `production`/`development` and debug resolution |
 | `db` | SQLite schema and CRUD (links, clicks, API tokens, scheduler, security reports) |
 | `server` | Router, middleware, handlers, security headers, well-known files |
-| `security` | Token generation/hashing, Argon2id, IP anonymization, slug/short-code generation, bot detection, AES-GCM sealing |
+| `security` | Token generation/hashing, Argon2id, rate-limit identity keys, slug/short-code generation, bot detection, AES-GCM sealing |
 | `apperr` | Canonical error envelope and HTTP status mapping |
 | `applog` | Log formatters, file logger, audit logger, in-memory ring buffer |
 | `notify` | Email templates, SMTP detection, RFC 5322 message sending |

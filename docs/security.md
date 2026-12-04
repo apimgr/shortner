@@ -142,14 +142,14 @@ uses are deliberately different: SHA-256 for high-entropy random tokens
 that need fast lookup, Argon2id for human-chosen secrets that need to
 resist offline cracking.
 
-## Privacy of Click Data
+## Click Data and Client IPs
 
 The click record is designed so that the data you would not want to leak
 is never collected in the first place.
 
-- **IP addresses are anonymized before the write.** The last octet of an
-  IPv4 address and the last 80 bits of an IPv6 address are zeroed. The
-  full address is not stored anywhere, so no later breach can reveal it.
+- **Full clearnet client IPs are retained in click records.** AI.md requires real
+  addresses for operational investigation and abuse blocking. Public stats
+  omit the address; restrict access to the database and server records.
 - **Bots are not counted.** Requests with a recognized bot user agent are
   excluded from click counts and analytics entirely.
 - **GeoIP resolution is local.** Country and region come from a local
