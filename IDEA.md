@@ -204,15 +204,27 @@ responses use the standard `{ok, data}` / RFC 7807 error shapes; list returns
 - Database for links and clicks — see PART 10
 - GeoIP for approximate click location — see PART 19
 
+### Homepage content
+
+| Section ID | Title | Description | Items |
+|------------|-------|-------------|-------|
+| `create-link` | Create a short link | Enter a destination URL and optionally choose a custom slug. | None; the section contains the link creation form. |
+
+### UI components
+
+| Name | Block and elements | Variants | States |
+|------|--------------------|----------|--------|
+| Short link creation | Existing shared `.section-card`, `.form-group`, `.input`, and `.btn` components; no project-specific visual block. | Form and success result | Default, validation error, successful result, one-time token reveal |
+
 ### Frontend design reference
 
 The prior implementation of this project was a Node.js app
-(`github.com/casjaydns/csj.lol`). The new Go frontend's home page (`/`) body
-must match that app's LAYOUT ONLY: centered logo, single-column create-link
-card (URL input, optional custom-slug input, submit), success state showing
-the resulting short URL with a "create another" action. Nav (Home/List/
-Domains/About) and footer (attribution/links) follow the same structure,
-adapted to this project's actual routes and reserved names.
+(`github.com/casjaydns/csj.lol`). The homepage (`/`) presents the application
+title and description, the single-column short-link form (destination URL,
+optional custom slug, and submit), and a success state with the resulting
+short URL and a "create another" action. Navigation and footer links use this
+project's actual routes and reserved names. Homepage content and shared
+component markup follow AI.md PART 16.
 
 Theming does NOT come from the reference app — use AI.md PART 16's own CSS
 Variable Reference and `theme-dark`/`theme-light`/`theme-auto` system

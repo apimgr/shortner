@@ -82,6 +82,7 @@ are also applied on every start; command-line flags take precedence.
 | Variable | Effect |
 |----------|--------|
 | `NO_COLOR`, `TERM` | Terminal output policy |
+| `SHORTNER_OUTPUT_COLOR`, `SHORTNER_OUTPUT_EMOJI` | Named terminal preference overrides; non-TTY, `NO_COLOR`, and `TERM=dumb` rules still apply |
 | `DOMAIN`, `PORT`, `LISTEN`, `MODE`, `DEBUG`, `PID_FILE`, `TZ` | Host, listener, mode, debug, PID path and server display timezone |
 | `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `DATABASE_DIR`, `BACKUP_DIR`, `CACHE_DIR` | Directory locations |
 
@@ -91,17 +92,29 @@ effect; update the saved configuration instead.
 | Variable | First-run setting |
 |----------|-------------------|
 | `APPLICATION_NAME`, `APPLICATION_TAGLINE` | `server.branding.title`, `server.branding.tagline` |
-| `DATABASE_DRIVER`, `DATABASE_URL`, `CACHE_URL` | Initial database and cache connection |
+| `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | Initial database connection; the token is saved in `secrets.yml` |
+| `DATABASE_DRIVER` | Deprecated alias for `DB_TYPE` |
+| `CACHE_URL`, `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Initial cache connection; the password is saved in `secrets.yml` |
 | `I2P_ENABLED` | `server.i2p.enabled` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Initial mail configuration; password is stored in `secrets.yml` |
 
-No generic project-prefixed environment override exists. Command-scoped
-backup password variables are documented under Backup and Restore.
+There are no generic project-prefixed overrides. Only the variables listed
+in this guide are read. `DATABASE_URL` takes precedence over `DB_*`, and
+`CACHE_URL` takes precedence over `CACHE_*`; ignored variable names are
+reported without their values. After first run, connection variables are
+ignored and a differing value produces one warning naming the variable.
+SQLite and libSQL do not use database port, name, user, or password fields;
+`DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` are ignored with one
+warning. `DB_TOKEN` applies only to libSQL. `DB_HOST` may be a libSQL host or
+an absolute SQLite file path. A cache host defaults to Valkey, port `6379`,
+and database `0`; without cache connection fields the built-in memory cache
+remains active. Command-scoped backup password variables are documented
+under Backup and Restore.
 
 | Command-scoped variable | Used by | Effect |
 |-------------------------|---------|--------|
-| `SHORTNER_OUTPUT_COLOR` | Every binary, for its own terminal output | Sets `output.color`; color is still disabled for non-TTY output and when `NO_COLOR` is non-empty |
-| `SHORTNER_OUTPUT_EMOJI` | Every binary, for its own terminal output | Sets `output.emoji` for this process; it cannot override non-TTY output, non-empty `NO_COLOR`, or `TERM=dumb` |
+| `SHORTNER_OUTPUT_COLOR` | Every binary, for its own terminal output | Sets `output.color`; it cannot enable color on non-TTY output, override non-empty `NO_COLOR`, or enable ANSI under `TERM=dumb` |
+| `SHORTNER_OUTPUT_EMOJI` | Every binary, for its own terminal output | Sets `output.emoji`; it cannot override non-TTY output, non-empty `NO_COLOR`, or `TERM=dumb` |
 | `SHORTNER_BACKUP_PASSWORD` | Restore and backup test commands | Supplies the encrypted archive password; never logged |
 | `SHORTNER_BACKUP_PASSWORD_NEW` | Encrypted restore | Supplies the new password for future scheduled backups; stored encrypted in `secrets.yml`, never logged |
 

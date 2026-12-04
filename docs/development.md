@@ -49,6 +49,15 @@ Built-in email templates reference `email.<event>.subject` and
 `server.i18n.default_language`; unsupported or untranslated keys resolve to
 English. Custom files in `template/email/` may use the same `{{t:key}}`
 notation or literal text, and are reloaded for every send.
+
+Web pages use one parsed template set: `layout/base.tmpl`,
+`layout/public.tmpl`, the shared shell and public partials, and one file from
+`template/page/`. The base shell owns the document head, skip links, banner
+dock, toast, consent dialog, and scripts. The public layout supplies the
+header, page main region, footer, and mobile navigation drawer. Each page
+defines only its `content` block; the renderer executes the `base` template.
+The project has no account or admin layouts because it defines no regular
+user accounts or admin web panel.
 | `scheduler` | Internal cron-equivalent task scheduler |
 | `geoip` | Offline GeoIP lookup and database updates |
 | `metrics` | Prometheus registry and instrumented collectors |
