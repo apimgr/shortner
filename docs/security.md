@@ -345,8 +345,9 @@ the ciphertext, as their design requires. The password is only ever read
 from an interactive prompt — never a flag — so it cannot leak through
 shell history or a process listing.
 
-Enabling `server.compliance.enabled` forces encryption; an unencrypted
-backup is refused while it is on.
+Enabling any compliance standard under `server.compliance` forces
+encryption; an unencrypted backup is refused while at least one standard
+is enabled.
 
 Every archive is verified immediately after creation, and any archive that
 fails verification is deleted rather than left on disk. Restore is

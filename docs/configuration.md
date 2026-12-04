@@ -998,13 +998,11 @@ server:
       keep_monthly: 0
       keep_yearly: 0
       max_total_size: "10%"
-    disk_threshold: 90
   restore:
-    max_archive_size: "1G"
-    max_expanded_size: "4G"
-    max_files: 10000
-    max_file_size: "512M"
-    max_ratio: 100
+    max_archive_size: "20GB"
+    max_expanded_size: "50GB"
+    max_files: 1000000
+    max_path_length: 4096
 ```
 
 `encryption.enabled` is set automatically when a password is configured —
@@ -1020,8 +1018,8 @@ Retention categories are exclusive: January 1 backups are yearly, other
 first-of-month backups are monthly, Sundays are weekly, and all others are
 daily. The newest backups within each category fill that category's retention
 limit; an older backup that exceeds its category limit is deleted rather than
-reclassified into another category. A backup is skipped when disk usage
-exceeds `disk_threshold` percent. See [CLI Reference](cli.md#backup-and-restore).
+reclassified into another category. A backup is skipped when disk usage exceeds
+`server.maintenance.cleanup.disk_threshold` percent. See [CLI Reference](cli.md#backup-and-restore).
 
 The daily and hourly incremental archives each occupy one rolling slot and
 protect the full archive named by their own `base_backup` manifest entry. The
@@ -1287,17 +1285,6 @@ web:
     include_endpoints: true
     include_schemas: false
     custom_sections: []
-  well_known:
-    webfinger:
-      enabled: false
-    openid_configuration:
-      enabled: false
-    assetlinks:
-      enabled: false
-    apple_app_site_association:
-      enabled: false
-    mta_sts:
-      enabled: false
   security:
     report_url: "https://github.com/apimgr/shortner/security/advisories/new"
     expires: ""
@@ -1319,8 +1306,8 @@ submissions retain per-server retry state in the data directory; the built-in
 exponential backoff. Permanent client errors are kept for operator review
 instead of being retried indefinitely.
 
-The `/.well-known/` namespace is allowlist-only. Anything not explicitly
-enabled returns `404` — never a redirect and never a generic handler. See
+The `/.well-known/` namespace serves only implemented entries. Unsupported
+paths return `404`; entries have no enable/disable settings. See
 [Security](security.md#the-well-known-namespace).
 
 ### Invalid-value fallback examples
@@ -1338,7 +1325,7 @@ A representative selection of the validation rules:
 | `server.security.allowlist[*]` invalid or too broad | Entry removed |
 | `server.security.reports.retention_days` at or below zero | `365` |
 | `server.backup.retention.max_backups` below 1 | `1` |
-| `server.backup.disk_threshold` outside 1–100 | `90` |
+| `server.maintenance.cleanup.disk_threshold` outside 1–100 | `90` |
 | `server.update.branch` not `stable`/`beta`/`devel` | `stable` |
 | `server.update.defer_days` outside 0–365 | `0` |
 | `web.headers.coop` / `coep` / `corp` invalid | The documented default |
@@ -1381,7 +1368,6 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `output.emoji` | boolean | false | No | Controls Output emoji. |
 | `server.address` | string | `[::]` | Yes | Controls Server address. |
 | `server.api_version` | string | `v1` | No | APIVersion is the version segment of /api/{api_version}/ routes |
-| `server.backup.disk_threshold` | integer | 90 | No | DiskThreshold is the disk-usage percentage above which the backup_daily task refuses to create a backup, per AI.md PART 21 "Backup Creation Flow" s… |
 | `server.backup.encryption.enabled` | boolean | false | No | Controls Server backup encryption enabled. |
 | `server.backup.encryption.hint` | string | empty | No | Controls Server backup encryption hint. |
 | `server.backup.encryption_password` | string | empty | No | Controls Server backup encryption password. |
@@ -1420,7 +1406,6 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.cache.username` | string | empty | No | Controls Server cache username. |
 | `server.compliance.appi` | boolean | false | No | Controls Server compliance appi. |
 | `server.compliance.ccpa` | boolean | false | No | Controls Server compliance ccpa. |
-| `server.compliance.enabled` | boolean | false | No | Controls Server compliance enabled. |
 | `server.compliance.fedramp` | boolean | false | No | Controls Server compliance fedramp. |
 | `server.compliance.gdpr` | boolean | false | No | Controls Server compliance gdpr. |
 | `server.compliance.hipaa` | boolean | false | No | Controls Server compliance hipaa. |
@@ -1437,22 +1422,22 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.contact.abuse.webhooks` | map | {} | No | Controls Server contact abuse webhooks. |
 | `server.contact.admin.email` | string | empty | No | Controls Server contact admin email. |
 | `server.contact.admin.webhooks` | map | {} | No | Controls Server contact admin webhooks. |
-| `server.contact.antispam.ban_hours` | integer | 24 | No | Controls Server contact antispam ban hours. |
-| `server.contact.antispam.blocked_email_domains` | list of string | [] | No | Controls Server contact antispam blocked email domains. |
-| `server.contact.antispam.blocked_words` | list of string | [] | No | Controls Server contact antispam blocked words. |
-| `server.contact.antispam.duplicate_window_hours` | integer | 24 | No | Controls Server contact antispam duplicate window hours. |
-| `server.contact.antispam.global` | integer | 60 | No | Controls Server contact antispam global. |
-| `server.contact.antispam.honeypot` | boolean | true | No | Controls Server contact antispam honeypot. |
-| `server.contact.antispam.max_age_seconds` | integer | 43200 | No | Controls Server contact antispam max age seconds. |
-| `server.contact.antispam.max_links` | integer | 10 | No | Controls Server contact antispam max links. |
-| `server.contact.antispam.min_fill_seconds` | integer | 3 | No | Controls Server contact antispam min fill seconds. |
-| `server.contact.antispam.per_email` | integer | 3 | No | Controls Server contact antispam per email. |
-| `server.contact.antispam.per_ip` | integer | 5 | No | Controls Server contact antispam per ip. |
-| `server.contact.antispam.reject_markup` | boolean | true | No | Controls Server contact antispam reject markup. |
-| `server.contact.antispam.review_max_seconds` | integer | 900 | No | Controls Server contact antispam review max seconds. |
-| `server.contact.antispam.review_min_seconds` | integer | 2 | No | Controls Server contact antispam review min seconds. |
-| `server.contact.antispam.strikes` | integer | 3 | No | Controls Server contact antispam strikes. |
-| `server.contact.antispam.window` | string | `1h` | No | Controls Server contact antispam window. |
+| `server.pages.contact.antispam.ban_hours` | integer | 24 | No | Controls Server contact antispam ban hours. |
+| `server.pages.contact.antispam.blocked_email_domains` | list of string | [] | No | Controls Server contact antispam blocked email domains. |
+| `server.pages.contact.antispam.blocked_words` | list of string | [] | No | Controls Server contact antispam blocked words. |
+| `server.pages.contact.antispam.duplicate_window_hours` | integer | 24 | No | Controls Server contact antispam duplicate window hours. |
+| `server.pages.contact.antispam.global` | integer | 60 | No | Controls Server contact antispam global. |
+| `server.pages.contact.antispam.honeypot` | boolean | true | No | Controls Server contact antispam honeypot. |
+| `server.pages.contact.antispam.max_age_seconds` | integer | 43200 | No | Controls Server contact antispam max age seconds. |
+| `server.pages.contact.antispam.max_links` | integer | 10 | No | Controls Server contact antispam max links. |
+| `server.pages.contact.antispam.min_fill_seconds` | integer | 3 | No | Controls Server contact antispam min fill seconds. |
+| `server.pages.contact.antispam.per_email` | integer | 3 | No | Controls Server contact antispam per email. |
+| `server.pages.contact.antispam.per_ip` | integer | 5 | No | Controls Server contact antispam per ip. |
+| `server.pages.contact.antispam.reject_markup` | boolean | true | No | Controls Server contact antispam reject markup. |
+| `server.pages.contact.antispam.review_max_seconds` | integer | 900 | No | Controls Server contact antispam review max seconds. |
+| `server.pages.contact.antispam.review_min_seconds` | integer | 2 | No | Controls Server contact antispam review min seconds. |
+| `server.pages.contact.antispam.strikes` | integer | 3 | No | Controls Server contact antispam strikes. |
+| `server.pages.contact.antispam.window` | string | `1h` | No | Controls Server contact antispam window. |
 | `server.contact.dpo.address` | string | empty | No | Controls Server contact dpo address. |
 | `server.contact.dpo.email` | string | empty | No | Controls Server contact dpo email. |
 | `server.contact.dpo.name` | string | empty | No | Controls Server contact dpo name. |
@@ -1463,12 +1448,9 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.cors.allow_credentials` | boolean | false | No | Controls Server cors allow credentials. |
 | `server.cors.allowed_origins` | list of string | [] | No | Controls Server cors allowed origins. |
 | `server.cors.max_age` | integer | 600 | No | Controls Server cors max age. |
-| `server.csrf.cookie_name` | string | `csrf_token` | No | Controls Server csrf cookie name. |
 | `server.csrf.enabled` | boolean | true | No | Controls Server csrf enabled. |
 | `server.csrf.exempt_paths` | list of string | [] | No | Controls Server csrf exempt paths. |
-| `server.csrf.header_name` | string | `X-CSRF-Token` | No | Controls Server csrf header name. |
 | `server.csrf.secure` | string | `auto` | No | Secure is "auto" (Secure when the request is HTTPS), "true", or "false". |
-| `server.csrf.token_length` | integer | 32 | No | Controls Server csrf token length. |
 | `server.daemonize` | boolean | false | Yes | Controls Server daemonize. |
 | `server.database.cache.max_age` | string | `1h` | Yes | Controls Server database cache max age. |
 | `server.database.cache.path` | string | empty | Yes | Controls Server database cache path. |
@@ -1891,11 +1873,10 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `server.rate_limit.strict.window` | integer | 900 | No | Controls Server rate limit strict window. |
 | `server.rate_limit.write.requests` | integer | 10 | No | Controls Server rate limit write requests. |
 | `server.rate_limit.write.window` | integer | 60 | No | Controls Server rate limit write window. |
-| `server.restore.max_archive_size` | string | `1G` | No | Controls Server restore max archive size. |
-| `server.restore.max_expanded_size` | string | `4G` | No | Controls Server restore max expanded size. |
-| `server.restore.max_file_size` | string | `512M` | No | Controls Server restore max file size. |
-| `server.restore.max_files` | integer | 10000 | No | Controls Server restore max files. |
-| `server.restore.max_ratio` | integer | 100 | No | Controls Server restore max ratio. |
+| `server.restore.max_archive_size` | string | `20GB` | No | Maximum size of one operator-supplied restore archive. |
+| `server.restore.max_expanded_size` | string | `50GB` | No | Maximum total expanded base and incremental archive size. |
+| `server.restore.max_files` | integer | 1000000 | No | Maximum entries in the restore expansion. |
+| `server.restore.max_path_length` | integer | 4096 | No | Maximum archive entry path length in bytes. |
 | `server.scheduler.catch_up_window` | string | `1h` | No | Controls Server scheduler catch up window. |
 | `server.scheduler.tasks` | map | {} | No | Controls Server scheduler tasks. |
 | `server.scheduler.timezone` | string | `America/New_York` | No | Controls Server scheduler timezone. |
@@ -2290,12 +2271,6 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 | `web.url` | string | empty | No | Controls Web url. |
 | `web.username` | string | empty | No | Controls Web username. |
 | `web.verify_peer` | boolean | false | No | Controls Web verify peer. |
-| `web.well_known.apple_app_site_association.enabled` | boolean | false | No | Controls Web well known apple app site association enabled. |
-| `web.well_known.assetlinks.enabled` | boolean | false | No | Controls Web well known assetlinks enabled. |
-| `web.well_known.mta_sts.enabled` | boolean | false | No | Controls Web well known mta sts enabled. |
-| `web.well_known.openid_configuration.enabled` | boolean | false | No | Controls Web well known openid configuration enabled. |
-| `web.well_known.unsupported_behavior` | integer | 404 | No | UnsupportedBehavior is fixed at 404 by the Well-Known Namespace Contract ("Unknown entries never redirect"); the key exists so the rendered server.… |
-| `web.well_known.webfinger.enabled` | boolean | false | No | Controls Web well known webfinger enabled. |
 | `web.window` | integer | 0 | No | Controls Web window. |
 | `web.write.requests` | integer | 0 | No | Controls Web write requests. |
 | `web.write.window` | integer | 0 | No | Controls Web write window. |

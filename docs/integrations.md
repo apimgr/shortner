@@ -378,24 +378,24 @@ paths. Invalid entries are skipped with one warning.
 
 ## Optional Well-Known Endpoints
 
-These are recognized but **disabled by default**. Enabling one only routes
-it; the content still has to make sense for your deployment.
+Optional standards endpoints exist only when the matching product feature,
+platform integration, or mail/domain ownership is defined for the project.
+There are no enable/disable settings for these routes; this project does not
+define the following integrations, so these paths return `404`.
 
-| Path | Setting |
-|------|---------|
-| `/.well-known/webfinger` | `web.well_known.webfinger.enabled` |
-| `/.well-known/openid-configuration` | `web.well_known.openid_configuration.enabled` |
-| `/.well-known/assetlinks.json` | `web.well_known.assetlinks.enabled` |
-| `/.well-known/apple-app-site-association` | `web.well_known.apple_app_site_association.enabled` |
-| `/.well-known/mta-sts.txt` | `web.well_known.mta_sts.enabled` |
+| Path | Required feature |
+|------|------------------|
+| `/.well-known/webfinger` | Published account identities or federation |
+| `/.well-known/openid-configuration` | This project acts as an OIDC provider |
+| `/.well-known/assetlinks.json` | Android app links or native credential association |
+| `/.well-known/apple-app-site-association` | Apple universal links or web credentials |
+| `/.well-known/mta-sts.txt` | Inbound mail policy owned by the served host |
 
-The namespace is allowlist-only: anything not enabled returns `404`, never
-a redirect.
+The namespace is allowlist-only: unimplemented paths return `404`, never a
+redirect or generic file response.
 
-Serving `openid-configuration` does **not** make this an OpenID provider —
-no OAuth or OIDC flow is implemented. The endpoint exists so an operator
-who fronts the domain with a real identity provider can publish metadata
-at the expected path.
+This project does not implement OAuth or OIDC discovery. An external
+identity provider must serve its own metadata endpoint.
 
 ## Webhooks
 
