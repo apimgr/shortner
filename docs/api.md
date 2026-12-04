@@ -121,6 +121,10 @@ rm -r -- "$RUN_DIR"
 The OpenAPI endpoint
 serves the embedded JSON with the request's resolved server URL, and the
 GraphQL page renders the embedded SDL schema and query inventory.
+Both documentation pages link a generated, page-specific theme stylesheet
+from the shared Go palette. The stylesheet follows the selected dark, light,
+or automatic theme and is fetched with an ETag; the service worker caches it
+network-first under its content-versioned URL.
 Some flexible payloads and failure responses remain generic, and several
 operations can use more useful response examples.
 Swagger lists every annotated operation and provides browser controls to
