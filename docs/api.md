@@ -516,9 +516,11 @@ with `status: "maintenance"` and a public-safe `maintenance` object containing
 the reason, message, start time, and reconnect progress. The server retries in
 the background. Writes return the canonical `MAINTENANCE` error with
 `Retry-After: 30`, `X-Maintenance-Mode: true`, and
-`X-Maintenance-Reason: database_connection`. Read-only cached operations are
-available only when `server.database.cache.offline_mode` is enabled and a
-successful cache snapshot exists.
+`X-Maintenance-Reason: database_connection`. When the remote database is
+unavailable and a complete local mirror exists, reads and writes continue
+against that mirror. Writes are journaled for replay when the remote returns;
+without a usable mirror, the server remains in maintenance and returns `503`
+for application operations.
 
 The `shortner --status` command queries this local health endpoint: it exits
 `0` for `healthy` or `restart_required`, and `1` for degraded or unavailable

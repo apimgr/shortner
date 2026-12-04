@@ -198,6 +198,8 @@ config files win over built-in defaults.
 | `TZ` | timezone used for user-facing timestamps |
 | `NO_COLOR` | any non-empty value disables ANSI color output |
 | `TERM` | `dumb` disables ANSI output and animated spinners |
+| `SHORTNER_OUTPUT_COLOR` | per-process terminal color preference |
+| `SHORTNER_OUTPUT_EMOJI` | per-process emoji preference (`true`/`false`); `TERM=dumb` always disables emojis |
 
 If the kernel cannot create IPv6 sockets, the default `[::]` listener falls
 back to `0.0.0.0` with one warning. Explicitly choosing `0.0.0.0` remains
