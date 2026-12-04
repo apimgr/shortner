@@ -214,12 +214,7 @@ htmlcov/
 # Jenkins release artifact staging, removed by the pipeline post block.
 /.ci-tmp/
 # Runtime volume data (config/data/db)
-/volumes/config/*
-/volumes/data/*
-/volumes/db/*
-!/volumes/config/.gitkeep
-!/volumes/data/.gitkeep
-!/volumes/db/.gitkeep
+/volumes/
 # Go build cache
 *.test
 
