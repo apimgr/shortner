@@ -240,7 +240,7 @@ the local machine).
 | Target | Description |
 |--------|-------------|
 | `make build` | build debug binaries for all 8 target platforms |
-| `make test` | run lint, vulnerability, coverage, and basic binary checks; `make test INCUS_TESTS=1` selects only the Incus suite |
+| `make test` | run lint, vulnerability, coverage, and basic Docker binary checks |
 | `make release` | build production binaries, source archive, and checksums without publishing |
 | `make docker` | build the local-platform Docker image without pushing |
 | `make clean` | remove build artifacts |

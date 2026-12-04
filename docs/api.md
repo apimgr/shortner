@@ -31,6 +31,12 @@ contains only theme, language, and documented application preference
 cookies; consent, build stamps, and credentials are excluded. Imports are
 additive and never clear settings that are absent from the link.
 
+`GET https://csj.lol/api/{api_version}/homepage` returns the localized
+homepage contract: `title`, `description`, `actions`, and `sections`. A
+section contains either linked `items` or a functional `component`; the
+short-link creation form is rendered as the `Short link creation` component.
+The same validated and localized model drives `/`.
+
 Interactive API pages are available at `https://csj.lol/server/docs/swagger` and
 `https://csj.lol/server/docs/graphql`. OpenAPI JSON is served directly from
 `https://csj.lol/api/{api_version}/server/swagger` (also `https://csj.lol/api/swagger`). The read-only
