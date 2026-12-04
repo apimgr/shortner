@@ -236,12 +236,14 @@ logged as "would have sent".
 | `tls` | Implicit TLS from connect |
 | `none` | Plaintext |
 
-### Environment overrides
+### First-run environment initialization
 
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`,
-`SMTP_FROM_NAME`, and `SMTP_FROM_EMAIL` override the corresponding
-settings. Empty values change nothing, so a container can supply only what
-it needs.
+`SMTP_FROM_NAME`, and `SMTP_FROM_EMAIL` seed the corresponding settings on
+the first run only. `SMTP_PASSWORD` is stored in `secrets.yml`; the other
+values are stored in `server.yml`. Changing these variables later does not
+change the saved configuration. See [Configuration](configuration.md#environment-variables)
+for the complete precedence and initialization rules.
 
 ### Events and templates
 

@@ -22,7 +22,7 @@ behaves correctly if you rename it.
 | `--version`, `-v` | Show version, short commit, build date, Go version, and OS/architecture |
 | `--debug` | Enable debug diagnostics |
 | `--mode {value}` | `production`, `development`, `dev`, or `debug` |
-| `--color {value}` | `auto` (default), `yes`, or `no` |
+| `--color {value}` | `auto` (default), `on`, or `off`; shared truthy/falsey values are also accepted |
 | `--lang {code}` | Output language; `--lang` overrides `server.i18n.default_language`, then `LC_ALL`/`LANG`, then English |
 | `--status` | Query local health (and Windows service state); exits `0` for healthy or restart-required, `1` for degraded, unavailable, or unhealthy |
 | `--daemon` | Run in the background (ignored inside containers) |
@@ -46,8 +46,10 @@ be cancelled with `shortner --maintenance tor vanity stop`.
 Destructive Tor operations prompt before changing identity; add `--yes` to
 the maintenance command to confirm non-interactively.
 
-`--color no` and the conventional `NO_COLOR` environment variable both
-disable color.
+`--color off` and the conventional `NO_COLOR` environment variable both
+disable color. `--color on` forces ANSI color on an interactive terminal,
+including when `TERM=dumb`; it never adds control sequences to non-terminal
+output.
 
 `shortner-cli --version` always prints its local version immediately without
 creating configuration or opening the interactive interface. When a server is
@@ -121,11 +123,10 @@ shortner --update [subcommand]
 |------------|--------|
 | `check` | Report whether an update is available; installs nothing |
 | `yes` | Download, verify, and install |
-| `rollback` | Restore the previous verified server binary |
 | `branch {stable\|beta\|devel}` | Switch and persist the update channel |
-| `--help` | Update help |
 
-A bare `--update` means `yes`. `--maintenance update` is an alias.
+A bare `--update` means `yes`. `--update --help` prints update help, and
+`--maintenance update` is an alias for the same commands.
 
 | Channel | Source |
 |---------|--------|
@@ -143,18 +144,24 @@ saved as `devel`.
 
 The downloaded artifact's SHA-256 is verified against the release's
 `sha256.txt` before anything is replaced; a mismatch aborts the update. A
-manual update accepts a user-installed binary only when the effective user
-owns the executable and its writable installation directory. On Unix the
-running binary is replaced in place; on Windows it is renamed aside and the
-old file is scheduled for deletion at the next reboot. If the service is
-running it is restarted afterwards.
+user-installed binary can be updated only by the same user who owns the
+executable and writable install directory. Per-user updates never elevate.
+When a user service manager exists, the updater restarts it and waits up to
+90 seconds for readiness. Without a supervisor it leaves a one-shot attempt
+marker for the next start. The candidate has 60 seconds to bind its configured
+listeners; a later start restores the previous binary if readiness was never
+recorded.
 
-Before replacing the binary, the updater stores a protected snapshot with its
-version, platform, architecture, owner, mode, and SHA-256 digest under
-`{data_dir}/update/rollback/`. `shortner --update rollback` validates that
-snapshot, restores it atomically, and restarts or re-executes the server.
-Rollback uses the same install-path ownership checks as a manual update and
-does not elevate privileges.
+A Windows system-service update must be run from an elevated prompt. The
+updater stops the service before replacing its executable, starts it through
+the Service Control Manager, and waits up to 90 seconds for the ready marker.
+If readiness fails, it stops the service, restores the protected sibling
+`.previous` binary, starts the service again, and records the rollback. The
+service account consumes a one-shot marker and never changes the protected
+install directory. The renamed image still held by the elevated updater is
+scheduled for cleanup after readiness has finalized the update; `.previous`
+itself is never scheduled for reboot deletion while an update is pending.
+Windows per-user installs use the unelevated user task manager path.
 
 `server.update.defer_days` only constrains the scheduled `update_check`
 task — an explicit `--update` ignores it.
@@ -396,7 +403,7 @@ and it exits with a usage error rather than hanging.
 | `--shell completions [SHELL]` | Print the completion script |
 | `--shell init [SHELL]` | Print the eval-ready init line |
 | `--debug` | Enable debug output |
-| `--color {auto,yes,no}` | Color output |
+| `--color {auto,on,off}` | Color output; shared truthy/falsey values are also accepted |
 | `--lang CODE` | Output language; precedence is `--lang`, `cli.yml` `defaults.lang`, `LC_ALL`/`LANG`, then English |
 | `--server URL` | Server base URL |
 | `--token TOKEN` | API token for ownership operations |
