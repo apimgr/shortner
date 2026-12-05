@@ -41,8 +41,8 @@ func GetAllDomains() []string {
 }
 
 // GetFQDN resolves the primary FQDN for projectName, per AI.md PART 15
-// "FQDN Resolution" priority order (DOMAIN env var, os.Hostname(),
-// $HOSTNAME env var, global IPv6, global IPv4, "localhost"). Reverse-proxy
+// "FQDN Resolution" priority order (DOMAIN env var, os.Hostname(), the
+// OS/container HOSTNAME fallback, global IPv6, global IPv4, "localhost"). Reverse-proxy
 // header resolution (priority 1 in the full table) is request-scoped and
 // handled separately by server.ProxyResolver.
 func GetFQDN(projectName string) string {

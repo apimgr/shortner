@@ -175,9 +175,10 @@ value is saved only when the saved server is empty or invalid.
 ## Configuration
 
 Shortner auto-creates `server.yml` with sane defaults on first run and keeps
-generated credentials in the private `secrets.yml`. The newly generated
-operator token is printed once after the startup banner. Optional `server.d/`
-drop-ins split larger configurations. Key flags (see `shortner --help`):
+generated credentials in the private `secrets.yml`. Only the initial first-run
+banner prints the newly generated operator token; later starts print no token
+line. Optional `server.d/` drop-ins split larger configurations. Key flags
+(see `shortner --help`):
 
 | Flag | Description |
 |------|-------------|

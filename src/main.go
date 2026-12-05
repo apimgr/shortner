@@ -1697,7 +1697,7 @@ func run(args []string) int {
 		AppMode:         mode.GetAppModeString(),
 		URLs:            startupURLsForResolver(srv, cfg),
 		StartupDatetime: serverbanner.FormatStartupDateTime(time.Now()),
-		AdminToken:      firstRunAdminToken(generated, cfg.Server.Token),
+		AdminToken:      firstRunAdminToken(cfg.FirstRun(), generated, cfg.Server.Token),
 		Lang:            cliLang,
 		ForceColor:      forceColor,
 	})
@@ -1725,8 +1725,8 @@ func selectListenAddress(flagAddress, envAddress, configAddress, defaultAddress 
 	return defaultListenAddress
 }
 
-func firstRunAdminToken(firstRun bool, token string) string {
-	if !firstRun {
+func firstRunAdminToken(firstRun, generated bool, token string) string {
+	if !firstRun || !generated {
 		return ""
 	}
 	return token

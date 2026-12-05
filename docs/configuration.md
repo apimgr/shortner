@@ -83,6 +83,7 @@ are also applied on every start; command-line flags take precedence.
 |----------|--------|
 | `NO_COLOR`, `TERM` | Terminal output policy |
 | `SHORTNER_OUTPUT_COLOR`, `SHORTNER_OUTPUT_EMOJI` | Named terminal preference overrides; non-TTY, `NO_COLOR`, and `TERM=dumb` rules still apply |
+| `HOSTNAME` | OS/container-provided hostname fallback after `os.Hostname()`; not an operator setting and never saved |
 | `DOMAIN`, `PORT`, `LISTEN`, `MODE`, `DEBUG`, `PID_FILE`, `TZ` | Host, listener, mode, debug, PID path and server display timezone |
 | `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `DATABASE_DIR`, `BACKUP_DIR`, `CACHE_DIR` | Directory locations |
 
@@ -95,7 +96,7 @@ effect; update the saved configuration instead.
 | `DATABASE_URL`, `DB_TYPE`, `DB_HOST`, `DB_TOKEN` | Initial database connection; the token is saved in `secrets.yml` |
 | `DATABASE_DRIVER` | Deprecated alias for `DB_TYPE` |
 | `CACHE_URL`, `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | Initial cache connection; the password is saved in `secrets.yml` |
-| `I2P_ENABLED` | `server.i2p.enabled` |
+| `I2P_ENABLED` | First-run seed for `server.i2p.enabled` when no explicit value is configured |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Initial mail configuration; password is stored in `secrets.yml` |
 
 There are no generic project-prefixed overrides. Only the variables listed
@@ -210,6 +211,7 @@ timestamps remain RFC 3339.
 ```yaml
 server:
   address: "[::]"
+  # Example explicit port; when unset, native starts select and save a random 64xxx port.
   port: "8090"
   daemonize: false
   pidfile: true
@@ -1776,7 +1778,7 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 
 | Key | Type | Default | Restart | Meaning |
 |-----|------|---------|---------|---------|
-| `server.port` | string | `8090` | Yes | TCP port on which the HTTP server listens. |
+| `server.port` | string | Random `64xxx` on hosts; `80` in containers | Yes | TCP port on which the HTTP server listens. |
 
 #### Server Privacy
 

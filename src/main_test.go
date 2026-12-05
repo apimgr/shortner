@@ -81,6 +81,28 @@ func TestManualCertificateDoesNotEnableTLSOnHTTPPort(t *testing.T) {
 	}
 }
 
+func TestFirstRunAdminToken(t *testing.T) {
+	tests := []struct {
+		name      string
+		firstRun  bool
+		generated bool
+		token     string
+		want      string
+	}{
+		{name: "new token on first run", firstRun: true, generated: true, token: "adm_first-run", want: "adm_first-run"},
+		{name: "regenerated token on later start", firstRun: false, generated: true, token: "adm_later-run"},
+		{name: "existing token on first run", firstRun: true, token: "adm_existing"},
+		{name: "no token", firstRun: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := firstRunAdminToken(tt.firstRun, tt.generated, tt.token); got != tt.want {
+				t.Fatalf("firstRunAdminToken() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRootMaintenancePreparesOwnershipBeforeDroppingPrivileges(t *testing.T) {
 	var events []string
 	p := paths.Paths{

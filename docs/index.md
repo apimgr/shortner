@@ -55,7 +55,8 @@ shortner
 
 That is the whole first run. The binary creates its configuration and data
 directories, writes `server.yml` and private `secrets.yml`, generates an
-operator token, opens the database, and starts listening on port `8090`.
+operator token, opens the database, selects a random port in the `64xxx`
+range, saves it in `server.yml`, and starts listening.
 
 Then create a link:
 
