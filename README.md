@@ -9,7 +9,8 @@
 
 Shortner is a self-hosted URL shortener with an API and web UI. Anyone can
 create a short link with no account required; links belong to an anonymous
-owner with a persistent primary token. Full clearnet client IPs are retained in
+owner with a persistent primary token that the CLI saves in its private
+configuration after the first creation. Full clearnet client IPs are retained in
 server-side click records for operator investigations, not public statistics.
 
 ## Official Site

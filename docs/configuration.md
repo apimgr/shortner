@@ -278,6 +278,8 @@ server:
 ```
 
 The primary owner token is issued when a new anonymous owner is created.
+`shortner-cli` saves a token returned by a creation to its private `cli.yml`
+when no token was supplied for that run, then reuses it for later commands.
 Linked tokens can be named and given an expiry from the owner-token page.
 The primary-token cookie name is the fixed IDEA.md project variable
 `shortner_owner_token_zgnygola`. It is HttpOnly, Secure, SameSite=Strict,

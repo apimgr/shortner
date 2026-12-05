@@ -426,6 +426,28 @@ produces one warning. `logging.file` may select an absolute path when its
 parent already exists and is writable; otherwise the CLI warns and uses its
 default log file.
 
+### Server discovery and owner tokens
+
+Before a command connects, the client checks candidate URLs with
+`GET /api/autodiscover` and accepts only a response identifying Shortner.
+Candidates are tried in this order: `--server`, `SHORTNER_SERVER_PRIMARY`,
+`DOMAIN` with optional `PORT`, `server.primary` in `cli.yml`, then the
+embedded `OfficialSite`. The last value is used only when it identifies this
+Shortner server. Explicit flag or environment URLs that fail the check are
+reported; invalid configured and embedded defaults are skipped. When none
+works, an interactive client opens setup; a one-shot command reports the
+URLs it tried. A checked `--server` value is saved only when `server.primary`
+is empty or invalid. Environment and `OfficialSite` values are never saved
+automatically.
+
+When a link creation returns an owner token and the client did not use a
+token supplied by a flag, token file, or environment variable, the client
+saves it to `auth.token` in the active `cli.yml` with mode `0600`. It reports
+the save path once on stderr. Later commands reuse that token so links created
+from this configuration share one owner. A supplied token is persisted only
+after the server confirms it; a network failure never replaces a configured
+token.
+
 ### Client Commands
 
 | Command | Description |

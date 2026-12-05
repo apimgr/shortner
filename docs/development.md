@@ -100,6 +100,8 @@ CI never reads `release.txt` or `$VERSION`: devel builds use the seven-character
 commit ID, beta builds use a UTC timestamp plus `-beta`, and stable releases
 use the pushed tag with the leading `v` removed. `CommitID`, `BuildEpoch`, and
 `OfficialSite` (from `site.txt`) are also embedded.
+The CLI checks the embedded `OfficialSite` with `/api/autodiscover` as its
+last server candidate and uses it only when the response identifies Shortner.
 
 ### Building without Make
 
