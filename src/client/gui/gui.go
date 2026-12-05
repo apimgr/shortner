@@ -54,7 +54,7 @@ func RunDashboard(client *api.Client, server, lang string, saveOwnerToken func(s
 		return fmt.Errorf("%s", i18n.Translate(lang, "client.api_client_required"))
 	}
 	return runWindow("Shortner", func(theme *material3.Theme, window *app.Window) *primitives.BoxWidget {
-		return dashboard(client, server, theme, window)
+		return dashboard(client, server, lang, saveOwnerToken, theme, window)
 	})
 }
 
@@ -134,7 +134,7 @@ func RunSetup(ctx context.Context, opts SetupOptions) (SetupResult, error) {
 	return result, nil
 }
 
-func dashboard(client *api.Client, server string, theme *material3.Theme, window *app.Window) *primitives.BoxWidget {
+func dashboard(client *api.Client, server, lang string, saveOwnerToken func(string) (bool, error), theme *material3.Theme, window *app.Window) *primitives.BoxWidget {
 	url := ""
 	slug := ""
 	updatedURL := ""
