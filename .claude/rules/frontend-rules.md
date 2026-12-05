@@ -8,6 +8,7 @@
 - Never use placeholder, stub, or “coming soon” server pages.
 - Never let long tokens, hashes, or addresses break mobile layouts.
 - Keep project CSS in the declared cascade layers; shared components belong in `components.css`, and `public.css` contains page placement only.
+- The CSS lint permits `.site-footer p` for the footer's own paragraph rows; other bare-element descendants must follow the component-owned-element exception in AI.md.
 - Use token variables for colors and token-bound dimensions, logical properties for directional layout, and only cataloged or hook-only classes.
 
 ## CRITICAL - ALWAYS DO
