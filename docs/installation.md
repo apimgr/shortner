@@ -59,8 +59,10 @@ On first run the binary:
    `0.0.0.0:8090` and logs one warning. An explicit `0.0.0.0` address remains
    IPv4-only.
 
-The operator token is written into the private `secrets.yml`. Read it from
-there:
+On first start, the startup banner displays the generated operator token
+once as `Admin token (shown once): …`. Save it securely before closing the
+terminal; later starts do not display it again. The token remains in the
+private `secrets.yml` file for recovery:
 
 ```bash
 grep -- '^  token:' /etc/apimgr/shortner/secrets.yml
