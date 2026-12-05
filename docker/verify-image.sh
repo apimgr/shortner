@@ -43,7 +43,7 @@ if [ -z "$host_port" ]; then
 fi
 
 __health() {
-  curl -q -sS --max-time 2 -H 'Accept: application/json' "http://127.0.0.1:$host_port/server/healthz" 2>/dev/null || true
+  curl -q -sS --max-time 2 -H 'Accept: application/json' "http://127.0.0.1:$host_port/api/v1/server/healthz" 2>/dev/null || true
 }
 
 response=''
@@ -55,11 +55,11 @@ while [ "$(date +%s)" -lt "$health_deadline" ]; do
     (.status == "healthy" or .status == "degraded")
     and .checks.database == "ok"
     and .features.tor.enabled == true
-    and (.features.tor.state == "starting" or .features.tor.state == "running" or .features.tor.state == "error")
+    and (.features.tor.state == "starting" or .features.tor.state == "running")
     and (.features.tor.status == "starting" or .features.tor.status == "healthy" or .features.tor.status == "unavailable")
     and .features.tor.hostname == ""
     and .features.i2p.enabled == true
-    and (.features.i2p.state == "starting" or .features.i2p.state == "building" or .features.i2p.state == "running" or .features.i2p.state == "error")
+    and (.features.i2p.state == "starting" or .features.i2p.state == "building" or .features.i2p.state == "running")
     and (.features.i2p.status == "starting" or .features.i2p.status == "healthy" or .features.i2p.status == "unavailable")
     and .features.i2p.hostname == ""
   ' >/dev/null 2>&1; then

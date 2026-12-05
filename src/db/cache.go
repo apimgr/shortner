@@ -38,24 +38,30 @@ type readCache struct {
 	retryAttempts      atomic.Uint64
 	recoveryExhausted  atomic.Bool
 	lastAttempt        atomic.Int64
-	offlineMode        bool
 	root               *Store
 	remoteMu           sync.Mutex
 	remoteStore        *Store
 	recoveryMu         sync.RWMutex
 	recoveryHook       func(context.Context) error
+	lastError          string
 	recoveryPending    atomic.Bool
 	exhaustionHook     func(uint64)
 	exhaustionReported atomic.Bool
 	maintenanceHook    func(bool, RecoveryStatus)
 	maintenanceOnly    bool
+	journalMu          sync.Mutex
+	mirrorKey          []byte
+	syncing            atomic.Bool
+	outageReplayed     atomic.Uint64
+	outageConflicts    atomic.Uint64
+	conflictHook       func(table, rowKey, localStamp, remoteStamp string)
 }
 
-var cacheTables = []string{"server_stats", "server_stats_hourly", "owners", "links", "clicks", "api_tokens", "captcha_challenges", "scheduler_tasks", "scheduler_history", "backups", "security_reports", "security_thanks", "pgp_keys", "server_state"}
+var cacheTables = []string{"server_stats", "server_stats_hourly", "owners", "links", "clicks", "api_tokens", "token_view_nonces", "captcha_challenges", "app_secrets", "scheduler_tasks", "scheduler_history", "backups", "security_reports", "security_thanks", "pgp_keys", "server_state", "audit_log"}
 
-var excludedCacheTables = []string{"app_secrets", "audit_log"}
+var excludedCacheTables = []string{}
 
-func attachReadCache(remote *Store, path string, interval, maxAge, retryInterval time.Duration, maxAttempts int, offlineMode bool, openRemote func() (*Store, error)) error {
+func attachReadCache(remote *Store, path string, interval, maxAge, retryInterval time.Duration, maxAttempts int, mirrorKey []byte, openRemote func() (*Store, error)) error {
 	local, err := openLocalCache(path, 2)
 	if err != nil {
 		return err
@@ -66,7 +72,11 @@ func attachReadCache(remote *Store, path string, interval, maxAge, retryInterval
 		_ = local.Close()
 		return err
 	}
-	c := &readCache{db: local.r, writer: local.w, maxAge: maxAge, retryInterval: retryInterval, maxAttempts: uint64(maxAttempts), stop: make(chan struct{}), done: make(chan struct{}), syncRequested: make(chan struct{}, 1), openRemote: openRemote, root: remote, offlineMode: offlineMode}
+	if err := prepareMirrorJournal(ctx, local); err != nil {
+		_ = local.Close()
+		return err
+	}
+	c := &readCache{db: local.r, writer: local.w, maxAge: maxAge, retryInterval: retryInterval, maxAttempts: uint64(maxAttempts), stop: make(chan struct{}), done: make(chan struct{}), syncRequested: make(chan struct{}, 1), openRemote: openRemote, root: remote, mirrorKey: append([]byte(nil), mirrorKey...)}
 	remote.cache = c
 	if err := c.sync(ctx, remote.r); err != nil {
 		remote.cache = nil
@@ -74,7 +84,7 @@ func attachReadCache(remote *Store, path string, interval, maxAge, retryInterval
 		return err
 	}
 	c.usable.Store(true)
-	go c.loop(remote.r, interval)
+	go c.loop(remote, interval)
 	return nil
 }
 
@@ -103,6 +113,14 @@ func openLocalCache(path string, readers int) (*Store, error) {
 }
 
 func (c *readCache) reader(ctx context.Context, remote *sql.DB) *sql.DB {
+	if c.syncing.Load() {
+		c.remoteMu.Lock()
+		current := c.remoteStore
+		c.remoteMu.Unlock()
+		if current != nil {
+			return current.r
+		}
+	}
 	if c.dirty.Load() {
 		if remote == c.db && c.root != nil {
 			return c.root.r
@@ -113,7 +131,7 @@ func (c *readCache) reader(ctx context.Context, remote *sql.DB) *sql.DB {
 		return c.db
 	}
 	stale := time.Since(time.Unix(0, c.lastSync.Load())) > c.maxAge
-	if stale && (!c.offlineMode || !c.remoteUnavailable.Load()) {
+	if stale && !c.remoteUnavailable.Load() {
 		return remote
 	}
 	return c.db
@@ -129,10 +147,53 @@ func (c *readCache) requestSync() {
 	}
 }
 
-func (c *readCache) syncRemote(ctx context.Context, remote *sql.DB) error {
+func (c *readCache) syncRemote(ctx context.Context, remote *Store) error {
+	forceFullSync := c.remoteUnavailable.Load()
+	if forceFullSync {
+		if err := c.replayJournal(ctx, remote.w); err != nil {
+			return err
+		}
+		for {
+			c.journalMu.Lock()
+			var pending int
+			if err := c.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mirror_journal`).Scan(&pending); err != nil {
+				c.journalMu.Unlock()
+				return err
+			}
+			if pending > 0 {
+				c.journalMu.Unlock()
+				if err := c.replayJournal(ctx, remote.w); err != nil {
+					return err
+				}
+				continue
+			}
+			c.syncing.Store(true)
+			wasOffline := c.remoteUnavailable.Load()
+			err := c.syncFullTables(ctx, remote.r)
+			if err == nil && !c.recoveryPending.Load() {
+				c.finishOnlineState(remote)
+			}
+			c.syncing.Store(false)
+			c.journalMu.Unlock()
+			if err != nil {
+				return err
+			}
+			if wasOffline && !c.remoteUnavailable.Load() {
+				c.notifyMaintenance(false)
+			}
+			break
+		}
+	} else {
+		c.journalMu.Lock()
+		defer c.journalMu.Unlock()
+	}
 	epoch := c.writeEpoch.Load()
-	if err := c.sync(ctx, remote); err != nil {
-		return err
+	var syncErr error
+	if !forceFullSync {
+		syncErr = c.sync(ctx, remote.r)
+		if syncErr != nil {
+			return syncErr
+		}
 	}
 	if c.writeEpoch.Load() != epoch {
 		c.dirty.Store(true)
@@ -142,17 +203,18 @@ func (c *readCache) syncRemote(ctx context.Context, remote *sql.DB) error {
 	return nil
 }
 
-func (c *readCache) syncOnce(remote *sql.DB, timeout time.Duration) bool {
+func (c *readCache) syncOnce(remote *Store, timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	err := c.syncRemote(ctx, remote)
 	cancel()
 	if err != nil {
 		c.dirty.Store(true)
+		c.setSyncError(err)
 		pingCtx, pingCancel := context.WithTimeout(context.Background(), time.Second)
-		pingErr := remote.PingContext(pingCtx)
+		pingErr := remote.r.PingContext(pingCtx)
 		pingCancel()
 		if pingErr != nil {
-			c.setOffline()
+			c.setOffline(pingErr)
 			return false
 		}
 		if c.syncFailureLogged.CompareAndSwap(false, true) {
@@ -160,33 +222,45 @@ func (c *readCache) syncOnce(remote *sql.DB, timeout time.Duration) bool {
 		}
 		return true
 	}
-	if c.remoteUnavailable.Load() && !c.recoveryPending.Load() {
-		c.setOnline()
-	}
 	return true
 }
 
-func (c *readCache) setOffline() {
+func (c *readCache) setOffline(err error) {
+	if err != nil {
+		c.recoveryMu.Lock()
+		c.lastError = RedactDatabaseError(err)
+		c.recoveryMu.Unlock()
+	}
 	wasOffline := c.remoteUnavailable.Swap(true)
 	if c.offlineSince.Load() == 0 {
 		c.offlineSince.Store(time.Now().UTC().Unix())
 	}
-	if c.offlineMode {
-		c.offline.Store(true)
-	}
-	if c.root != nil && c.offlineMode {
-		c.root.route.Store(&Store{w: c.writer, r: c.db, readOnly: true, cache: c})
+	c.offline.Store(true)
+	if c.root != nil {
+		c.root.route.Store(&Store{w: c.writer, r: c.db, cache: c})
 	}
 	if !wasOffline {
+		c.outageReplayed.Store(0)
+		c.outageConflicts.Store(0)
 		c.notifyMaintenance(true)
 	}
 }
 
 func (c *readCache) setOnline() {
 	wasOffline := c.remoteUnavailable.Load()
+	c.finishOnlineState(nil)
+	if wasOffline {
+		c.notifyMaintenance(false)
+	}
+}
+
+func (c *readCache) finishOnlineState(fallback *Store) {
 	c.remoteMu.Lock()
 	remote := c.remoteStore
 	c.remoteMu.Unlock()
+	if remote == nil {
+		remote = fallback
+	}
 	if c.root != nil {
 		if remote != nil {
 			c.root.route.Store(remote)
@@ -200,10 +274,10 @@ func (c *readCache) setOnline() {
 	c.offlineSince.Store(0)
 	c.retryAttempts.Store(0)
 	c.lastAttempt.Store(0)
+	c.recoveryMu.Lock()
+	c.lastError = ""
+	c.recoveryMu.Unlock()
 	c.recoveryExhausted.Store(false)
-	if wasOffline {
-		c.notifyMaintenance(false)
-	}
 }
 
 func (c *readCache) notifyMaintenance(offline bool) {
@@ -225,7 +299,7 @@ func (c *readCache) markRecoveryExhausted() {
 	}
 }
 
-func (c *readCache) loop(remote *sql.DB, interval time.Duration) {
+func (c *readCache) loop(remote *Store, interval time.Duration) {
 	defer close(c.done)
 	if interval <= 0 {
 		interval = 30 * time.Second
@@ -257,7 +331,7 @@ func (c *readCache) loop(remote *sql.DB, interval time.Duration) {
 			if c.recoveryExhausted.Load() {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), retryInterval)
+			ctx, cancel := context.WithTimeout(context.Background(), max(retryInterval, 30*time.Second))
 			if c.remoteUnavailable.Load() {
 				if c.maxAttempts > 0 && c.retryAttempts.Load() >= c.maxAttempts {
 					c.markRecoveryExhausted()
@@ -270,7 +344,7 @@ func (c *readCache) loop(remote *sql.DB, interval time.Duration) {
 			if remote == nil {
 				if reopened, err := c.openRemote(); err == nil {
 					if !c.maintenanceOnly {
-						err = c.syncRemote(ctx, reopened.r)
+						err = c.syncRemote(ctx, reopened)
 					}
 					if err == nil {
 						reopened.cache = c
@@ -281,10 +355,11 @@ func (c *readCache) loop(remote *sql.DB, interval time.Duration) {
 						}
 						c.remoteStore = reopened
 						c.remoteMu.Unlock()
-						remote = reopened.r
+						remote = reopened
 					} else {
 						_ = reopened.Close()
 						c.dirty.Store(true)
+						c.setSyncError(err)
 						if c.syncFailureLogged.CompareAndSwap(false, true) {
 							log.Print("WARN: database cache reconciliation failed")
 						}
@@ -293,19 +368,40 @@ func (c *readCache) loop(remote *sql.DB, interval time.Duration) {
 			}
 			if remote != nil && c.remoteUnavailable.Load() {
 				if !c.maintenanceOnly {
-					if err := remote.PingContext(ctx); err != nil {
+					if err := remote.r.PingContext(ctx); err != nil {
 						cancel()
 						continue
 					}
 				}
-				if !c.recoveryPending.Load() || c.recover(ctx) == nil {
+				if c.recoveryPending.Load() {
+					if err := c.recover(ctx); err != nil {
+						cancel()
+						continue
+					}
 					c.recoveryPending.Store(false)
+				}
+				if c.maintenanceOnly {
 					c.setOnline()
+				} else if err := c.syncRemote(ctx, remote); err != nil {
+					c.dirty.Store(true)
+					c.setSyncError(err)
+					if c.syncFailureLogged.CompareAndSwap(false, true) {
+						log.Print("WARN: database cache reconciliation failed")
+					}
 				}
 			}
 			cancel()
 		}
 	}
+}
+
+func (c *readCache) setSyncError(err error) {
+	if c == nil || err == nil {
+		return
+	}
+	c.recoveryMu.Lock()
+	c.lastError = RedactDatabaseError(err)
+	c.recoveryMu.Unlock()
 }
 
 func (c *readCache) recover(ctx context.Context) error {
@@ -319,6 +415,121 @@ func (c *readCache) recover(ctx context.Context) error {
 }
 
 func (c *readCache) sync(ctx context.Context, remote *sql.DB) (resultErr error) {
+	return c.syncMode(ctx, remote, false)
+}
+
+func (c *readCache) syncFullTables(ctx context.Context, remote *sql.DB) (resultErr error) {
+	c.dirty.Store(true)
+	conn, err := c.writer.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, conn.Close()) }()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
+		return err
+	}
+	defer func() {
+		resetCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, resetErr := conn.ExecContext(resetCtx, `PRAGMA foreign_keys=ON`)
+		resultErr = errors.Join(resultErr, resetErr)
+	}()
+	if _, err := conn.ExecContext(ctx, `UPDATE mirror_control SET suppress=1 WHERE id=1`); err != nil {
+		return fmt.Errorf("db: enable mirror journal suppression: %w", err)
+	}
+	defer func() {
+		resetCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, resetErr := conn.ExecContext(resetCtx, `UPDATE mirror_control SET suppress=0 WHERE id=1`)
+		resultErr = errors.Join(resultErr, resetErr)
+	}()
+	remoteTx, err := remote.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := remoteTx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+			resultErr = errors.Join(resultErr, fmt.Errorf("db: rollback full mirror source snapshot: %w", err))
+		}
+	}()
+	oldestSync := time.Now().UTC().Unix()
+	for _, table := range cacheTables {
+		columns, keys, err := sqliteTableColumns(ctx, c.db, table)
+		if err != nil {
+			return err
+		}
+		if len(keys) == 0 {
+			return fmt.Errorf("db: mirror table %s has no primary key", table)
+		}
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("db: begin full mirror transaction for %s: %w", table, err)
+		}
+		committed := false
+		func() {
+			defer func() {
+				if !committed {
+					resultErr = errors.Join(resultErr, tx.Rollback())
+				}
+			}()
+			if err := ensureCacheMetadata(ctx, tx); err != nil {
+				resultErr = errors.Join(resultErr, err)
+				return
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+quoteSQLIdentifier(table)); err != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("db: clear full mirror table %s: %w", table, err))
+				return
+			}
+			projection := make([]string, len(columns))
+			for i, column := range columns {
+				projection[i] = quoteSQLIdentifier(column)
+			}
+			rows, err := remoteTx.QueryContext(ctx, `SELECT `+strings.Join(projection, ",")+` FROM `+quoteSQLIdentifier(table))
+			if err != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("db: full mirror query failed for %s: %w", table, err))
+				return
+			}
+			if err := applyCacheRows(ctx, tx, rows, table, columns, keys, c.mirrorKey); err != nil {
+				resultErr = errors.Join(resultErr, err)
+				return
+			}
+			watermark := ""
+			for _, column := range columns {
+				if column == "updated_at" {
+					var value any
+					if err := remoteTx.QueryRowContext(ctx, `SELECT MAX("updated_at") FROM `+quoteSQLIdentifier(table)).Scan(&value); err != nil {
+						resultErr = errors.Join(resultErr, err)
+						return
+					}
+					if value != nil {
+						watermark = fmt.Sprint(value)
+					}
+				}
+			}
+			now := time.Now().UTC().Unix()
+			if _, err := tx.ExecContext(ctx, `INSERT INTO cache_meta(table_name,synced_at,watermark) VALUES(?,?,?) ON CONFLICT(table_name) DO UPDATE SET synced_at=excluded.synced_at,watermark=excluded.watermark`, table, now, watermark); err != nil {
+				resultErr = errors.Join(resultErr, err)
+				return
+			}
+			if err := tx.Commit(); err != nil {
+				resultErr = errors.Join(resultErr, err)
+				return
+			}
+			committed = true
+			if now < oldestSync {
+				oldestSync = now
+			}
+		}()
+		if resultErr != nil {
+			return resultErr
+		}
+	}
+	c.lastSync.Store(time.Unix(oldestSync, 0).UnixNano())
+	c.dirty.Store(false)
+	return nil
+}
+
+func (c *readCache) syncMode(ctx context.Context, remote *sql.DB, forceFull bool) (resultErr error) {
 	tx, err := c.writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -338,6 +549,9 @@ func (c *readCache) sync(ctx context.Context, remote *sql.DB) (resultErr error) 
 		}
 	}()
 	if err := ensureCacheMetadata(ctx, tx); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE mirror_control SET suppress=1 WHERE id=1`); err != nil {
 		return err
 	}
 	for _, table := range excludedCacheTables {
@@ -379,7 +593,7 @@ func (c *readCache) sync(ctx context.Context, remote *sql.DB) (resultErr error) 
 	}
 	for i := len(cacheTables) - 1; i >= 0; i-- {
 		table := cacheTables[i]
-		if !updatedByTable[table] || !watermarks[table].Valid {
+		if forceFull || !updatedByTable[table] || !watermarks[table].Valid {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+quoteSQLIdentifier(table)); err != nil {
 				return err
 			}
@@ -396,7 +610,7 @@ func (c *readCache) sync(ctx context.Context, remote *sql.DB) (resultErr error) 
 			projection[i] = quoteSQLIdentifier(column)
 		}
 		query := `SELECT ` + strings.Join(projection, ",") + ` FROM ` + quoteSQLIdentifier(table)
-		incremental := updatedByTable[table] && watermarks[table].Valid
+		incremental := !forceFull && updatedByTable[table] && watermarks[table].Valid
 		if incremental {
 			query += ` WHERE "updated_at" >= ? ORDER BY "updated_at"`
 		}
@@ -408,7 +622,7 @@ func (c *readCache) sync(ctx context.Context, remote *sql.DB) (resultErr error) 
 		if err != nil {
 			return fmt.Errorf("db: cache changed-row query failed for %s: %w", table, err)
 		}
-		if err := applyCacheRows(ctx, tx, rows, table, columns, keys); err != nil {
+		if err := applyCacheRows(ctx, tx, rows, table, columns, keys, c.mirrorKey); err != nil {
 			return err
 		}
 		if err := reconcileCacheDeletes(ctx, tx, remoteTx, table, keys); err != nil {
@@ -431,6 +645,9 @@ func (c *readCache) sync(ctx context.Context, remote *sql.DB) (resultErr error) 
 		if now < oldestSync {
 			oldestSync = now
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE mirror_control SET suppress=0 WHERE id=1`); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -516,7 +733,7 @@ func sqliteTableColumns(ctx context.Context, db *sql.DB, table string) (columns 
 	return columns, primary, nil
 }
 
-func applyCacheRows(ctx context.Context, tx *sql.Tx, rows *sql.Rows, table string, columns, keys []string) (resultErr error) {
+func applyCacheRows(ctx context.Context, tx *sql.Tx, rows *sql.Rows, table string, columns, keys []string, mirrorKey []byte) (resultErr error) {
 	defer func() {
 		if err := rows.Close(); err != nil {
 			resultErr = errors.Join(resultErr, fmt.Errorf("db: close cache rows for %s: %w", table, err))
@@ -554,6 +771,40 @@ func applyCacheRows(ctx context.Context, tx *sql.Tx, rows *sql.Rows, table strin
 			blob, emptyBlob := value.([]byte)
 			if table == "security_reports" && columns[i] == "body_enc" && (value == nil || (emptyBlob && blob == nil)) {
 				values[i] = []byte{}
+			}
+			if table == "app_secrets" && columns[i] == "value" {
+				if len(mirrorKey) != 32 {
+					return errors.New("db: encrypted app_secrets mirror requires a 32-byte key")
+				}
+				plain, ok := value.(string)
+				if !ok {
+					return errors.New("db: app_secrets value has an invalid type")
+				}
+				nameIndex := -1
+				for columnIndex, column := range columns {
+					if column == "name" {
+						nameIndex = columnIndex
+						break
+					}
+				}
+				if nameIndex < 0 {
+					return errors.New("db: app_secrets schema has no name key")
+				}
+				var existing string
+				lookupErr := tx.QueryRowContext(ctx, `SELECT value FROM app_secrets WHERE name=?`, values[nameIndex]).Scan(&existing)
+				if lookupErr == nil {
+					if previous, decryptErr := decryptMirrorSecret(mirrorKey, existing); decryptErr == nil && previous == plain {
+						values[i] = existing
+						continue
+					}
+				} else if !errors.Is(lookupErr, sql.ErrNoRows) {
+					return lookupErr
+				}
+				sealed, err := encryptMirrorSecret(mirrorKey, plain)
+				if err != nil {
+					return fmt.Errorf("db: encrypt mirrored app_secret")
+				}
+				values[i] = sealed
 			}
 		}
 		if _, err := tx.ExecContext(ctx, statement, values...); err != nil {

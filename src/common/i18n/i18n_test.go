@@ -490,11 +490,11 @@ func TestLanguagesMetadata(t *testing.T) {
 
 func TestFormatTimeUsesLocaleZoneAndTorUTC(t *testing.T) {
 	instant := time.Date(2025, time.January, 2, 0, 0, 0, 0, time.UTC)
-	if got, want := FormatTimeInZone(instant, "en", "America/New_York"), "01/01/2025 7:00 PM"; got != want {
+	if got, want := FormatTimeInZone(instant, "en", "America/New_York"), "January 01, 2025 at 19:00:00 EST"; got != want {
 		t.Errorf("FormatTimeInZone() = %q, want %q", got, want)
 	}
 	req, _ := http.NewRequest(http.MethodGet, "http://example.onion/", nil)
-	if got, want := FormatTime(req, instant, "en"), "01/02/2025 12:00 AM"; got != want {
+	if got, want := FormatTime(req, instant, "en"), "January 02, 2025 at 00:00:00 UTC"; got != want {
 		t.Errorf("FormatTime(Tor) = %q, want %q", got, want)
 	}
 	if got, want := FormatDateInZone(instant, "de"), "02.01.2025"; got != want {

@@ -106,14 +106,12 @@ type ArchiveLimits struct {
 	MaxArchiveSize  int64
 	MaxExpandedSize int64
 	MaxFiles        int
-	MaxFileSize     int64
-	MaxRatio        int
+	MaxPathLength   int
 }
 
 type expansionUsage struct {
-	files      int
-	bytes      int64
-	compressed int64
+	files int
+	bytes int64
 }
 
 // UnmarshalJSON accepts older map-shaped manifests while keeping the
@@ -330,9 +328,9 @@ func collectSources(opts Options) ([]sourceFile, error) {
 	}{
 		{"template", filepath.Join(opts.ConfigDir, "template"), true},
 		{"theme", filepath.Join(opts.ConfigDir, "theme"), true},
-		{"yaml.d", filepath.Join(opts.ConfigDir, "yaml.d"), true},
+		{"server.d", filepath.Join(opts.ConfigDir, "server.d"), true},
 		{"html", filepath.Join(opts.ConfigDir, "html"), true},
-		{"assets", filepath.Join(opts.ConfigDir, "assets"), true},
+		{"assets", filepath.Join(opts.DataDir, "assets"), true},
 		{"ssl", filepath.Join(opts.ConfigDir, "ssl"), opts.IncludeSSL},
 		{"data", opts.DataDir, opts.IncludeData},
 	}
@@ -751,7 +749,6 @@ func extractArchiveLimited(raw []byte, destDir string, limits ArchiveLimits, usa
 	if usage == nil {
 		usage = &expansionUsage{}
 	}
-	usage.compressed += int64(len(raw))
 	gz, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
 		return nil, nil, fmt.Errorf("backup: %w: %v", errInvalidFormat, err)
@@ -795,11 +792,11 @@ func extractArchiveLimited(raw []byte, destDir string, limits ArchiveLimits, usa
 			continue
 		}
 		usage.files++
+		if limits.MaxPathLength > 0 && len(name) > limits.MaxPathLength {
+			return nil, nil, fmt.Errorf("backup: archive path exceeds maximum length %d", limits.MaxPathLength)
+		}
 		if limits.MaxFiles > 0 && usage.files > limits.MaxFiles {
 			return nil, nil, fmt.Errorf("backup: archive exceeds maximum file count %d", limits.MaxFiles)
-		}
-		if limits.MaxFileSize > 0 && hdr.Size > limits.MaxFileSize {
-			return nil, nil, fmt.Errorf("backup: file %s exceeds maximum size %d", name, limits.MaxFileSize)
 		}
 		if limits.MaxExpandedSize > 0 && hdr.Size > limits.MaxExpandedSize-usage.bytes {
 			return nil, nil, fmt.Errorf("backup: expanded archive exceeds %d bytes", limits.MaxExpandedSize)
@@ -828,14 +825,8 @@ func (w limitedWriter) Write(p []byte) (int, error) {
 	if w.limits.MaxExpandedSize > 0 && int64(len(p)) > w.limits.MaxExpandedSize-w.usage.bytes {
 		return 0, fmt.Errorf("backup: expanded archive exceeds %d bytes", w.limits.MaxExpandedSize)
 	}
-	if w.limits.MaxFileSize > 0 && int64(len(p)) > w.limits.MaxFileSize {
-		return 0, fmt.Errorf("backup: file exceeds maximum size %d", w.limits.MaxFileSize)
-	}
 	n, err := w.writer.Write(p)
 	w.usage.bytes += int64(n)
-	if w.limits.MaxRatio > 0 && w.usage.compressed > 0 && w.usage.bytes > w.usage.compressed*int64(w.limits.MaxRatio) {
-		return n, fmt.Errorf("backup: expanded-to-compressed ratio exceeds %d:1", w.limits.MaxRatio)
-	}
 	return n, err
 }
 

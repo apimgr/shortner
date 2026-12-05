@@ -8,26 +8,61 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/apimgr/shortner/src/common/display"
+	"github.com/apimgr/shortner/src/config"
 )
 
-// ParseFlag parses a --color {auto|yes|no} value into a *bool suitable for
+var emojiOverride atomic.Int32
+var colorOverride atomic.Int32
+
+func init() {
+	emojiOverride.Store(-1)
+	colorOverride.Store(-1)
+}
+
+// SetColorOverride sets an explicit output.color preference. A nil value
+// restores automatic terminal and NO_COLOR handling.
+func SetColorOverride(value *bool) {
+	if value == nil {
+		colorOverride.Store(-1)
+		return
+	}
+	if *value {
+		colorOverride.Store(1)
+	} else {
+		colorOverride.Store(0)
+	}
+}
+
+// SetEmojiOverride sets an explicit output.emoji preference. A nil value
+// restores automatic terminal and NO_COLOR handling.
+func SetEmojiOverride(value *bool) {
+	if value == nil {
+		emojiOverride.Store(-1)
+		return
+	}
+	if *value {
+		emojiOverride.Store(1)
+	} else {
+		emojiOverride.Store(0)
+	}
+}
+
+// ParseFlag parses a --color {auto|on|off} value into a *bool suitable for
 // Enabled: nil means "auto-detect", non-nil forces color on/off. An empty
 // string (flag not given) is treated as "auto".
 func ParseFlag(value string) (*bool, error) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "", "auto":
+	value = strings.TrimSpace(strings.ToLower(value))
+	if value == "" || value == "auto" {
 		return nil, nil
-	case "yes":
-		v := true
-		return &v, nil
-	case "no":
-		v := false
-		return &v, nil
-	default:
-		return nil, fmt.Errorf("invalid --color value %q (want auto, yes, or no)", value)
 	}
+	v, err := config.ParseBool(value, false)
+	if err != nil {
+		return nil, fmt.Errorf("invalid --color value %q (want auto, on, off, or a truthy/falsey value)", value)
+	}
+	return &v, nil
 }
 
 // Enabled reports whether ANSI color output should be used. Priority
@@ -36,25 +71,58 @@ func ParseFlag(value string) (*bool, error) {
 // "NO_COLOR Support" priority table (config-file override is not yet
 // wired — server.yml has no output.color setting until PART 12).
 func Enabled(forceColor *bool) bool {
-	if forceColor != nil {
-		return *forceColor
+	return enabledFor(display.DetectDisplayEnv(), forceColor)
+}
+
+func enabledFor(env display.DisplayEnv, forceColor *bool) bool {
+	if !env.IsTerminal {
+		return false
 	}
 	if os.Getenv("NO_COLOR") != "" {
 		return false
 	}
-	env := display.DetectDisplayEnv()
+	if forceColor != nil && !*forceColor {
+		return false
+	}
+	if env.TerminalType == "dumb" {
+		return forceColor != nil && *forceColor
+	}
+	if forceColor != nil && *forceColor {
+		return true
+	}
+	if value, ok := parsePreference(os.Getenv("SHORTNER_OUTPUT_COLOR")); ok {
+		return value
+	}
+	if value := colorOverride.Load(); value >= 0 {
+		return value == 1
+	}
 	return display.CanUseANSI(&env)
 }
 
-// EmojiEnabled reports whether emoji output should be used. NO_COLOR and
-// TERM=dumb both disable emoji, matching the "plain output" intent behind
-// both settings.
+// EmojiEnabled reports whether emoji output should be used. A terminal
+// preference can override NO_COLOR, but TERM=dumb and non-terminal output
+// always remain plain.
 func EmojiEnabled() bool {
+	return emojiEnabledFor(display.DetectDisplayEnv())
+}
+
+func emojiEnabledFor(env display.DisplayEnv) bool {
+	if !env.IsTerminal || env.TerminalType == "dumb" {
+		return false
+	}
 	if os.Getenv("NO_COLOR") != "" {
 		return false
 	}
-	if os.Getenv("TERM") == "dumb" {
-		return false
+	if value, ok := parsePreference(os.Getenv("SHORTNER_OUTPUT_EMOJI")); ok {
+		return value
+	}
+	if value := emojiOverride.Load(); value >= 0 {
+		return value == 1
 	}
 	return true
+}
+
+func parsePreference(value string) (bool, bool) {
+	parsed, err := config.ParseBool(value, false)
+	return parsed, err == nil && strings.TrimSpace(value) != ""
 }

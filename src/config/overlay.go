@@ -206,6 +206,9 @@ func DefaultI2P() I2P {
 // ApplyI2PEnv applies I2P_ENABLED, which has higher precedence than the
 // explicit server.i2p.enabled setting per AI.md PART 8 and PART 31.2.
 func ApplyI2PEnv(cfg *Config) []string {
+	if cfg == nil || !cfg.firstRun {
+		return nil
+	}
 	value, set := os.LookupEnv("I2P_ENABLED")
 	if !set || strings.TrimSpace(value) == "" {
 		return nil

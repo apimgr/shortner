@@ -91,12 +91,12 @@ func TestBrandingConfigWatcherReloadsDropIn(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(dir, "yaml.d"), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "server.d"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{brandingState: newBrandingStateStore(config.Default("/db"))}
 	s.startBrandingConfigWatcher(configPath, "/db")
-	dropIn := filepath.Join(dir, "yaml.d", "branding.yml")
+	dropIn := filepath.Join(dir, "server.d", "branding.yml")
 	if err := os.WriteFile(dropIn, []byte("server:\n  branding:\n    title: Reloaded Title\nweb:\n  ui:\n    theme: light\n"), 0o600); err != nil {
 		s.brandingWatcherCancel()
 		<-s.brandingWatcherDone

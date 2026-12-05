@@ -198,17 +198,12 @@ func (rd *reportDeps) record(group, mediaType, ip string, body []byte) {
 		details["media_type"] = mediaType
 		details["report_count"] = reportCount
 	}
-	loggedIP := ip
-	if rd.cfg.Server.Privacy.HashReportIPs {
-		loggedIP = security.DailyReportIPHash(rd.installSecret, ip, time.Now())
-	}
-
 	_ = rd.audit.Write(applog.Entry{
 		Time:     time.Now().UTC(),
 		Event:    event,
 		Category: "security",
 		Severity: applog.SeverityWarn,
-		Actor:    applog.Actor{IP: loggedIP},
+		Actor:    applog.Actor{IP: ip},
 		Details:  details,
 		Result:   applog.ResultSuccess,
 	})

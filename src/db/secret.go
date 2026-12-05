@@ -45,12 +45,28 @@ func (e *DecryptFailure) Unwrap() error { return e.Cause }
 // GetSecret returns the base64-encoded value stored under name. Returns
 // ErrNotFound if it has not been created yet.
 func GetSecret(ctx context.Context, sqlDB Handle, name string) (string, error) {
+	return readSecretValue(ctx, sqlDB, name)
+}
+
+func readSecretValue(ctx context.Context, sqlDB Handle, name string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-
+	if store, ok := sqlDB.(*Store); ok {
+		current := store.current()
+		if current != nil && current.cache != nil && current.cache.remoteUnavailable.Load() {
+			var sealed string
+			if err := current.cache.db.QueryRowContext(ctx, `SELECT value FROM app_secrets WHERE name=?`, name).Scan(&sealed); err != nil {
+				return "", HandleQueryError(err)
+			}
+			value, err := decryptMirrorSecret(current.cache.mirrorKey, sealed)
+			if err != nil {
+				return "", fmt.Errorf("db: decrypt mirrored secret %s", name)
+			}
+			return value, nil
+		}
+	}
 	var value string
-	err := sqlDB.QueryRowContext(ctx, `SELECT value FROM app_secrets WHERE name = ?`, name).Scan(&value)
-	if err != nil {
+	if err := sqlDB.QueryRowContext(ctx, `SELECT value FROM app_secrets WHERE name=?`, name).Scan(&value); err != nil {
 		return "", HandleQueryError(err)
 	}
 	return value, nil
@@ -59,6 +75,9 @@ func GetSecret(ctx context.Context, sqlDB Handle, name string) (string, error) {
 // SetSecret inserts or replaces the value stored under name and advances its
 // version so consumers can detect a changed secret.
 func SetSecret(ctx context.Context, sqlDB Handle, name, value string) error {
+	if err := rejectOfflineSecretMutation(sqlDB); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -74,6 +93,9 @@ func SetSecret(ctx context.Context, sqlDB Handle, name, value string) error {
 
 // DeleteSecret removes one server-owned app_secrets value.
 func DeleteSecret(ctx context.Context, sqlDB Handle, name string) error {
+	if err := rejectOfflineSecretMutation(sqlDB); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_, err := sqlDB.ExecContext(ctx, `DELETE FROM app_secrets WHERE name = ?`, name)
@@ -88,6 +110,13 @@ func DeleteSecret(ctx context.Context, sqlDB Handle, name string) error {
 // not exist yet, per AI.md PART 11 "Cryptographic Keys": secrets are
 // generated once at first startup and persisted thereafter.
 func EnsureSecret(ctx context.Context, sqlDB Handle, name string) (string, error) {
+	if store, ok := sqlDB.(*Store); ok && store.Offline() {
+		value, err := GetSecret(ctx, sqlDB, name)
+		if err != nil {
+			return "", errors.New("db: secret is unavailable while the remote database is down")
+		}
+		return value, nil
+	}
 	var value string
 	err := WithTransaction(ctx, sqlDB, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT value FROM app_secrets WHERE name=?`, name).Scan(&value)
@@ -117,6 +146,19 @@ func EnsureSecret(ctx context.Context, sqlDB Handle, name string) (string, error
 // project-level secrets AI.md PART 11 requires at startup:
 // installation_secret, cookie_signing_key, csrf_token_secret.
 func EnsureCoreSecrets(ctx context.Context, sqlDB Handle) (installation, cookieSigning, csrfToken string, err error) {
+	if store, ok := sqlDB.(*Store); ok && store.Offline() {
+		installation, err = GetSecret(ctx, sqlDB, SecretInstallation)
+		if err == nil {
+			cookieSigning, err = GetSecret(ctx, sqlDB, SecretCookieSigning)
+		}
+		if err == nil {
+			csrfToken, err = GetSecret(ctx, sqlDB, SecretCSRFToken)
+		}
+		if err != nil {
+			return "", "", "", errors.New("db: core secrets are unavailable while the remote database is down")
+		}
+		return installation, cookieSigning, csrfToken, nil
+	}
 	values := make(map[string]string, 3)
 	err = WithTransaction(ctx, sqlDB, func(tx *sql.Tx) error {
 		for _, name := range []string{SecretInstallation, SecretCookieSigning, SecretCSRFToken} {
@@ -151,12 +193,18 @@ func EnsureCoreSecrets(ctx context.Context, sqlDB Handle) (installation, cookieS
 // RotateSecretDue rotates a generated project secret after its configured
 // lifetime and retains its previous value for the supplied grace period.
 func RotateSecretDue(ctx context.Context, sqlDB Handle, name string, age, grace time.Duration, now time.Time) (bool, error) {
+	if err := rejectOfflineSecretMutation(sqlDB); err != nil {
+		return false, err
+	}
 	return rotateSecret(ctx, sqlDB, name, age, grace, now.UTC(), false)
 }
 
 // RotateCSRFSecretForAPIKey rotates the CSRF base whenever an API credential
 // is regenerated. Existing CSRF values remain available for a short grace.
 func RotateCSRFSecretForAPIKey(ctx context.Context, sqlDB Handle) error {
+	if err := rejectOfflineSecretMutation(sqlDB); err != nil {
+		return err
+	}
 	if _, err := EnsureSecret(ctx, sqlDB, SecretCSRFToken); err != nil {
 		return err
 	}
@@ -256,6 +304,9 @@ func SetGraceSecret(ctx context.Context, sqlDB Handle, name, value string, expir
 // canonical app_secrets rows. The previous AES key must be wrapped under the
 // replacement key before it is persisted.
 func SetPreviousSecret(ctx context.Context, sqlDB Handle, name string, value []byte, expires time.Time, replacementKey []byte) error {
+	if err := rejectOfflineSecretMutation(sqlDB); err != nil {
+		return err
+	}
 	stored := string(value)
 	if name == "encryption_key" {
 		sealed, err := security.Seal(replacementKey, value)
@@ -276,11 +327,27 @@ func SetPreviousSecret(ctx context.Context, sqlDB Handle, name string, value []b
 	})
 }
 
+func rejectOfflineSecretMutation(sqlDB Handle) error {
+	store, ok := sqlDB.(*Store)
+	if ok && store.Offline() {
+		return errors.New("db: secret rotation is unavailable while the remote database is down")
+	}
+	return nil
+}
+
 // GetPreviousSecret returns an unexpired prior value. The previous AES key is
 // unwrapped only with the current key and is never returned as ciphertext.
 func GetPreviousSecret(ctx context.Context, sqlDB Handle, name string, currentKey []byte) (string, error) {
 	var value, until string
-	err := sqlDB.QueryRowContext(ctx, `SELECT p.value,u.value FROM app_secrets p JOIN app_secrets u ON u.name=? WHERE p.name=?`, name+"_previous_until", name+"_previous").Scan(&value, &until)
+	var err error
+	if store, ok := sqlDB.(*Store); ok && store.Offline() {
+		value, err = readSecretValue(ctx, store, name+"_previous")
+		if err == nil {
+			until, err = readSecretValue(ctx, store, name+"_previous_until")
+		}
+	} else {
+		err = sqlDB.QueryRowContext(ctx, `SELECT p.value,u.value FROM app_secrets p JOIN app_secrets u ON u.name=? WHERE p.name=?`, name+"_previous_until", name+"_previous").Scan(&value, &until)
+	}
 	if err != nil {
 		return "", HandleQueryError(err)
 	}
@@ -305,7 +372,12 @@ func GetPreviousSecret(ctx context.Context, sqlDB Handle, name string, currentKe
 // second rotation.
 func HasPreviousSecret(ctx context.Context, sqlDB Handle, name string) (bool, error) {
 	var until string
-	err := sqlDB.QueryRowContext(ctx, `SELECT value FROM app_secrets WHERE name=?`, name+"_previous_until").Scan(&until)
+	var err error
+	if store, ok := sqlDB.(*Store); ok && store.Offline() {
+		until, err = readSecretValue(ctx, store, name+"_previous_until")
+	} else {
+		err = sqlDB.QueryRowContext(ctx, `SELECT value FROM app_secrets WHERE name=?`, name+"_previous_until").Scan(&until)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -321,6 +393,9 @@ func HasPreviousSecret(ctx context.Context, sqlDB Handle, name string) (bool, er
 
 // DeletePreviousSecret removes a rotation's previous value and expiry rows.
 func DeletePreviousSecret(ctx context.Context, sqlDB Handle, name string) error {
+	if err := rejectOfflineSecretMutation(sqlDB); err != nil {
+		return err
+	}
 	return WithTransaction(ctx, sqlDB, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM app_secrets WHERE name IN (?,?)`, name+"_previous", name+"_previous_until"); err != nil {
 			return HandleQueryError(err)
@@ -332,6 +407,9 @@ func DeletePreviousSecret(ctx context.Context, sqlDB Handle, name string) error 
 // CleanupExpiredPreviousSecrets retires previous values after their grace
 // periods and removes any rows left by the legacy grace-table schema.
 func CleanupExpiredPreviousSecrets(ctx context.Context, sqlDB Handle) (int64, error) {
+	if store, ok := sqlDB.(*Store); ok && store.Offline() {
+		return 0, nil
+	}
 	var removed int64
 	err := WithTransaction(ctx, sqlDB, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT name,value FROM app_secrets WHERE name LIKE '%_previous_until'`)
@@ -386,6 +464,9 @@ func CleanupExpiredPreviousSecrets(ctx context.Context, sqlDB Handle) (int64, er
 // MigrateLegacyGraceSecrets moves pre-versioned grace values into canonical
 // app_secrets rows, wrapping the previous encryption key under the current key.
 func MigrateLegacyGraceSecrets(ctx context.Context, sqlDB Handle, currentKey []byte) error {
+	if err := rejectOfflineSecretMutation(sqlDB); err != nil {
+		return err
+	}
 	if !tableExists(ctx, sqlDB, "app_secret_grace") {
 		return nil
 	}

@@ -61,5 +61,7 @@
 {{if .Base.RuntimeCSSStamp}}<link rel="stylesheet" href="{{path "/static/css/runtime.css"}}?v={{.Base.RuntimeCSSStamp}}">{{end}}
 <link rel="stylesheet" href="{{asset "/static/css/components.css" .Base.AssetStamp}}">
 <link rel="stylesheet" href="{{asset "/static/css/public.css" .Base.AssetStamp}}">
+{{if .Base.SwaggerThemeStamp}}<link rel="stylesheet" href="{{path "/static/css/swagger-theme.css"}}?v={{.Base.SwaggerThemeStamp}}">{{end}}
+{{if .Base.GraphQLThemeStamp}}<link rel="stylesheet" href="{{path "/static/css/graphql-theme.css"}}?v={{.Base.GraphQLThemeStamp}}">{{end}}
 </head>
 {{end}}

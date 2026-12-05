@@ -592,20 +592,20 @@ func (fd *frontendDeps) storeSecurityReport(ctx context.Context, f securityRepor
 		disclosureDate = time.Now().UTC().AddDate(0, 0, f.DisclosureDays)
 	}
 	rep := db.SecurityReport{
-		TrackingID:   trackingID,
-		IDWindow:     idWindow,
-		CreatedAt:    createdAt,
-		Severity:     strings.ToLower(strings.TrimSpace(f.Severity)),
-		Component:    f.Component,
+		TrackingID:         trackingID,
+		IDWindow:           idWindow,
+		CreatedAt:          createdAt,
+		Severity:           strings.ToLower(strings.TrimSpace(f.Severity)),
+		Component:          f.Component,
 		ResearcherLanguage: resolveResearcherLanguage(fd.cfg.Server.I18N, r),
-		Sealed:       sealed,
-		BodyAlg:      bodyAlg,
-		ContactEnc:   []byte(contactEnc),
-		CreditPref:   f.CreditPref,
-		CreditName:   creditName,
-		CVERequested: f.CVERequested,
-		TokenHash:    tokenHash,
-		DisclosureAt: disclosureDate,
+		Sealed:             sealed,
+		BodyAlg:            bodyAlg,
+		ContactEnc:         []byte(contactEnc),
+		CreditPref:         f.CreditPref,
+		CreditName:         creditName,
+		CVERequested:       f.CVERequested,
+		TokenHash:          tokenHash,
+		DisclosureAt:       disclosureDate,
 	}
 	if err := db.InsertSecurityReport(ctx, fd.ld.sqlDB, rep); err != nil {
 		return "", "", err

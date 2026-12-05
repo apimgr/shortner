@@ -181,7 +181,22 @@ func serviceWorkerBody(version, commitID string) ([]byte, error) {
 }
 
 func prefixServiceWorkerPaths(body []byte, base string) []byte {
-	return []byte(strings.ReplaceAll(string(body), `"/`, `"`+base+`/`))
+	if base == "" || base == "/" {
+		return body
+	}
+	base = strings.TrimRight(base, "/")
+	content := string(body)
+	start := strings.Index(content, "const PRECACHE = [")
+	if start < 0 {
+		return body
+	}
+	end := strings.Index(content[start:], "];")
+	if end < 0 {
+		return body
+	}
+	end += start + len("];")
+	precache := strings.ReplaceAll(content[start:end], `"/`, `"`+base+`/`)
+	return []byte(content[:start] + precache + content[end:])
 }
 
 func assetStamp(version, commitID string) string {

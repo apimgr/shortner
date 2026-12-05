@@ -9,7 +9,7 @@
   "format": {
     "date": "02/01/2006",
     "time": "15:04",
-    "datetime": "02/01/2006 15:04",
+    "datetime": "02/01/2006 15:04:05 MST",
     "am": "AM",
     "pm": "PM",
     "digits": "0123456789"
@@ -77,6 +77,16 @@
     "skip_to_content": "Aller au contenu principal",
     "skip_to_navigation": "Aller à la navigation"
   },
+  "homepage": {
+    "title": "{project_name}",
+    "description": "Créez un lien court à partir de n’importe quelle URL.",
+    "sections": {
+      "create-link": {
+        "title": "Créer un lien court",
+        "description": "Saisissez l’URL de destination et choisissez éventuellement un code personnalisé."
+      }
+    }
+  },
   "home": {
     "title": "Raccourcir une URL",
     "url_label": "URL à raccourcir",
@@ -137,7 +147,6 @@
     "clicks_by_day": "Clics par jour",
     "column_date": "Date",
     "column_clicks": "Clics",
-    "column_ip": "IP (anonymisée)",
     "column_location": "Localisation",
     "no_referrers": "Aucune donnée de référent pour le moment.",
     "title_short": "Statistiques : {code}"
@@ -203,7 +212,7 @@
     "geoip_attribution_link": "le projet ip-location-db",
     "geoip_attribution_after": "Les données des villes sont sous CC BY 4.0 ; les données ASN et pays sont sous PDDL.",
     "title_named": "À propos de {site}",
-    "intro": "Un service de raccourcissement d'URL auto-hébergé, doté d'une API et d'une interface web. N'importe qui peut raccourcir une URL de façon anonyme (avec limitation du débit) ; chaque lien créé reçoit un jeton de propriétaire permettant de le gérer par la suite. Chaque lien dispose d'une page complète d'analyse des clics, avec des adresses IP anonymisées, afin que les propriétaires de liens puissent suivre le trafic sans exposer l'identité des visiteurs.",
+    "intro": "Un service de raccourcissement d'URL auto-hébergé, doté d'une API et d'une interface web. N'importe qui peut raccourcir une URL de façon anonyme (avec limitation du débit) ; chaque lien créé reçoit un jeton de propriétaire pour sa gestion ultérieure. Les adresses IP complètes du clearnet sont conservées dans les enregistrements de clics côté serveur pour les enquêtes de l'opérateur et omises des statistiques publiques.",
     "who_title": "À qui cela s'adresse",
     "who_individuals": "Aux particuliers et petites équipes souhaitant un raccourcisseur d'URL auto-hébergé",
     "who_developers": "Aux développeurs intégrant le raccourcissement de liens via l'API et un jeton Bearer",
@@ -213,7 +222,7 @@
     "feature_redirect": "Redirection",
     "feature_redirect_desc": "la résolution d'un lien court effectue une redirection 302 vers l'URL de destination",
     "feature_analytics": "Statistiques",
-    "feature_analytics_desc": "statistiques de clics par lien : nombre total de clics, référents, série temporelle et localisation approximative, l'adresse IP du visiteur étant anonymisée avant enregistrement",
+    "feature_analytics_desc": "statistiques de clics par lien : nombre total de clics, référents, série temporelle et localisation approximative ; les adresses IP complètes du clearnet sont conservées côté serveur mais omises des statistiques publiques",
     "feature_management": "Gestion",
     "feature_management_desc": "modifier la destination, définir ou supprimer une date d'expiration, ou supprimer un lien à l'aide du jeton de propriétaire délivré lors de sa création",
     "feature_no_accounts": "Aucun compte",
@@ -315,7 +324,7 @@
     "managing_intro": "Modifiez ou supprimez un lien à l'aide du owner_token obtenu lors de sa création :",
     "click_analytics": "Analyse des clics",
     "analytics_intro": "Chaque lien dispose d'une page de statistiques — consultez-la dans un navigateur, ou récupérez-la au format JSON :",
-    "analytics_note": "Les adresses IP des visiteurs sont anonymisées avant d'être enregistrées : les statistiques présentent donc un trafic agrégé sans exposer les visiteurs individuels.",
+    "analytics_note": "Les adresses IP complètes du clearnet sont conservées dans les enregistrements de clics côté serveur pour les enquêtes de l'opérateur et omises des statistiques publiques.",
     "api_docs_body": "Cette application fournit une API REST complète. Consultez la référence de l'API pour la liste complète des points d'accès et les formats de requête et de réponse.",
     "tor_intro": "Cette application est accessible en tant que service caché Tor, pour une confidentialité renforcée.",
     "faq_account_q": "Ai-je besoin d'un compte ?",
@@ -355,7 +364,7 @@
     "when_shared": "Cas dans lesquels les données peuvent être partagées",
     "data_retention": "Conservation des données",
     "retention": {
-      "period": "Les ressources que vous créez sont conservées jusqu'à leur expiration ou jusqu'à leur suppression avec votre jeton de propriétaire. Les préférences sont stockées uniquement dans les cookies de votre navigateur. Les journaux opérationnels sont conservés pendant 30 jours au maximum. Les données analytiques anonymisées peuvent être conservées jusqu'à 12 mois."
+      "period": "Les ressources créées sont conservées jusqu'à leur expiration ou leur suppression avec votre jeton de propriétaire. Les préférences sont stockées uniquement dans les cookies du navigateur. Les journaux opérationnels et les enregistrements de clics contenant des IP suivent la durée de conservation définie par l'opérateur."
     },
     "operator_extension": "Informations supplémentaires sur la confidentialité",
     "your_rights": "Vos droits",
@@ -391,7 +400,8 @@
       "accept": "J'accepte",
       "decline": "Refuser",
       "preferences": "Gérer les préférences"
-    }
+    },
+    "analytics_note": "Les adresses IP complètes du clearnet sont conservées dans les enregistrements de clics côté serveur pour les enquêtes de l'opérateur et omises des statistiques publiques."
   },
   "ccpa": {
     "title": "Droits à la vie privée en Californie (CCPA)",
@@ -637,6 +647,14 @@
     }
   },
   "cli": {
+    "running_in_mode_label": "Mode d’exécution",
+    "banner_onion_label": "Tor",
+    "banner_i2p_label": "I2P",
+    "banner_smtp_label": "SMTP",
+    "banner_listening_label": "À l’écoute sur",
+    "banner_started_label": "Serveur démarré le",
+    "banner_admin_token_label": "Jeton administrateur (affiché une seule fois)",
+    "banner_server_label": "Serveur",
     "description": "{project_name} {project_version} - {project_description}",
     "usage": "Utilisation :",
     "information": "Informations :",
@@ -809,7 +827,9 @@
       "new_token": "Nouveau jeton opérateur (affiché une seule fois) : {token}",
       "start_service": "Démarrez le service restauré avec : {binary_name} --service start",
       "no_service_manager": "Aucun service installé n’a été détecté pour le démarrage automatique ; démarrez manuellement le serveur restauré.",
-      "restore_cancelled": "Restauration annulée."
+      "restore_cancelled": "Restauration annulée.",
+      "new_password_prompt": "Saisissez le nouveau mot de passe des sauvegardes planifiées : ",
+      "confirm_new_password_prompt": "Confirmez le nouveau mot de passe des sauvegardes planifiées : "
     },
     "prompt": {
       "operator_token": "Saisissez le jeton opérateur : ",
@@ -907,7 +927,7 @@
       "compliance_events": "Événements de conformité (30 derniers jours) : {count}"
     },
     "update": {
-      "help": "Gestion des mises à jour :\n\ncheck - Rechercher les mises à jour disponibles\n       Comparer la version actuelle à la dernière version\nyes - Télécharger et installer une mise à jour\n      Télécharger la dernière version, remplacer le binaire et redémarrer\nrollback - Restaurer la version vérifiée précédente\nbranch <name> - Changer de branche de mise à jour\n  stable - Versions stables (par défaut)\n  beta   - Versions bêta/préliminaires\n  devel  - Builds de développement\n\nExemples :\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\nActuel :",
+      "help": "Gestion des mises à jour :\n\ncheck - Rechercher les mises à jour disponibles\n       Comparer la version actuelle à la dernière version\nyes - Télécharger et installer une mise à jour\n      Télécharger la dernière version, remplacer le binaire et redémarrer\nbranch <name> - Changer de branche de mise à jour\n  stable - Versions stables (par défaut)\n  beta   - Versions bêta/préliminaires\n  devel  - Builds de développement\n\nExemples :\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\nActuel :",
       "unknown": "{binary_name} : commande --update inconnue « {command} » (lancez --update --help)",
       "current": "  Version : {version}\n  Branche : {branch}",
       "latest": "  Dernière : {version}",
@@ -1100,6 +1120,7 @@
     "config_saved": "Configuration enregistrée dans {path}",
     "confirm_delete": "Supprimer définitivement {slug} ? [y/N]",
     "server_required": "Une URL de serveur est requise",
+    "not_project_server": "Cette URL ne correspond pas à un serveur Shortner.",
     "no_server_configured": "Aucun serveur configuré",
     "api_client_required": "L’interface graphique nécessite un client API configuré",
     "config_path_missing": "le chemin de configuration n’est pas défini",
@@ -1134,6 +1155,7 @@
       "expires": "Expire",
       "owner_token": "Jeton de propriétaire : {token}",
       "owner_token_warning": "Enregistrez-le maintenant : il ne s’affiche qu’une fois et ne peut pas être récupéré.",
+      "owner_token_saved": "Jeton de propriétaire enregistré : {token}",
       "no_stats": "Aucune statistique chargée.",
       "stats_title": "Statistiques de {slug}",
       "total_clicks": "Total des clics : {count}",
@@ -1172,6 +1194,7 @@
       "expires": "Expiration",
       "owner_token": "Jeton propriétaire",
       "owner_token_once": "Enregistrez le jeton propriétaire maintenant : il ne s’affiche qu’une fois et ne peut pas être récupéré.",
+      "owner_token_saved": "Jeton de propriétaire enregistré",
       "no_links": "Aucun lien trouvé.",
       "pagination": "Page %d sur %d (%d liens au total)",
       "total_clicks": "Total des clics",
@@ -1303,7 +1326,11 @@
     "error_405_problem": "Le point de terminaison a reçu une méthode autre que POST.",
     "error_405_fix": "Envoyez les requêtes JSON-RPC avec POST."
   },
-  "update": { "available": "Une nouvelle version de l’application est prête.", "now": "Mettre à jour", "later": "Plus tard" },
+  "update": {
+    "available": "Une nouvelle version de l’application est prête.",
+    "now": "Mettre à jour",
+    "later": "Plus tard"
+  },
   "pwa": {
     "install_how": "Comment installer",
     "offline": "Vous êtes hors ligne. Les pages et ressources enregistrées sont peut-être encore disponibles.",
@@ -1545,6 +1572,10 @@
     "security_report_ack": {
       "subject": "Signalement de sécurité reçu - {tracking_id}",
       "body": "Identifiant de suivi : {tracking_id}\nURL d’état : {status_url}"
+    },
+    "database_recovered": {
+      "subject": "Base de données rétablie - {app_name}",
+      "body": "La base de données distante est de nouveau disponible et le miroir local est synchronisé.\n\nDébut de la panne : {since}\nDurée en mode dégradé : {duration}\nÉcritures rejouées : {replayed}\nConflits ayant conservé la valeur distante : {conflicts}\nHeure : {timestamp}"
     }
   }
 }

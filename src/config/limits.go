@@ -109,6 +109,15 @@ func ParseSize(s string, def int64) (int64, error) {
 func Validate(cfg *Config) []string {
 	warnings := ValidateBranding(cfg)
 	warnings = append(warnings, validatePrivacy(cfg)...)
+	switch strings.ToLower(strings.TrimSpace(cfg.Output.Color)) {
+	case "", "auto":
+		cfg.Output.Color = "auto"
+	case "yes", "no":
+		cfg.Output.Color = strings.ToLower(strings.TrimSpace(cfg.Output.Color))
+	default:
+		warnings = append(warnings, "invalid output.color; using auto")
+		cfg.Output.Color = "auto"
+	}
 	if normalized, ok := normalizeBaseURL(cfg.Server.BaseURL); !ok {
 		warnings = append(warnings, "invalid server.baseurl, using default /")
 		cfg.Server.BaseURL = "/"
@@ -166,11 +175,6 @@ func Validate(cfg *Config) []string {
 	if cleanup.LogRetentionDays < 0 {
 		warnings = append(warnings, "invalid server.maintenance.cleanup.log_retention_days, using default 7")
 		cleanup.LogRetentionDays = defaultCleanup.LogRetentionDays
-	}
-	databaseDriver := strings.ToLower(strings.TrimSpace(cfg.Server.Database.Driver))
-	if databaseCache.Enabled && databaseDriver != "libsql" {
-		warnings = append(warnings, "server.database.cache.enabled requires remote libSQL, disabling cache")
-		databaseCache.Enabled = false
 	}
 	if (cfg.Server.TLS.Cert == "") != (cfg.Server.TLS.Key == "") {
 		warnings = append(warnings, "invalid server.ssl.cert/key pair, clearing both values")
@@ -574,7 +578,6 @@ func validateRestore(cfg, defaults *Config) []string {
 	}{
 		{"max_archive_size", &cfg.Server.Restore.MaxArchiveSize, defaults.Server.Restore.MaxArchiveSize},
 		{"max_expanded_size", &cfg.Server.Restore.MaxExpandedSize, defaults.Server.Restore.MaxExpandedSize},
-		{"max_file_size", &cfg.Server.Restore.MaxFileSize, defaults.Server.Restore.MaxFileSize},
 	} {
 		if _, err := ParseSize(*field.value, 0); err != nil || strings.TrimSpace(*field.value) == "" {
 			if err != nil {
@@ -584,12 +587,12 @@ func validateRestore(cfg, defaults *Config) []string {
 		}
 	}
 	if cfg.Server.Restore.MaxFiles < 1 {
-		warnings = append(warnings, "invalid server.restore.max_files, using default 10000")
+		warnings = append(warnings, "invalid server.restore.max_files, using default 1000000")
 		cfg.Server.Restore.MaxFiles = defaults.Server.Restore.MaxFiles
 	}
-	if cfg.Server.Restore.MaxRatio < 1 {
-		warnings = append(warnings, "invalid server.restore.max_ratio, using default 100")
-		cfg.Server.Restore.MaxRatio = defaults.Server.Restore.MaxRatio
+	if cfg.Server.Restore.MaxPathLength < 1 {
+		warnings = append(warnings, "invalid server.restore.max_path_length, using default 4096")
+		cfg.Server.Restore.MaxPathLength = defaults.Server.Restore.MaxPathLength
 	}
 	return warnings
 }
@@ -969,6 +972,17 @@ func validAnnouncementConfigID(id string) bool {
 // "Validation".
 func validateSecurity(cfg *Config, defaults *Config) []string {
 	var warnings []string
+	webSecurity := &cfg.Web.Security
+	keyservers := webSecurity.Keyservers[:0]
+	for _, keyserver := range webSecurity.Keyservers {
+		normalized, ok := normalizeBareHostname(keyserver)
+		if !ok {
+			warnings = append(warnings, fmt.Sprintf("invalid web.security.keyservers entry %q, entry ignored", keyserver))
+			continue
+		}
+		keyservers = append(keyservers, normalized)
+	}
+	webSecurity.Keyservers = keyservers
 	sec := &cfg.Server.Security
 	if sec.Reports.RetentionDays <= 0 {
 		retentionDefault := defaults.Server.Security.Reports.RetentionDays
@@ -1048,6 +1062,24 @@ func validateSecurity(cfg *Config, defaults *Config) []string {
 	return warnings
 }
 
+func normalizeBareHostname(value string) (string, bool) {
+	host := strings.ToLower(strings.TrimSpace(value))
+	if host == "" || strings.ContainsAny(host, ":/@?#\\ \t\r\n") {
+		return "", false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", false
+		}
+		for _, char := range label {
+			if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '-' {
+				return "", false
+			}
+		}
+	}
+	return host, true
+}
+
 // validateWebHeaders applies the Config Validation Rule to `web.hsts`,
 // `web.headers`, `web.csp`, and `web.reports`. Per AI.md PART 11 "Security
 // Header Config", an HSTS max-age below one year makes the site
@@ -1108,11 +1140,6 @@ func validateWebHeaders(cfg *Config, defaults *Config) []string {
 	if rep.RateLimitPerIPBurst <= 0 {
 		warnings = append(warnings, fmt.Sprintf("invalid web.reports.rate_limit_per_ip_burst %d, using default %d", rep.RateLimitPerIPBurst, drep.RateLimitPerIPBurst))
 		rep.RateLimitPerIPBurst = drep.RateLimitPerIPBurst
-	}
-
-	if cfg.Web.WellKnown.UnsupportedBehavior != 404 {
-		warnings = append(warnings, "web.well_known.unsupported_behavior is fixed at 404 by the Well-Known Namespace Contract; the configured value is ignored")
-		cfg.Web.WellKnown.UnsupportedBehavior = 404
 	}
 
 	return warnings
@@ -1255,12 +1282,6 @@ func validateBackup(cfg *Config, defaults *Config) []string {
 	if _, err := ParseRetentionSize(r.MaxTotalSize, 0); err != nil {
 		warnings = append(warnings, fmt.Sprintf("server.backup.retention.max_total_size: %q invalid, using default %q", r.MaxTotalSize, dr.MaxTotalSize))
 		r.MaxTotalSize = dr.MaxTotalSize
-	}
-
-	threshold := &cfg.Server.Backup.DiskThreshold
-	if *threshold < 1 || *threshold > 100 {
-		warnings = append(warnings, fmt.Sprintf("server.backup.disk_threshold: %d invalid, using default %d", *threshold, defaults.Server.Backup.DiskThreshold))
-		*threshold = defaults.Server.Backup.DiskThreshold
 	}
 
 	return warnings

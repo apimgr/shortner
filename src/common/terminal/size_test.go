@@ -48,24 +48,20 @@ func TestGetTerminalSizeFallback(t *testing.T) {
 
 func TestSizeModeBreakpointHelpers(t *testing.T) {
 	tests := []struct {
-		mode         SizeMode
-		wantASCIIArt bool
-		wantBorders  bool
-		wantSidebar  bool
-		wantIcons    bool
+		mode        SizeMode
+		wantBorders bool
+		wantSidebar bool
+		wantIcons   bool
 	}{
-		{SizeModeMicro, false, false, false, false},
-		{SizeModeMinimal, false, false, false, true},
-		{SizeModeCompact, false, true, false, true},
-		{SizeModeStandard, true, true, false, true},
-		{SizeModeWide, true, true, true, true},
-		{SizeModeUltrawide, true, true, true, true},
-		{SizeModeMassive, true, true, true, true},
+		{SizeModeMicro, false, false, false},
+		{SizeModeMinimal, false, false, true},
+		{SizeModeCompact, true, false, true},
+		{SizeModeStandard, true, false, true},
+		{SizeModeWide, true, true, true},
+		{SizeModeUltrawide, true, true, true},
+		{SizeModeMassive, true, true, true},
 	}
 	for _, tt := range tests {
-		if got := tt.mode.ShowASCIIArt(); got != tt.wantASCIIArt {
-			t.Errorf("%v.ShowASCIIArt() = %v, want %v", tt.mode, got, tt.wantASCIIArt)
-		}
 		if got := tt.mode.ShowBorders(); got != tt.wantBorders {
 			t.Errorf("%v.ShowBorders() = %v, want %v", tt.mode, got, tt.wantBorders)
 		}

@@ -49,7 +49,7 @@ type SetupResult struct {
 var ErrSetupCancelled = errors.New("setup cancelled")
 
 // RunDashboard starts the native client window with link creation and listing.
-func RunDashboard(client *api.Client, server, lang string) error {
+func RunDashboard(client *api.Client, server, lang string, saveOwnerToken func(string) (bool, error)) error {
 	if client == nil {
 		return fmt.Errorf("%s", i18n.Translate(lang, "client.api_client_required"))
 	}
@@ -104,16 +104,16 @@ func RunSetup(ctx context.Context, opts SetupOptions) (SetupResult, error) {
 					return
 				}
 				probe := api.New(api.Options{BaseURL: server, APIVersion: opts.APIVersion, UserAgent: opts.UserAgent, Token: token, Language: opts.Language})
-				health, err := probe.Health(ctx)
+				doc, err := probe.Autodiscover(ctx)
 				if err != nil {
 					status.Set("Connection failed: " + err.Error())
 					showError(window, theme, "Connection failed", err.Error())
 					return
 				}
-				if health.Status != "healthy" {
-					message := "Server responded, but its health status is " + health.Status + "."
+				if doc.Name != "shortner" {
+					message := i18n.Translate(opts.Language, "client.not_project_server")
 					status.Set(message)
-					showError(window, theme, "Server is not healthy", message)
+					showError(window, theme, "Not a Shortner server", message)
 					return
 				}
 				result = SetupResult{Server: server, Token: token}
@@ -161,7 +161,24 @@ func dashboard(client *api.Client, server string, theme *material3.Theme, window
 			showError(window, theme, "Could not create link", err.Error())
 			return
 		}
-		status.Set(fmt.Sprintf("Created %s (save the owner token now: %s)", created.ShortURL, created.OwnerToken))
+		saved := false
+		if created.OwnerToken != "" && saveOwnerToken != nil {
+			saved, err = saveOwnerToken(created.OwnerToken)
+			if err != nil {
+				status.Set("Could not save owner token: " + err.Error())
+				showError(window, theme, "Could not save owner token", err.Error())
+				return
+			}
+		}
+		result := fmt.Sprintf("%s: %s", i18n.Translate(lang, "client.table.short_url"), created.ShortURL)
+		if created.OwnerToken != "" {
+			if saved {
+				result += fmt.Sprintf("\n%s: %s", i18n.Translate(lang, "client.table.owner_token_saved"), created.OwnerToken)
+			} else {
+				result += fmt.Sprintf("\n%s: %s", i18n.Translate(lang, "client.table.owner_token"), created.OwnerToken)
+			}
+		}
+		status.Set(result)
 	}), button.A11yHint("Create a short link from the destination URL"))
 	refresh := button.New(button.TextOpt("Refresh links"), button.PainterOpt(material3.ButtonPainter{Theme: theme}), button.OnClick(func() {
 		links, err := client.ListLinks(context.Background(), 1, 10)

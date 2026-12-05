@@ -4,7 +4,7 @@
 {{if not .Enabled}}
 <p>{{t $lang "contact.disabled"}} {{if .AbuseEmail}}{{tf $lang "contact.urgent_email" "email" .AbuseEmail}}{{end}}</p>
 {{else if .Submitted}}
-<p class="form-success" role="status">{{.SuccessMessage}}</p>
+<p class="alert alert-success" role="status">{{.SuccessMessage}}</p>
 {{else if .Chooser}}
 <p>{{t $lang "contact.purpose_notice"}}</p>
 <nav aria-label="{{t $lang "contact.type"}}"><ul>
@@ -14,7 +14,7 @@
 <section class="section-card" aria-labelledby="contact-review-title">
 <h2 class="section-card-title" id="contact-review-title">{{t $lang "contact.review_title"}}</h2>
 <p>{{t $lang "contact.review_description"}}</p>
-{{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+{{if .Error}}<p class="form-group-error" role="alert">{{.Error}}</p>{{end}}
 <p>{{t $lang "contact.review_email"}}: <strong>{{.Email}}</strong></p>
 <p>{{t $lang "contact.type"}}: {{t $lang (printf "contact.type_%s" .Type)}}</p>
 <p>{{t $lang "contact.subject"}}: {{.Subject}}</p>
@@ -27,7 +27,7 @@
 {{if eq .Type "abuse"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="reason" value="{{.Reason}}">{{else if eq .Type "dmca"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="copyrighted_work" value="{{.CopyrightedWork}}"><input type="hidden" name="good_faith_statement" value="true"><input type="hidden" name="accuracy_statement" value="true"><input type="hidden" name="signature" value="{{.Signature}}">{{else if eq .Type "privacy"}}<input type="hidden" name="request_kind" value="{{.RequestKind}}">{{end}}
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 <input type="hidden" name="website" value="">
-<div class="form-group form-check"><input type="checkbox" id="confirmed" name="confirmed" value="true" required><label for="confirmed">{{t $lang "contact.review_confirm"}}</label></div>
+<div class="form-group check"><input type="checkbox" id="confirmed" name="confirmed" value="true" required><label for="confirmed">{{t $lang "contact.review_confirm"}}</label></div>
 <button type="submit" class="btn btn-primary">{{t $lang "contact.review_submit"}}</button>
 </form>
 <form method="POST" action="{{path "/server/contact"}}"><input type="hidden" name="step" value="edit"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="email" value="{{.Email}}"><input type="hidden" name="subject" value="{{.Subject}}"><input type="hidden" name="message" value="{{.Message}}"><input type="hidden" name="type" value="{{.Type}}">{{if eq .Type "abuse"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="reason" value="{{.Reason}}">{{else if eq .Type "dmca"}}<input type="hidden" name="reported_url" value="{{.ReportedURL}}"><input type="hidden" name="copyrighted_work" value="{{.CopyrightedWork}}"><input type="hidden" name="good_faith_statement" value="true"><input type="hidden" name="accuracy_statement" value="true"><input type="hidden" name="signature" value="{{.Signature}}">{{else if eq .Type "privacy"}}<input type="hidden" name="request_kind" value="{{.RequestKind}}">{{end}}<input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="website" value=""><button type="submit" class="btn">{{t $lang "contact.review_edit"}}</button></form>
@@ -36,79 +36,79 @@
 <p>{{t $lang "contact.purpose_notice"}}</p>
 <section class="section-card" aria-labelledby="contact-type-title">
 <h2 class="section-card-title" id="contact-type-title">{{t $lang (printf "contact.type_%s" .Type)}}</h2>
-<form method="POST" action="{{path "/server/contact"}}" data-action="contact-form" novalidate>
+<form method="POST" action="{{path "/server/contact"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 <input type="hidden" name="type" value="{{.Type}}">
 <div class="contact-honeypot" aria-hidden="true">
 <label for="contact-website">{{t $lang "contact.honeypot_label"}}</label><input type="text" id="contact-website" name="website" maxlength="200" tabindex="-1" autocomplete="off">
 </div>
-{{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+{{if .Error}}<p class="form-group-error" role="alert">{{.Error}}</p>{{end}}
 <div class="form-group">
-<label for="name">{{t $lang "contact.name"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="text" id="name" name="name" maxlength="100" required aria-required="true" class="input-field" value="{{.Name}}">
+<label for="name">{{t $lang "contact.name"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="text" id="name" name="name" maxlength="100" required aria-required="true" class="input" value="{{.Name}}">
 </div>
 <div class="form-group">
-<label for="email">{{t $lang "contact.email"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="email" id="email" name="email" maxlength="254" required aria-required="true" class="input-field" value="{{.Email}}" aria-describedby="email-help">
-<p id="email-help" class="field-help">{{t $lang "contact.email_hint"}}</p>
+<label for="email">{{t $lang "contact.email"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="email" id="email" name="email" maxlength="254" required aria-required="true" class="input" value="{{.Email}}" aria-describedby="email-help">
+<p id="email-help" class="form-group-help">{{t $lang "contact.email_hint"}}</p>
 </div>
 {{if eq .Type "abuse"}}
 <div class="form-group">
-<label for="reported_url">{{t $lang "contact.reported_url"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="url" id="reported_url" name="reported_url" maxlength="2048" required aria-required="true" class="input-field" value="{{.ReportedURL}}" aria-describedby="reported-url-help">
-<p id="reported-url-help" class="field-help">{{t $lang "contact.reported_url_help"}}</p>
+<label for="reported_url">{{t $lang "contact.reported_url"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="url" id="reported_url" name="reported_url" maxlength="2048" required aria-required="true" class="input" value="{{.ReportedURL}}" aria-describedby="reported-url-help">
+<p id="reported-url-help" class="form-group-help">{{t $lang "contact.reported_url_help"}}</p>
 </div>
 <div class="form-group">
-<label for="reason">{{t $lang "contact.reason"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<select id="reason" name="reason" required aria-required="true" class="input-field">
+<label for="reason">{{t $lang "contact.reason"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<select id="reason" name="reason" required aria-required="true" class="input">
 <option value="">{{t $lang "contact.reason_choose"}}</option>
 {{range .Reasons}}<option value="{{.}}"{{if eq . $.Reason}} selected{{end}}>{{t $lang (printf "contact.reason_%s" .)}}</option>{{end}}
 </select>
 </div>
 {{else if eq .Type "dmca"}}
-<div class="form-group"><label for="reported_url">{{t $lang "contact.reported_url"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label><input type="url" id="reported_url" name="reported_url" maxlength="2048" required aria-required="true" class="input-field" value="{{.ReportedURL}}" aria-describedby="reported-url-help"><p id="reported-url-help" class="field-help">{{t $lang "contact.reported_url_help"}}</p></div>
+<div class="form-group"><label for="reported_url">{{t $lang "contact.reported_url"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label><input type="url" id="reported_url" name="reported_url" maxlength="2048" required aria-required="true" class="input" value="{{.ReportedURL}}" aria-describedby="reported-url-help"><p id="reported-url-help" class="form-group-help">{{t $lang "contact.reported_url_help"}}</p></div>
 <div class="form-group">
-<label for="copyrighted_work">{{t $lang "contact.copyrighted_work"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<textarea id="copyrighted_work" name="copyrighted_work" maxlength="2000" required aria-required="true" class="input-field" rows="3">{{.CopyrightedWork}}</textarea>
+<label for="copyrighted_work">{{t $lang "contact.copyrighted_work"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<textarea id="copyrighted_work" name="copyrighted_work" maxlength="2000" required aria-required="true" class="input" rows="3">{{.CopyrightedWork}}</textarea>
 </div>
-<div class="form-group form-check">
+<div class="form-group check">
 <input type="checkbox" id="good_faith_statement" name="good_faith_statement" value="true" required aria-required="true"{{if .GoodFaith}} checked{{end}}>
-<label for="good_faith_statement">{{t $lang "contact.good_faith_statement"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
+<label for="good_faith_statement">{{t $lang "contact.good_faith_statement"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
 </div>
-<div class="form-group form-check">
+<div class="form-group check">
 <input type="checkbox" id="accuracy_statement" name="accuracy_statement" value="true" required aria-required="true"{{if .Accuracy}} checked{{end}}>
-<label for="accuracy_statement">{{t $lang "contact.accuracy_statement"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
+<label for="accuracy_statement">{{t $lang "contact.accuracy_statement"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
 </div>
 <div class="form-group">
-<label for="signature">{{t $lang "contact.signature"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="text" id="signature" name="signature" maxlength="100" required aria-required="true" class="input-field" value="{{.Signature}}">
+<label for="signature">{{t $lang "contact.signature"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="text" id="signature" name="signature" maxlength="100" required aria-required="true" class="input" value="{{.Signature}}">
 </div>
 {{else if eq .Type "privacy"}}
 <div class="form-group">
-<label for="request_kind">{{t $lang "contact.request_kind"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<select id="request_kind" name="request_kind" required aria-required="true" class="input-field">
+<label for="request_kind">{{t $lang "contact.request_kind"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<select id="request_kind" name="request_kind" required aria-required="true" class="input">
 <option value="">{{t $lang "contact.request_kind_choose"}}</option>
 {{range .RequestKinds}}<option value="{{.}}"{{if eq . $.RequestKind}} selected{{end}}>{{t $lang (printf "contact.request_kind_%s" .)}}</option>{{end}}
 </select>
 </div>
 {{end}}
 <div class="form-group">
-<label for="subject">{{t $lang "contact.subject"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="text" id="subject" name="subject" maxlength="200" required aria-required="true" class="input-field" value="{{.Subject}}">
+<label for="subject">{{t $lang "contact.subject"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="text" id="subject" name="subject" maxlength="200" required aria-required="true" class="input" value="{{.Subject}}">
 </div>
 <div class="form-group">
-<label for="message">{{t $lang "contact.message"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<textarea id="message" name="message" maxlength="5000" required aria-required="true" class="input-field" rows="6">{{.Message}}</textarea>
+<label for="message">{{t $lang "contact.message"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<textarea id="message" name="message" maxlength="5000" required aria-required="true" class="input" rows="6">{{.Message}}</textarea>
 </div>
 <div class="form-group">
-<label for="captcha">{{t $lang "contact.captcha_label"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
+<label for="captcha">{{t $lang "contact.captcha_label"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
 {{if eq .Captcha.Provider "simple"}}
 <p>{{.Captcha.Question}}</p><input type="hidden" name="captcha_id" value="{{.Captcha.ChallengeID}}">
-<input type="text" id="captcha" name="captcha_answer" required aria-required="true" class="input-field" autocomplete="off">
+<input type="text" id="captcha" name="captcha_answer" required aria-required="true" class="input" autocomplete="off">
 {{else}}
 {{if eq .Captcha.Provider "recaptcha"}}<div class="g-recaptcha" data-sitekey="{{.Captcha.SiteKey}}"></div>{{else}}<div class="h-captcha" data-sitekey="{{.Captcha.SiteKey}}"></div>{{end}}
-<noscript><p>{{.Captcha.Fallback.Question}}</p><input type="hidden" name="captcha_id" value="{{.Captcha.Fallback.ChallengeID}}"><label for="captcha-fallback">{{t $lang "contact.captcha_label"}}</label><input type="text" id="captcha-fallback" name="captcha_answer" required aria-required="true" class="input-field" autocomplete="off"></noscript>
+<noscript><p>{{.Captcha.Fallback.Question}}</p><input type="hidden" name="captcha_id" value="{{.Captcha.Fallback.ChallengeID}}"><label for="captcha-fallback">{{t $lang "contact.captcha_label"}}</label><input type="text" id="captcha-fallback" name="captcha_answer" required aria-required="true" class="input" autocomplete="off"></noscript>
 {{if eq .Captcha.Provider "recaptcha"}}<script src="https://www.google.com/recaptcha/api.js" async defer></script>{{else}}<script src="https://js.hcaptcha.com/1/api.js" async defer></script>{{end}}
 {{end}}
 </div>

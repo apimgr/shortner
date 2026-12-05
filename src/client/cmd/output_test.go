@@ -141,7 +141,7 @@ func TestPrintCreatedLinkOwnerToken(t *testing.T) {
 		if err := p.PrintCreatedLink(created); err != nil {
 			t.Fatalf("PrintCreatedLink: %v", err)
 		}
-		want := "https://sh.rt/abc123\nowner-tok\n"
+		want := "https://sh.rt/abc123\nOWNER_TOKEN: owner-tok\n"
 		if out.String() != want {
 			t.Fatalf("got %q, want %q", out.String(), want)
 		}

@@ -36,6 +36,49 @@ func TestRedisOptionsURLParsing(t *testing.T) {
 	}
 }
 
+func TestRedisUnixSocketURLParsing(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		url      string
+		db       int
+		password string
+	}{
+		{name: "database query", url: "unix:///run/valkey/valkey.sock?db=2", db: 2},
+		{name: "URL user password", url: "unix://:secret@/run/valkey/valkey.sock", password: "secret"},
+		{name: "password query overrides settings", url: "unix:///run/valkey/valkey.sock?password=url-secret", password: "url-secret"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			opts, err := redisOptions(RedisOptions{URL: test.url, DB: 1, Password: "configured-secret"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if opts.Network != "unix" || opts.Addr != "/run/valkey/valkey.sock" {
+				t.Errorf("socket = (%q, %q), want (unix, /run/valkey/valkey.sock)", opts.Network, opts.Addr)
+			}
+			if opts.DB != test.db || opts.Password != test.password {
+				t.Errorf("database/password = (%d, %q), want (%d, %q)", opts.DB, opts.Password, test.db, test.password)
+			}
+		})
+	}
+}
+
+func TestRedisUnixSocketURLRejectsInvalidSettings(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		cfg  RedisOptions
+	}{
+		{name: "relative socket path", cfg: RedisOptions{URL: "unix://run/valkey.sock"}},
+		{name: "unsupported query", cfg: RedisOptions{URL: "unix:///run/valkey.sock?tls=true"}},
+		{name: "TLS setting", cfg: RedisOptions{URL: "unix:///run/valkey.sock", TLS: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := redisOptions(test.cfg); err == nil {
+				t.Fatal("redisOptions() succeeded, want invalid Unix socket settings error")
+			}
+		})
+	}
+}
+
 func TestRedisURLTakesPrecedenceOverIndividualConnectionSettings(t *testing.T) {
 	opts, err := redisOptions(RedisOptions{
 		URL:      "rediss://url-user:url-password@redis.example.test:6381/3",

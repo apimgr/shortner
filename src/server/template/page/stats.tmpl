@@ -9,7 +9,7 @@
 <section class="section-card" aria-labelledby="stats-by-day"><h2 class="section-card-title" id="stats-by-day">{{t $lang "stats.clicks_by_day"}}</h2>
 {{if .Stats.TimeSeries}}
 <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="stats-by-day">
-<table class="data-table">
+<table class="table-wrapper-table data-table">
 <thead><tr><th>{{t $lang "stats.column_date"}}</th><th>{{t $lang "stats.column_clicks"}}</th></tr></thead>
 <tbody>
 {{range .Stats.TimeSeries}}<tr><td>{{.Date}}</td><td>{{.Count}}</td></tr>{{end}}
@@ -22,7 +22,7 @@
 <section class="section-card" aria-labelledby="stats-referrers"><h2 class="section-card-title" id="stats-referrers">{{t $lang "stats.top_referrers"}}</h2>
 {{if .Stats.Referrers}}
 <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="stats-referrers">
-<table class="data-table">
+<table class="table-wrapper-table data-table">
 <thead><tr><th>{{t $lang "stats.column_referrer"}}</th><th>{{t $lang "stats.column_clicks"}}</th></tr></thead>
 <tbody>
 {{range $ref, $count := .Stats.Referrers}}<tr><td class="long-string">{{$ref}}</td><td>{{$count}}</td></tr>{{end}}
@@ -35,13 +35,12 @@
 <section class="section-card" aria-labelledby="stats-recent"><h2 class="section-card-title" id="stats-recent">{{t $lang "stats.recent_clicks"}}</h2>
 {{if .Stats.Recent}}
 <div class="table-wrapper" role="region" tabindex="0" aria-labelledby="stats-recent">
-<table class="data-table">
-<thead><tr><th>{{t $lang "stats.column_time"}}</th><th>{{t $lang "stats.column_ip"}}</th><th>{{t $lang "stats.column_location"}}</th><th>{{t $lang "stats.column_referrer"}}</th></tr></thead>
+<table class="table-wrapper-table data-table">
+<thead><tr><th>{{t $lang "stats.column_time"}}</th><th>{{t $lang "stats.column_location"}}</th><th>{{t $lang "stats.column_referrer"}}</th></tr></thead>
 <tbody>
 {{range .Stats.Recent}}
 <tr>
 <td>{{.Timestamp}}</td>
-<td class="monospace-data">{{.IP}}</td>
 <td>{{if .Country}}{{.Country}}{{if .Region}}, {{.Region}}{{end}}{{else}}{{t $lang "stats.unknown"}}{{end}}</td>
 <td class="long-string">{{if .Referrer}}{{.Referrer}}{{else}}{{t $lang "stats.direct"}}{{end}}</td>
 </tr>

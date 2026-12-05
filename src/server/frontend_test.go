@@ -41,7 +41,7 @@ func testFrontendDeps(t *testing.T) (*frontendDeps, *linkDeps) {
 		}
 		return "", nil, false
 	}
-	fd.setContactAntispam(cfg.Server.Contact.Antispam)
+	fd.setContactAntispam(cfg.Server.Pages.Contact.Antispam)
 	return fd, ld
 }
 
@@ -166,7 +166,7 @@ func TestHomeHandler_GETRendersForm(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "create-link-form") {
+	if !strings.Contains(rec.Body.String(), `form method="POST" action="/"`) {
 		t.Errorf("expected the create-link form in body, got: %s", rec.Body.String())
 	}
 	for _, want := range []string{"Shortner Test", `name="robots" content="index,follow"`, `name="keywords" content="short links, privacy"`, `google-site-verification" content="abc_123"`, `property="og:site_name" content="Shortner Test"`, `property="og:image" content="http://example.com/static/images/shortner-og.png?v=test-"`, `name="twitter:image" content="http://example.com/static/images/shortner-og.png?v=test-"`} {
@@ -174,23 +174,48 @@ func TestHomeHandler_GETRendersForm(t *testing.T) {
 			t.Errorf("page metadata missing %q", want)
 		}
 	}
+	if !strings.Contains(rec.Body.String(), `id="homepage-section-create-link"`) {
+		t.Error("homepage is missing the stable create-link section")
+	}
 }
 
-func TestHomepageAPIUsesRenderedPageMetadata(t *testing.T) {
+func TestHomepageLinksRespectBaseURL(t *testing.T) {
+	items := []homepageItem{{ID: "list", Label: "List", Description: "All links", URL: "https://example.com/docs"}}
+	data := homePageData{
+		Base:            PageData{Lang: "en", Dir: "ltr", Theme: "dark", CurrentPath: "/"},
+		HomeTitle:       "Example",
+		HomeDescription: "Welcome",
+		Actions:         []homepageAction{{ID: "docs", Label: "Docs", URL: "/server/help", Primary: true}},
+		Sections:        []homepageSection{{ID: "links", Title: "Links", Items: &items}},
+	}
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/project/", nil)
+	req = req.WithContext(context.WithValue(req.Context(), requestBaseURLKey{}, "/project"))
+	rec := httptest.NewRecorder()
+	if err := renderPage(&requestAwareResponseWriter{ResponseWriter: rec, request: req}, http.StatusOK, "home", data); err != nil {
+		t.Fatalf("render homepage: %v", err)
+	}
+	for _, expected := range []string{`href="/project/server/help"`, `href="https://example.com/docs"`, `id="homepage-item-links-list"`} {
+		if !strings.Contains(rec.Body.String(), expected) {
+			t.Errorf("homepage is missing %q", expected)
+		}
+	}
+}
+
+func TestHomepageAPIUsesCanonicalHomepageContract(t *testing.T) {
 	t.Setenv("DOMAIN", "")
 	fd, _ := testFrontendDeps(t)
 	fd.cfg.Server.Branding.Title = "Shortner Test"
 	fd.cfg.Server.Branding.Description = "A configured description"
 	req := htmlRequest(http.MethodGet, "/", nil)
-	want := fd.homepageData(req).Base
+	want := fd.homepageData(req)
 	rec := httptest.NewRecorder()
 	fd.homepageAPIHandler(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var envelope struct {
-		OK   bool              `json:"ok"`
-		Data map[string]string `json:"data"`
+		OK   bool             `json:"ok"`
+		Data homepageResponse `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
 		t.Fatalf("decode homepage response: %v", err)
@@ -198,13 +223,26 @@ func TestHomepageAPIUsesRenderedPageMetadata(t *testing.T) {
 	if !envelope.OK {
 		t.Fatalf("homepage response is not successful: %s", rec.Body.String())
 	}
-	for key, expected := range map[string]string{
-		"title": want.Title, "description": want.Description,
-		"tagline": want.Tagline, "site_name": want.SiteName,
-		"canonical_url": want.CanonicalURL,
-	} {
-		if envelope.Data[key] != expected {
-			t.Errorf("homepage data %q = %q, want rendered page value %q", key, envelope.Data[key], expected)
+	if envelope.Data.Title != want.HomeTitle || envelope.Data.Description != want.HomeDescription || !reflect.DeepEqual(envelope.Data.Actions, want.Actions) || !reflect.DeepEqual(envelope.Data.Sections, want.Sections) {
+		t.Errorf("homepage data = %#v, want title %q, description %q, actions %#v and sections %#v", envelope.Data, want.HomeTitle, want.HomeDescription, want.Actions, want.Sections)
+	}
+	if len(envelope.Data.Sections) != 1 || envelope.Data.Sections[0].Component != "Short link creation" || envelope.Data.Sections[0].Items != nil {
+		t.Errorf("functional homepage section must expose its component without items: %#v", envelope.Data.Sections)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &fields); err != nil {
+		t.Fatalf("decode homepage envelope fields: %v", err)
+	}
+	var dataFields map[string]json.RawMessage
+	if err := json.Unmarshal(fields["data"], &dataFields); err != nil {
+		t.Fatalf("decode homepage data fields: %v", err)
+	}
+	if len(dataFields) != 4 {
+		t.Errorf("homepage data has %d fields, want exactly title, description, actions, sections", len(dataFields))
+	}
+	for _, key := range []string{"title", "description", "actions", "sections"} {
+		if _, ok := dataFields[key]; !ok {
+			t.Errorf("homepage data is missing %q", key)
 		}
 	}
 }
@@ -244,7 +282,7 @@ func TestHomeHandler_POSTCreatesLink(t *testing.T) {
 	if tokenCard < 0 || successCard < 0 || tokenCard >= successCard {
 		t.Errorf("one-time token card must precede the resource result: %s", body)
 	}
-	for _, want := range []string{`data-copy-visible-token hidden`, "Saved in this browser. Shown once, on this page load.", "/server/preferences/tokens"} {
+	for _, want := range []string{`data-js-copy-visible-token`, "Saved in this browser. Shown once, on this page load.", "/server/preferences/tokens"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("one-time token card is missing %q", want)
 		}
@@ -617,9 +655,11 @@ func TestConsentHandler_Accept(t *testing.T) {
 	}
 	fd.audit = audit
 	fd.cfg.Server.Privacy.Consent.Policy.Version = "2.1"
-	form := url.Values{"decision": {"accept"}}
+	form := url.Values{"choice": {"accept"}}
 	rec := httptest.NewRecorder()
-	fd.consentHandler(rec, htmlRequest(http.MethodPost, "/server/consent", form))
+	request := htmlRequest(http.MethodPost, "/server/consent", form)
+	request.RemoteAddr = "192.0.2.77:12345"
+	fd.consentHandler(rec, request)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -627,11 +667,11 @@ func TestConsentHandler_Accept(t *testing.T) {
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == consentCookieName {
 			found = true
-			decoded, err := base64.RawURLEncoding.DecodeString(c.Value)
+			decoded, err := url.QueryUnescape(c.Value)
 			if err != nil {
 				t.Fatalf("cookie value not valid base64: %v", err)
 			}
-			if !strings.Contains(string(decoded), `"essential":true`) {
+			if !strings.Contains(decoded, `"essential":true`) {
 				t.Errorf("expected essential:true in decoded cookie, got %q", decoded)
 			}
 		}
@@ -654,8 +694,8 @@ func TestConsentHandler_Accept(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(data), &event); err != nil {
 		t.Fatal(err)
 	}
-	if event.Event != "compliance.consent_updated" || event.Actor.Type != "anonymous" || event.Actor.ID != "" || event.Actor.IP == "" {
-		t.Fatalf("consent audit identity/event = %#v/%q, want anonymized anonymous actor", event.Actor, event.Event)
+	if event.Event != "compliance.consent_updated" || event.Actor.Type != "anonymous" || event.Actor.ID != "" || event.Actor.IP != "192.0.2.77" {
+		t.Fatalf("consent audit identity/event = %#v/%q, want anonymous actor with real client IP", event.Actor, event.Event)
 	}
 	if event.Details["policy_version"] != "2.1" || event.Details["consent_type"] != "cookie" {
 		t.Fatalf("consent audit details = %#v, want policy version and cookie consent type", event.Details)
@@ -700,19 +740,19 @@ func TestConsentHandlerIgnoresDisabledCategories(t *testing.T) {
 	fd, _ := testFrontendDeps(t)
 	fd.cfg.Server.Privacy.Cookies.Preferences.Enabled = false
 	fd.cfg.Server.Privacy.Cookies.Analytics.Enabled = false
-	form := url.Values{"decision": {"custom"}, "preferences": {"1"}, "analytics": {"1"}}
+	form := url.Values{"choice": {"save"}, "preferences": {"1"}, "analytics": {"1"}}
 	rec := httptest.NewRecorder()
 	fd.consentHandler(rec, htmlRequest(http.MethodPost, "/server/consent", form))
 	for _, cookie := range rec.Result().Cookies() {
 		if cookie.Name != consentCookieName {
 			continue
 		}
-		data, err := base64.RawURLEncoding.DecodeString(cookie.Value)
+		data, err := url.QueryUnescape(cookie.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var choice consentChoice
-		if err := json.Unmarshal(data, &choice); err != nil {
+		if err := json.Unmarshal([]byte(data), &choice); err != nil {
 			t.Fatal(err)
 		}
 		if choice.Preferences || choice.Analytics {
@@ -737,7 +777,7 @@ func TestConsentHandler_RejectsOpenRedirect(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fd, _ := testFrontendDeps(t)
-			form := url.Values{"decision": {"accept"}, "return_to": {tt.returnTo}}
+			form := url.Values{"choice": {"accept"}, "return_to": {tt.returnTo}}
 			rec := httptest.NewRecorder()
 			fd.consentHandler(rec, htmlRequest(http.MethodPost, "/server/consent", form))
 			if rec.Code != http.StatusSeeOther {

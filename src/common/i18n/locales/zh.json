@@ -9,7 +9,7 @@
   "format": {
     "date": "2006/01/02",
     "time": "15:04",
-    "datetime": "2006/01/02 15:04",
+    "datetime": "2006/01/02 15:04:05 MST",
     "am": "上午",
     "pm": "下午",
     "digits": "0123456789"
@@ -77,6 +77,16 @@
     "skip_to_content": "跳至主要内容",
     "skip_to_navigation": "跳至导航"
   },
+  "homepage": {
+    "title": "{project_name}",
+    "description": "将任意 URL 创建为短链接。",
+    "sections": {
+      "create-link": {
+        "title": "创建短链接",
+        "description": "输入目标 URL，也可以选择自定义短码。"
+      }
+    }
+  },
   "home": {
     "title": "缩短网址",
     "url_label": "要缩短的网址",
@@ -137,7 +147,6 @@
     "clicks_by_day": "每日点击数",
     "column_date": "日期",
     "column_clicks": "点击数",
-    "column_ip": "IP（已匿名化）",
     "column_location": "位置",
     "no_referrers": "暂无来源数据。",
     "title_short": "统计：{code}"
@@ -203,7 +212,7 @@
     "geoip_attribution_link": "ip-location-db 项目",
     "geoip_attribution_after": "城市数据采用 CC BY 4.0；ASN 和国家数据采用 PDDL。",
     "title_named": "关于 {site}",
-    "intro": "一个自托管的网址缩短服务，提供 API 和网页界面。任何人都可以匿名缩短网址（有速率限制）；每个创建的链接都会获得一个资源所有者令牌，用于后续管理。每个链接都有完整的点击分析页面，其中的 IP 已匿名化，因此链接所有者可以查看访问流量而不会暴露访客身份。",
+    "intro": "一个自托管的网址缩短服务，提供 API 和网页界面。任何人都可以匿名缩短网址（有速率限制）；每个创建的链接都会获得资源所有者令牌以供后续管理。完整的 clearnet 客户端 IP 会保存在服务器端点击记录中，供运营者调查使用，不会出现在公开统计中。",
     "who_title": "适用人群",
     "who_individuals": "希望自托管网址缩短服务的个人和小型团队",
     "who_developers": "通过 API + Bearer 令牌集成链接缩短功能的开发者",
@@ -213,7 +222,7 @@
     "feature_redirect": "重定向",
     "feature_redirect_desc": "解析短链接时以 302 重定向至目标网址",
     "feature_analytics": "分析",
-    "feature_analytics_desc": "按链接统计点击数据：总点击数、来源页面、时间序列和大致位置，访客 IP 在存储前已匿名化",
+    "feature_analytics_desc": "按链接统计点击数据：总点击数、来源页面、时间序列和大致位置；完整的 clearnet 客户端 IP 会保存在服务器端记录中，但不会出现在公开统计中",
     "feature_management": "管理",
     "feature_management_desc": "使用创建时签发的所有者令牌更新目标地址、设置或清除过期时间，或删除链接",
     "feature_no_accounts": "无需账户",
@@ -315,7 +324,7 @@
     "managing_intro": "使用创建时获得的 owner_token 更新或删除链接：",
     "click_analytics": "点击分析",
     "analytics_intro": "每个链接都有统计页面 — 可在浏览器中访问，也可以 JSON 格式获取：",
-    "analytics_note": "访客 IP 地址在存储前已匿名化，因此统计数据展示的是聚合流量，不会暴露单个访客。",
+    "analytics_note": "完整的 clearnet 客户端 IP 会保存在服务器端点击记录中供运营者调查使用，不会出现在公开统计中。",
     "api_docs_body": "本应用提供完整的 REST API。请参阅 API 参考文档，了解完整的接口列表以及请求/响应格式。",
     "tor_intro": "本应用提供 Tor 隐藏服务，以增强隐私保护。",
     "faq_account_q": "我需要账户吗？",
@@ -355,7 +364,7 @@
     "when_shared": "何时可能共享数据",
     "data_retention": "数据保留",
     "retention": {
-      "period": "您创建的资源会保留至过期，或由您使用所有者令牌删除为止。偏好设置仅存储在您的浏览器 Cookie 中。运行日志最多保留 30 天。匿名化分析数据可能保留最多 12 个月。"
+      "period": "您创建的资源会保留至过期，或由您使用所有者令牌删除为止。偏好设置仅存储在浏览器 Cookie 中。包含客户端 IP 的运行日志和点击记录遵循运营者配置的保留期限。"
     },
     "operator_extension": "其他隐私信息",
     "your_rights": "您的权利",
@@ -391,7 +400,8 @@
       "accept": "同意",
       "decline": "拒绝",
       "preferences": "管理偏好设置"
-    }
+    },
+    "analytics_note": "完整的 clearnet 客户端 IP 会保存在服务器端点击记录中供运营者调查使用，不会出现在公开统计中。"
   },
   "ccpa": {
     "title": "加州隐私权（CCPA）",
@@ -631,6 +641,14 @@
     }
   },
   "cli": {
+    "running_in_mode_label": "运行模式",
+    "banner_onion_label": "Tor",
+    "banner_i2p_label": "I2P",
+    "banner_smtp_label": "SMTP",
+    "banner_listening_label": "监听地址",
+    "banner_started_label": "服务器启动时间",
+    "banner_admin_token_label": "管理员令牌（仅显示一次）",
+    "banner_server_label": "服务器",
     "description": "{project_name} {project_version} - {project_description}",
     "usage": "用法：",
     "information": "信息：",
@@ -803,7 +821,9 @@
       "new_token": "新的操作员令牌（仅显示一次）：{token}",
       "start_service": "使用以下命令启动恢复的服务：{binary_name} --service start",
       "no_service_manager": "未检测到可自动启动的已安装服务；请手动启动已恢复的服务器。",
-      "restore_cancelled": "已取消恢复。"
+      "restore_cancelled": "已取消恢复。",
+      "new_password_prompt": "输入新的计划备份密码：",
+      "confirm_new_password_prompt": "确认新的计划备份密码："
     },
     "prompt": {
       "operator_token": "请输入操作员令牌：",
@@ -901,7 +921,7 @@
       "compliance_events": "合规事件（最近 30 天）：{count}"
     },
     "update": {
-      "help": "更新管理：\n\ncheck - 检查可用更新\n       将当前版本与最新版本比较\nyes - 下载并安装更新\n      下载最新版本、替换二进制文件并重启\nrollback - 恢复上一个已验证版本\nbranch <name> - 切换更新分支\n  stable - 稳定版（默认）\n  beta   - 测试/预览版\n  devel  - 开发构建\n\n示例：\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\n当前：",
+      "help": "更新管理：\n\ncheck - 检查可用更新\n       将当前版本与最新版本比较\nyes - 下载并安装更新\n      下载最新版本、替换二进制文件并重启\nbranch <name> - 切换更新分支\n  stable - 稳定版（默认）\n  beta   - 测试/预览版\n  devel  - 开发构建\n\n示例：\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\n当前：",
       "unknown": "{binary_name}：未知的 --update 命令“{command}”（运行 --update --help）",
       "current": "  版本：{version}\n  分支：{branch}",
       "latest": "  最新：{version}",
@@ -1094,6 +1114,7 @@
     "config_saved": "配置已保存到 {path}",
     "confirm_delete": "永久删除 {slug}？[y/N]",
     "server_required": "需要服务器 URL",
+    "not_project_server": "此URL未标识Shortner服务器。",
     "no_server_configured": "未配置服务器",
     "api_client_required": "GUI 需要已配置的 API 客户端",
     "config_path_missing": "未设置配置路径",
@@ -1128,6 +1149,7 @@
       "expires": "到期时间",
       "owner_token": "所有者令牌：{token}",
       "owner_token_warning": "请立即保存；它只显示一次，无法恢复。",
+      "owner_token_saved": "已保存的所有者令牌：{token}",
       "no_stats": "尚未加载统计信息。",
       "stats_title": "{slug} 的统计",
       "total_clicks": "点击总数：{count}",
@@ -1166,6 +1188,7 @@
       "expires": "过期时间",
       "owner_token": "所有者令牌",
       "owner_token_once": "请立即保存所有者令牌：它只显示一次，之后无法恢复。",
+      "owner_token_saved": "已保存的所有者令牌",
       "no_links": "未找到链接。",
       "pagination": "第 %d 页，共 %d 页（共 %d 个链接）",
       "total_clicks": "总点击数",
@@ -1297,7 +1320,11 @@
     "error_405_problem": "端点收到的请求方法不是 POST。",
     "error_405_fix": "使用 POST 发送 JSON-RPC 请求。"
   },
-  "update": { "available": "应用的新版本已就绪。", "now": "立即更新", "later": "稍后" },
+  "update": {
+    "available": "应用的新版本已就绪。",
+    "now": "立即更新",
+    "later": "稍后"
+  },
   "pwa": {
     "install_how": "安装方法",
     "offline": "当前处于离线状态。已缓存的页面和资源可能仍可使用。",
@@ -1539,6 +1566,10 @@
     "security_report_ack": {
       "subject": "已收到安全报告 - {tracking_id}",
       "body": "跟踪 ID：{tracking_id}\n状态网址：{status_url}"
+    },
+    "database_recovered": {
+      "subject": "数据库已恢复 - {app_name}",
+      "body": "远程数据库已恢复，且本地镜像已同步。\n\n中断开始时间：{since}\n降级运行时长：{duration}\n已重放写入：{replayed}\n保留远程值的冲突：{conflicts}\n时间：{timestamp}"
     }
   }
 }

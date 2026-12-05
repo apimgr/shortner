@@ -2,6 +2,7 @@ package theme
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -79,20 +80,43 @@ func TestThemePaletteMatchesCSSVariables(t *testing.T) {
 		t.Fatal("read common theme CSS failed")
 	}
 	text := string(css)
-	for _, palette := range []ThemePalette{ThemePaletteDark, ThemePaletteLight} {
+	sections := map[string]string{
+		"dark":  extractCSSBlock(t, text, `:root\s*,\s*html\.theme-dark`),
+		"light": extractCSSBlock(t, text, `html\.theme-light`),
+	}
+	palettes := map[string]ThemePalette{"dark": ThemePaletteDark, "light": ThemePaletteLight}
+	for name, section := range sections {
+		variables := make(map[string]string)
+		for _, declaration := range strings.Split(section, ";") {
+			name, value, ok := strings.Cut(strings.TrimSpace(declaration), ":")
+			if ok && strings.HasPrefix(name, "--") {
+				variables[name] = strings.TrimSpace(value)
+			}
+		}
+		palette := palettes[name]
 		roles := map[string]string{
-			"--color-bg": palette.Background, "--color-fg": palette.Foreground,
+			"--color-bg": palette.Background, "--color-text": palette.Foreground,
 			"--color-primary": palette.Primary, "--color-secondary": palette.Secondary,
 			"--color-accent": palette.Accent, "--color-success": palette.Success,
 			"--color-warning": palette.Warning, "--color-error": palette.Error,
-			"--color-info": palette.Info, "--color-surface": palette.Surface,
-			"--color-bg-alt": palette.SurfaceAlt, "--color-border": palette.Border,
+			"--color-info": palette.Info, "--color-bg-card": palette.Surface,
+			"--color-bg-secondary": palette.SurfaceAlt, "--color-border": palette.Border,
 			"--color-muted": palette.Muted,
 		}
-		for variable, value := range roles {
-			if !strings.Contains(text, variable+": "+value+";") {
-				t.Errorf("CSS does not define %s as its Go palette value", variable)
+		for variable, want := range roles {
+			if got := variables[variable]; got != want {
+				t.Errorf("%s theme CSS %s = %q, want Go palette value %q", name, variable, got, want)
 			}
 		}
 	}
+}
+
+func extractCSSBlock(t *testing.T, text, selector string) string {
+	t.Helper()
+	pattern := regexp.MustCompile(`(?s)` + selector + `\s*\{([^}]*)\}`)
+	match := pattern.FindStringSubmatch(text)
+	if len(match) != 2 {
+		t.Fatalf("CSS block for %s is missing", selector)
+	}
+	return match[1]
 }

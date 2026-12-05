@@ -2,6 +2,8 @@
 
 const CACHE_NAME = "shortner-cache-v__BUILD_STAMP__";
 const CACHE_PREFIX = "shortner-cache-v";
+const GENERATED_CSS = /\/static\/css\/(runtime|swagger-theme|graphql-theme)\.css$/;
+const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const PRECACHE = [
   "/static/css/common.css?v=__BUILD_STAMP__",
   "/static/css/components.css?v=__BUILD_STAMP__",
@@ -89,13 +91,28 @@ function withTimeout(promise, ms) {
   });
 }
 
+// A failed navigation is retried once within the original network budget.
+async function fetchNavigation(request) {
+  const deadline = Date.now() + NAV_TIMEOUT_MS;
+  try {
+    return await withTimeout(fetch(request), NAV_TIMEOUT_MS);
+  } catch (error) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw error;
+    return withTimeout(fetch(request), remaining);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  const scopedPath = url.pathname.startsWith(SCOPE_PATH)
+    ? "/" + url.pathname.slice(SCOPE_PATH.length)
+    : url.pathname;
+  if (request.method !== "GET" || url.origin !== self.location.origin || scopedPath.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(withTimeout(fetch(request), NAV_TIMEOUT_MS).then(async (response) => {
+    event.respondWith(fetchNavigation(request).then(async (response) => {
       if (response.redirected) {
         event.waitUntil(caches.open(CACHE_NAME).then((cache) => deletePageVariants(cache, request)).catch(() => false));
         return response;
@@ -115,7 +132,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/static/")) {
+  if (GENERATED_CSS.test(scopedPath)) {
+    event.respondWith(fetch(request).then(async (response) => {
+      if (!response.ok || response.redirected) return response;
+      event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())).catch(() => false));
+      return response;
+    }).catch(async () => {
+      const cached = await cachedResponse(request);
+      return cached || new Response("", { status: 504, statusText: "Gateway Timeout" });
+    }));
+    return;
+  }
+
+  if (scopedPath.startsWith("/static/")) {
     event.respondWith(cachedResponse(request).then((cached) => cached || fetch(request).then((response) => {
       if (!response.ok || response.redirected) throw new Error("refusing to cache a failed or redirected asset");
       event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())).catch(() => false));

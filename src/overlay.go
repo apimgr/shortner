@@ -122,7 +122,7 @@ func stopOverlays(ref *overlayRef, torManager *tor.Manager, i2pManager *i2p.Mana
 	_ = i2pManager.Close()
 }
 
-func startupURLsForResolver(srv *server.Server, cfg *config.Config, p paths.Paths) []string {
+func startupURLsForResolver(srv *server.Server, cfg *config.Config) []string {
 	var urls []string
 	parts := strings.Split(strings.TrimSpace(cfg.Server.Port), ",")
 	if len(parts) == 2 {
@@ -134,14 +134,6 @@ func startupURLsForResolver(srv *server.Server, cfg *config.Config, p paths.Path
 		}
 	} else if clearnet, ok := srv.BuildStartupURL(""); ok {
 		urls = append(urls, clearnet)
-	}
-	if onion := tor.ReadOnionAddress(p.Data); onion != "" {
-		urls = append(urls, "Tor: http://"+onion)
-	}
-	if cfg.Server.I2P.Enabled {
-		if address := i2p.ReadEepsiteAddress(p.Data); address != "" {
-			urls = append(urls, "I2P: http://"+address)
-		}
 	}
 	return urls
 }

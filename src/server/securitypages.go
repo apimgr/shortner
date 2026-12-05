@@ -4,6 +4,7 @@
 package server
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
 	"os"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/apimgr/shortner/src/apperr"
 	"github.com/apimgr/shortner/src/common/sanitize"
-	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/security"
 )
 
@@ -59,7 +59,7 @@ func (fd *frontendDeps) securityHandler(w http.ResponseWriter, r *http.Request) 
 		ReportURL:      sec.ReportURL,
 		ContactEmail:   fd.securityContactEmail(r),
 		Expires:        fd.securityExpires(),
-		HasPGPKey:      fd.hasPGPKey() && sec.PublishPGPKey,
+		HasPGPKey:      fd.hasPGPKey(),
 		PGPKeyURL:      fd.resolver.BuildURL(r, "/.well-known/pgp-key.asc"),
 		Keyservers:     sec.Keyservers,
 		SecurityTxtURL: fd.resolver.BuildURL(r, "/.well-known/security.txt"),
@@ -97,20 +97,52 @@ func (fd *frontendDeps) securityPolicyHandler(w http.ResponseWriter, r *http.Req
 }
 
 // securityThanksPageData is bound to page/security_thanks.tmpl.
+type securityThanksEntry struct {
+	Credit   string `json:"credit"`
+	Date     string `json:"date"`
+	Severity string `json:"severity"`
+}
+
 type securityThanksPageData struct {
 	Base   PageData
-	Thanks []config.SecurityThanks
+	Thanks []securityThanksEntry
 }
 
 // securityThanksHandler renders the acknowledgments page. Entries are
-// operator-curated in `web.security.thanks`; a researcher who chose not to
-// be credited simply has no entry.
+// sourced from disclosed database rows; reports without credit do not have
+// an entry.
+
 func (fd *frontendDeps) securityThanksHandler(w http.ResponseWriter, r *http.Request) {
+	entries, err := fd.securityThanksEntries(r)
+	if err != nil {
+		sendError(w, r, apperr.New(apperr.CodeServerError))
+		return
+	}
 	data := securityThanksPageData{
 		Base:   fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "security.acknowledgments_title"), fd.cfg.Server.Branding.Description),
-		Thanks: fd.cfg.Web.Security.Thanks,
+		Thanks: entries,
 	}
 	_ = renderPage(w, http.StatusOK, "security_thanks", data)
+}
+
+func (fd *frontendDeps) securityThanksEntries(r *http.Request) (entries []securityThanksEntry, resultErr error) {
+	entries = make([]securityThanksEntry, 0)
+	if fd.store == nil {
+		return entries, nil
+	}
+	rows, err := fd.store.QueryContext(r.Context(), `SELECT credit, disclosed_on, severity FROM security_thanks ORDER BY disclosed_on DESC, tracking_id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
+	for rows.Next() {
+		var entry securityThanksEntry
+		if err := rows.Scan(&entry.Credit, &entry.Date, &entry.Severity); err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
 }
 
 // dpoPageData is bound to page/dpo.tmpl.

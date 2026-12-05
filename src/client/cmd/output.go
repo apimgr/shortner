@@ -166,14 +166,22 @@ func (p *Printer) PrintCreatedLink(created *api.CreatedLink) error {
 	switch p.format {
 	case "csv":
 		row := append(linkRow(created.Link, p.lang), created.OwnerToken)
-		return p.writeCSV(append(append([]string{}, linkHeaders...), "OWNER_TOKEN"), [][]string{row})
+		tokenHeader := "OWNER_TOKEN"
+		if created.OwnerTokenSaved {
+			tokenHeader = "OWNER_TOKEN_SAVED"
+		}
+		return p.writeCSV(append(append([]string{}, linkHeaders...), tokenHeader), [][]string{row})
 	case "plain":
 		if _, err := fmt.Fprintln(p.out, created.ShortURL); err != nil {
 			p.recordWrite(err)
 			return err
 		}
 		if created.OwnerToken != "" {
-			if _, err := fmt.Fprintln(p.out, created.OwnerToken); err != nil {
+			label := "OWNER_TOKEN"
+			if created.OwnerTokenSaved {
+				label = "OWNER_TOKEN_SAVED"
+			}
+			if _, err := fmt.Fprintf(p.out, "%s: %s\n", label, created.OwnerToken); err != nil {
 				p.recordWrite(err)
 				return err
 			}
@@ -187,12 +195,16 @@ func (p *Printer) PrintCreatedLink(created *api.CreatedLink) error {
 			{i18n.Translate(p.lang, "client.table.expires"), linkRow(created.Link, p.lang)[4]},
 		}
 		if created.OwnerToken != "" {
-			rows = append(rows, [2]string{i18n.Translate(p.lang, "client.table.owner_token"), created.OwnerToken})
+			label := "client.table.owner_token"
+			if created.OwnerTokenSaved {
+				label = "client.table.owner_token_saved"
+			}
+			rows = append(rows, [2]string{i18n.Translate(p.lang, label), created.OwnerToken})
 		}
 		if err := p.writeKeyValue(rows); err != nil {
 			return err
 		}
-		if created.OwnerToken != "" && !p.quiet {
+		if created.OwnerToken != "" && !created.OwnerTokenSaved && !p.quiet {
 			p.Message("")
 			p.Message("%s", i18n.Translate(p.lang, "client.table.owner_token_once"))
 		}

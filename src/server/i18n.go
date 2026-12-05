@@ -115,6 +115,7 @@ func tf(r *http.Request, key string, args map[string]string) string {
 // {{tf .Base.Lang "key" "token" value}}, and {{tp .Base.Lang "key" count}}.
 var templateFuncs = map[string]any{
 	"path": func(value string) string { return normalizeURLPath(value) },
+	"href": func(value string) string { return value },
 	"asset": func(value, stamp string) string {
 		return assetWithBaseURL("/", value, stamp)
 	},

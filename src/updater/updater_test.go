@@ -17,6 +17,19 @@ import (
 	"time"
 )
 
+func cleanupPendingTestBinary(t *testing.T) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, path := range []string{pendingPath(binary), binary + ".previous", binary + ".failed", binary + ".candidate-failed"} {
+			_ = os.Remove(path)
+		}
+	})
+}
+
 // ago returns a UTC timestamp days in the past, for defer-window tests.
 func ago(days int) time.Time {
 	return time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
@@ -32,13 +45,6 @@ func TestValidBranch(t *testing.T) {
 		if ValidBranch(name) {
 			t.Errorf("ValidBranch(%q) = true, want false", name)
 		}
-	}
-}
-
-func TestWindowsCleanupWarningUsesResolvedLanguage(t *testing.T) {
-	warning := windowsCleanupWarningText("shortner", "shortner.old", "access denied", "es")
-	if !strings.Contains(warning, "advertencia:") || !strings.Contains(warning, "shortner.old") {
-		t.Fatalf("windowsCleanupWarningText() = %q, want localized warning and file path", warning)
 	}
 }
 
@@ -381,6 +387,7 @@ func TestDoUpdateWithoutPlatformAsset(t *testing.T) {
 }
 
 func TestStageAndApplyUpdateVerifiesOfficialRelease(t *testing.T) {
+	cleanupPendingTestBinary(t)
 	payload := []byte("verified staged release")
 	sum := sha256.Sum256(payload)
 	digest := hex.EncodeToString(sum[:])
@@ -433,8 +440,8 @@ func TestStageAndApplyUpdateVerifiesOfficialRelease(t *testing.T) {
 	if _, err := os.Stat(stagedPath); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("staged binary remains after apply: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dataDir, "update", "rollback", rollbackMetadataName)); err != nil {
-		t.Errorf("rollback snapshot is missing after apply: %v", err)
+	if !HasPendingUpdate("v2.0.0") {
+		t.Error("pending readiness record is missing after apply")
 	}
 	state := LoadState(StatePath(dataDir))
 	if state.PendingInstalledVersion != "v2.0.0" || state.PendingPreviousVersion != "v1.0.0" {
@@ -474,6 +481,7 @@ func TestApplyStagedSurfacesReplaceAndRestartFailures(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			cleanupPendingTestBinary(t)
 			dataDir := t.TempDir()
 			updateDir := filepath.Join(dataDir, "update")
 			if err := os.MkdirAll(updateDir, 0o700); err != nil {
@@ -519,15 +527,18 @@ func TestApplyStagedSurfacesReplaceAndRestartFailures(t *testing.T) {
 				t.Errorf("staged binary remains after failure: %v", err)
 			}
 			if tt.restartErr != nil {
-				if _, err := os.Stat(filepath.Join(updateDir, "rollback", rollbackMetadataName)); err != nil {
-					t.Errorf("rollback snapshot is missing after restart failure: %v", err)
+				if !HasAnyPendingUpdate() {
+					t.Error("pending readiness record is missing after restart failure")
 				}
 			} else if _, err := os.Stat(updateDir); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("staging directory remains after replacement failure: %v", err)
 			}
 			state := LoadState(StatePath(dataDir))
-			if state.PendingInstalledVersion != "" || state.PendingPreviousVersion != "" {
-				t.Errorf("failure left pending installed update state: %+v", state)
+			if tt.restartErr == nil && (state.PendingInstalledVersion != "" || state.PendingPreviousVersion != "") {
+				t.Errorf("replacement failure left pending installed state: %+v", state)
+			}
+			if tt.restartErr != nil && (state.PendingInstalledVersion != "v2.0.0" || state.PendingPreviousVersion != "v1.0.0") {
+				t.Errorf("restart failure lost pending installed state: %+v", state)
 			}
 		})
 	}
@@ -586,36 +597,6 @@ func TestVerifiedStagedCopyRejectsSizeMismatch(t *testing.T) {
 	}
 	if _, err := verifiedStagedCopy(stagedPath, dir, hex.EncodeToString(sum[:]), maxUpdateBinarySize+1); err == nil {
 		t.Fatal("verifiedStagedCopy() accepted a release size above the hard limit")
-	}
-}
-
-func TestSnapshotRollbackStoresVerifiedBinaryMetadata(t *testing.T) {
-	root := t.TempDir()
-	binary := filepath.Join(root, "shortner")
-	content := []byte("previous executable bytes")
-	if err := os.WriteFile(binary, content, 0o751); err != nil {
-		t.Fatal(err)
-	}
-	dataDir := filepath.Join(root, "data")
-	if err := SnapshotRollback(binary, dataDir, "1.2.3"); err != nil {
-		t.Fatalf("SnapshotRollback() error = %v", err)
-	}
-	rollbackDir := filepath.Join(dataDir, "update", "rollback")
-	metadata, err := readRollbackMetadata(filepath.Join(rollbackDir, rollbackMetadataName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if metadata.Version != "1.2.3" || metadata.GOOS != runtime.GOOS || metadata.GOARCH != runtime.GOARCH {
-		t.Fatalf("rollback metadata = %+v", metadata)
-	}
-	if err := verifyRollbackBinary(filepath.Join(rollbackDir, repoName), metadata); err != nil {
-		t.Fatalf("verifyRollbackBinary() error = %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(rollbackDir, repoName), []byte("tampered"), 0o751); err != nil {
-		t.Fatal(err)
-	}
-	if err := verifyRollbackBinary(filepath.Join(rollbackDir, repoName), metadata); err == nil {
-		t.Fatal("verifyRollbackBinary() accepted a modified rollback binary")
 	}
 }
 

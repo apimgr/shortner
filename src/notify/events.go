@@ -21,6 +21,7 @@ const (
 	EventSchedulerError       = "scheduler_error"
 	EventDiskLow              = "disk_low"
 	EventDatabaseError        = "database_error"
+	EventDatabaseRecovered    = "database_recovered"
 	EventMaintenanceRecovered = "maintenance_recovered"
 	EventUpdateAvailable      = "update_available"
 	EventUpdateInstalled      = "update_installed"
@@ -79,6 +80,7 @@ var eventVariables = map[string][]string{
 	EventSchedulerError:       {"task_name", "error", "next_run"},
 	EventDiskLow:              {"path", "used_percent", "free_bytes"},
 	EventDatabaseError:        {"since", "error"},
+	EventDatabaseRecovered:    {"since", "duration", "replayed", "conflicts"},
 	EventMaintenanceRecovered: {"recovery_time", "status"},
 	// AI.md PART 17 "Sane Defaults": update_available "Includes current
 	// version, new version, and channel"; update_installed "Includes
@@ -147,6 +149,8 @@ func EventEnabled(ev config.EmailEvents, event string) bool {
 	case EventDiskLow:
 		return true
 	case EventDatabaseError:
+		return true
+	case EventDatabaseRecovered:
 		return true
 	default:
 		return false

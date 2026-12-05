@@ -21,7 +21,7 @@ func (s *Server) startBrandingConfigWatcher(configPath, dbPath string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.brandingWatcherCancel = cancel
 	s.brandingWatcherDone = make(chan struct{})
-	initialSignature := brandingConfigSignature(configPath)
+	initialSignature := brandingConfigSignature(configPath, s.dataDir)
 	go func() {
 		defer close(s.brandingWatcherDone)
 		lastSignature := initialSignature
@@ -34,7 +34,7 @@ func (s *Server) startBrandingConfigWatcher(configPath, dbPath string) {
 				return
 			case <-ticker.C:
 			}
-			signature := brandingConfigSignature(configPath)
+			signature := brandingConfigSignature(configPath, s.dataDir)
 			if signature == lastSignature || signature == lastFailed {
 				continue
 			}
@@ -175,11 +175,11 @@ func (s *Server) logBrandingConfigWarning(message string) {
 	})
 }
 
-func brandingConfigSignature(configPath string) string {
+func brandingConfigSignature(configPath, dataDir string) string {
 	h := fnv.New64a()
 	paths := []string{configPath}
 	paths = append(paths, filepath.Join(filepath.Dir(configPath), "secrets.yml"))
-	dropDir := filepath.Join(filepath.Dir(configPath), "yaml.d")
+	dropDir := filepath.Join(filepath.Dir(configPath), "server.d")
 	entries, err := os.ReadDir(dropDir)
 	if err == nil {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
@@ -190,7 +190,7 @@ func brandingConfigSignature(configPath string) string {
 			paths = append(paths, filepath.Join(dropDir, entry.Name()))
 		}
 	}
-	assetsDir := filepath.Join(filepath.Dir(configPath), "assets")
+	assetsDir := filepath.Join(dataDir, "assets")
 	_ = filepath.WalkDir(assetsDir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return nil

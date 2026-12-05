@@ -4,7 +4,9 @@
 package terminal
 
 import (
+	"context"
 	"os"
+	"sync/atomic"
 
 	"golang.org/x/term"
 )
@@ -37,10 +39,31 @@ type TerminalSize struct {
 	Mode SizeMode
 }
 
+var terminalCols atomic.Int64
+var terminalRows atomic.Int64
+
+// StartResizeWatcher records the initial terminal size and tracks later
+// changes until ctx is canceled.
+func StartResizeWatcher(ctx context.Context) {
+	updateTerminalSize()
+	go watchTerminalSize(ctx)
+}
+
+func updateTerminalSize() {
+	cols, rows, err := term.GetSize(int(os.Stdout.Fd()))
+	if err == nil && cols > 0 && rows > 0 {
+		terminalCols.Store(int64(cols))
+		terminalRows.Store(int64(rows))
+	}
+}
+
 // GetTerminalSize returns the current terminal size and breakpoint,
 // falling back to 80x24 when the size cannot be determined (no TTY).
 func GetTerminalSize() TerminalSize {
-	cols, rows, _ := term.GetSize(int(os.Stdout.Fd()))
+	cols, rows := int(terminalCols.Load()), int(terminalRows.Load())
+	if cols == 0 || rows == 0 {
+		cols, rows, _ = term.GetSize(int(os.Stdout.Fd()))
+	}
 	if cols == 0 {
 		cols = 80
 	}
@@ -74,10 +97,6 @@ func calculateMode(cols, rows int) SizeMode {
 		return SizeModeMassive
 	}
 }
-
-// ShowASCIIArt reports whether the current size mode is large enough for
-// ASCII art banners.
-func (s SizeMode) ShowASCIIArt() bool { return s >= SizeModeStandard }
 
 // ShowBorders reports whether the current size mode is large enough for
 // box-drawing borders.

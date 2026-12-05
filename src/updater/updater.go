@@ -294,8 +294,8 @@ func DoUpdate(ctx context.Context, release *Release, outputLanguage ...string) (
 	return doUpdate(ctx, release, "", "", false, outputLanguage...)
 }
 
-// DoUpdateWithRollback verifies and installs a manual update after creating
-// the protected rollback snapshot required by AI.md PART 22.
+// DoUpdateWithRollback verifies and installs a manual update after preserving
+// the current executable and pending readiness record required by PART 22.
 func DoUpdateWithRollback(ctx context.Context, release *Release, dataDir, currentVersion string, outputLanguage ...string) (returnErr error) {
 	if strings.TrimSpace(dataDir) == "" || strings.TrimSpace(currentVersion) == "" {
 		return errors.New("updater: rollback data directory and current version are required")
@@ -367,29 +367,87 @@ func doUpdate(ctx context.Context, release *Release, dataDir, currentVersion str
 	if err != nil {
 		return fmt.Errorf("updater: resolve symlinks: %w", err)
 	}
+	protectedCopy, err := verifiedStagedCopy(tmpPath, filepath.Dir(currentPath), expectedHash, expectedSize)
+	if err != nil {
+		return fmt.Errorf("updater: stage verified binary beside install: %w", err)
+	}
+	defer func() {
+		if err := os.Remove(protectedCopy); err != nil && !errors.Is(err, os.ErrNotExist) {
+			returnErr = errors.Join(returnErr, fmt.Errorf("updater: remove protected update staging file: %w", err))
+		}
+	}()
 	if snapshot {
-		if err := SnapshotRollback(currentPath, dataDir, currentVersion); err != nil {
-			return fmt.Errorf("updater: snapshot current binary for rollback: %w", err)
+		if err := PreparePendingUpdate(currentPath, dataDir, currentVersion, release.Version()); err != nil {
+			return fmt.Errorf("updater: prepare pending update: %w", err)
+		}
+		if err := WriteUpdateAttempt(dataDir, release.Version()); err != nil {
+			_ = os.Remove(pendingPath(currentPath))
+			_ = os.Remove(currentPath + ".previous")
+			return fmt.Errorf("updater: write update attempt marker: %w", err)
 		}
 	}
-
-	return replaceBinary(currentPath, tmpPath, lang)
-}
-
-func windowsCleanupWarningText(binaryName, path, err, lang string) string {
-	return i18n.TranslateFormat(lang, "cli.update.windows_cleanup_warning", map[string]string{
-		"binary_name": binaryName,
-		"path":        path,
-		"error":       err,
-	})
+	serviceStopped := false
+	if snapshot && WindowsServiceInstall() {
+		if err := StopUpdateService(); err != nil {
+			if snapshot {
+				_ = os.Remove(pendingPath(currentPath))
+				_ = os.Remove(currentPath + ".previous")
+				_ = os.Remove(updateMarker(dataDir, release.Version(), ".attempt"))
+			}
+			return fmt.Errorf("updater: stop Windows service before replacement: %w", err)
+		}
+		serviceStopped = true
+	}
+	if err := replaceBinary(currentPath, protectedCopy, lang); err != nil {
+		if snapshot {
+			_ = os.Remove(pendingPath(currentPath))
+			_ = os.Remove(currentPath + ".previous")
+			_ = os.Remove(updateMarker(dataDir, release.Version(), ".attempt"))
+		}
+		if serviceStopped {
+			if startErr := StartUpdateService(); startErr != nil {
+				return errors.Join(err, fmt.Errorf("updater: restart Windows service after failed replacement: %w", startErr))
+			}
+		}
+		return err
+	}
+	if snapshot {
+		state := LoadState(StatePath(dataDir))
+		state.PendingPreviousVersion = currentVersion
+		state.PendingInstalledVersion = release.Version()
+		if err := SaveState(StatePath(dataDir), state); err != nil {
+			if serviceStopped {
+				if startErr := StartUpdateService(); startErr != nil {
+					return errors.Join(fmt.Errorf("updater: record pending installed version: %w", err), fmt.Errorf("updater: restart Windows service: %w", startErr))
+				}
+			}
+			return fmt.Errorf("updater: record pending installed version: %w", err)
+		}
+	}
+	return nil
 }
 
 func createUpdateTempDir() (string, error) {
-	base := filepath.Join(os.TempDir(), repoOwner)
-	if err := os.MkdirAll(base, 0o700); err != nil {
+	tmpRoot := os.Getenv("TMPDIR")
+	if tmpRoot == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("updater: resolve home directory for temp files: %w", err)
+		}
+		tmpRoot = filepath.Join(home, ".local", "tmp")
+	}
+	tempRoot := filepath.Join(tmpRoot, repoOwner)
+	if err := os.MkdirAll(tempRoot, 0o700); err != nil {
 		return "", fmt.Errorf("updater: create temp root: %w", err)
 	}
-	dir, err := os.MkdirTemp(base, repoName+"-")
+	info, err := os.Lstat(tempRoot)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("updater: project temp root is missing or unsafe")
+	}
+	if err := os.Chmod(tempRoot, 0o700); err != nil {
+		return "", fmt.Errorf("updater: secure project temp root: %w", err)
+	}
+	dir, err := os.MkdirTemp(tempRoot, repoName+"-")
 	if err != nil {
 		return "", fmt.Errorf("updater: create temp directory: %w", err)
 	}
@@ -400,6 +458,9 @@ func createUpdateTempDir() (string, error) {
 // replacing the running executable. The service account may write this
 // directory; root must independently fetch the official checksum before use.
 func StageUpdate(ctx context.Context, release *Release, dataDir string) error {
+	if HasAnyPendingUpdate() {
+		return errors.New("updater: cannot stage a new version while a prior update is pending")
+	}
 	assetName := BinaryName()
 	downloadURL, expectedSize, err := binaryAsset(release, assetName)
 	if err != nil {
@@ -523,17 +584,32 @@ func ApplyStaged(ctx context.Context, dataDir, currentVersion, branch string, bu
 		state.PendingPreviousVersion = ""
 		_ = SaveState(statePath, state)
 	}
-	if err := SnapshotRollback(currentPath, dataDir, currentVersion); err != nil {
+	if err := PreparePendingUpdate(currentPath, dataDir, currentVersion, release.Version()); err != nil {
 		clearPending()
-		return fmt.Errorf("updater: snapshot current binary for rollback: %w", err)
+		return fmt.Errorf("updater: prepare pending update: %w", err)
 	}
 	if err := replaceStagedBinary(currentPath, verifiedPath, lang); err != nil {
 		clearPending()
+		_ = os.Remove(pendingPath(currentPath))
+		_ = os.Remove(currentPath + ".previous")
 		return fail(err)
 	}
+	oldAttempt := os.Getenv(updateAttemptEnvironment())
+	if err := os.Setenv(updateAttemptEnvironment(), release.Version()); err != nil {
+		return fmt.Errorf("updater: set update attempt marker: %w", err)
+	}
 	if err := restartStagedBinary(); err != nil {
-		clearPending()
+		if oldAttempt == "" {
+			_ = os.Unsetenv(updateAttemptEnvironment())
+		} else {
+			_ = os.Setenv(updateAttemptEnvironment(), oldAttempt)
+		}
 		return err
+	}
+	if oldAttempt == "" {
+		_ = os.Unsetenv(updateAttemptEnvironment())
+	} else {
+		_ = os.Setenv(updateAttemptEnvironment(), oldAttempt)
 	}
 	return nil
 }

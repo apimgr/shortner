@@ -21,6 +21,8 @@ server-side click records for operator investigations, not public statistics.
 
 - Anonymous link creation — no account required
 - Owner tokens for managing links after creation
+- First-start operator token shown once after the startup banner and stored in
+  the private `secrets.yml`
 - Linked tokens for integrations, with browser restore and management at
   `/server/preferences/tokens`
 - Cookie-only guest preferences with cross-device export/import at
@@ -163,10 +165,18 @@ curl -q -LSsf https://github.com/apimgr/shortner/releases/latest/download/shortn
 | `--token` | owner/API token |
 | `--output` | output format (`table`, `json`, etc.) |
 
+When `--server` is omitted, the client checks `SHORTNER_SERVER_PRIMARY`,
+`DOMAIN` with optional `PORT`, the saved `server.primary`, and the embedded
+official site in that order. Each URL must identify this Shortner server
+through `/api/autodiscover`. If none works, an interactive client opens setup;
+noninteractive commands report the sources they tried. A validated `--server`
+value is saved only when the saved server is empty or invalid.
+
 ## Configuration
 
 Shortner auto-creates `server.yml` with sane defaults on first run and keeps
-generated credentials in the private `secrets.yml`. Optional `server.d/`
+generated credentials in the private `secrets.yml`. The newly generated
+operator token is printed once after the startup banner. Optional `server.d/`
 drop-ins split larger configurations. Key flags (see `shortner --help`):
 
 | Flag | Description |

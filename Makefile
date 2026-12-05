@@ -67,7 +67,7 @@ PLATFORMS ?= linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,win
 REGISTRY ?= $(shell printf '%s' 'ghcr.io/$(PROJECT_ORG)/$(INTERNAL_NAME)' | tr '[:upper:]' '[:lower:]')
 
 # Resource limits for build containers
-DOCKER_MEM  ?= 4g
+DOCKER_MEM  ?= 8g
 DOCKER_CPUS ?= 2
 
 # CPU weight under contention (Docker's default is 1024): a build never starves the host's other work
@@ -75,6 +75,8 @@ DOCKER_CPU_SHARES ?= 256
 
 # Hard ceiling in seconds for ONE container run, so a hung step can never hold a container for hours (raise it for a very long cross-compile)
 DOCKER_TIMEOUT ?= 3600
+TEST_NETWORK ?= $(PROJECT_NAME)-test-net
+export TEST_NETWORK
 
 # GO_DOCKER_RUN: shared docker run prefix (no image) so targets can add mounts before the image
 # --rm: never leave an exited container behind; --no-healthcheck: the toolchain image's service HEALTHCHECK must not poll a one-shot build container;
@@ -103,11 +105,12 @@ GO_DOCKER := $(GO_DOCKER_RUN) casjaysdev/go:latest
 # =============================================================================
 # Debug build: symbols and DWARF kept, optimizer and inlining off (-N -l), no -trimpath, so a debugger or a stack trace shows real source lines
 build: clean
-	@mkdir -p $(BINDIR) $(GO_CACHE) $(GO_BUILD)
+	@mkdir -p $(BINDIR) $(GO_CACHE) $(GO_BUILD) $(PROJECT_TMP_DIR)/runs
 	@echo "Building debug binaries, version $(VERSION)..."
 
 	# Tidy, download, local build and every platform in ONE container (one sh -c loop, never a container per platform)
-	@$(GO_DOCKER_RUN) -e BUILD_LDFLAGS="$(DEBUG_LDFLAGS)" -e BUILD_GCFLAGS="$(DEBUG_GCFLAGS)" casjaysdev/go:latest sh -c ' \
+	@set -eu; RUN_DIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-build-XXXXXX"); trap 'rm -r -- "$$RUN_DIR"' EXIT INT TERM; \
+	$(GO_DOCKER_RUN) -e GOTMPDIR="$$RUN_DIR" -e BUILD_LDFLAGS="$(DEBUG_LDFLAGS)" -e BUILD_GCFLAGS="$(DEBUG_GCFLAGS)" casjaysdev/go:latest sh -c ' \
 		set -e; \
 		go mod tidy; \
 		go mod download; \
@@ -139,12 +142,13 @@ build: clean
 # Builds only: it never tags, pushes or publishes (CI/CD tags, builds and publishes the release)
 # Production build: stripped (-s -w), -trimpath, optimized, version info embedded
 release:
-	@mkdir -p $(RELDIR) $(GO_CACHE) $(GO_BUILD)
+	@mkdir -p $(RELDIR) $(GO_CACHE) $(GO_BUILD) $(PROJECT_TMP_DIR)/runs
 	@if [ -d "$(RELDIR)" ]; then find "$(RELDIR)" -mindepth 1 -maxdepth 1 -exec rm -r -- {} +; fi
 	@echo "Building production binaries, version $(VERSION)..."
 
 	# Tidy, download and every platform in ONE container
-	@$(GO_DOCKER_RUN) -e BUILD_LDFLAGS="$(LDFLAGS)" casjaysdev/go:latest sh -c ' \
+	@set -eu; RUN_DIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-release-XXXXXX"); trap 'rm -r -- "$$RUN_DIR"' EXIT INT TERM; \
+	$(GO_DOCKER_RUN) -e GOTMPDIR="$$RUN_DIR" -e BUILD_LDFLAGS="$(LDFLAGS)" casjaysdev/go:latest sh -c ' \
 		set -e; \
 		go mod tidy; \
 		go mod download; \
@@ -203,40 +207,51 @@ docker:
 		-t $(REGISTRY):latest \
 		.
 
+	@timeout -k 30 $(DOCKER_TIMEOUT) bash docker/verify-image.sh $(REGISTRY):$(VERSION)
 	@echo "Docker build complete: $(REGISTRY):$(VERSION)"
 
 # =============================================================================
 # TEST - Run all tests with coverage enforcement (via Docker)
 # =============================================================================
-ifeq ($(INCUS_TESTS),1)
-test:
-	@bash tests/incus.sh all
-else
 test:
 	@mkdir -p $(PROJECT_TMP_DIR)/runs $(GO_CACHE) $(GO_BUILD)
-	@echo "Running tests with coverage..."
-	@$(GO_DOCKER) sh -c " \
-		mkdir -p \"$(PROJECT_TMP_DIR)/runs\" && \
-		COVDIR=\$$(mktemp -d \"$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-XXXXXX\") && \
-		trap 'if [ -d "\$$COVDIR" ]; then rm -r -- "\$$COVDIR"; fi' EXIT && \
-		go mod download && \
-		go run ./src/api-spec-check && \
-		go vet ./... && \
-		staticcheck ./... && \
-		govulncheck ./... && \
-		if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi && \
-		mkdir -p \$$COVDIR/data && \
-		TMPDIR=\$$COVDIR go test -v -cover ./... -args -test.gocoverdir=\$$COVDIR/data && \
-		go tool covdata textfmt -i=\$$COVDIR/data -o=\$$COVDIR/coverage.out && \
-		COVERAGE=\$$(go tool cover -func=\$$COVDIR/coverage.out | grep '^total:' | awk '{print \$$3}' | sed 's/%//') && \
-		echo \"Coverage: \$$COVERAGE%\" && \
-		if [ \$$(echo \"\$$COVERAGE < 60\" | bc -l) -eq 1 ]; then \
-			echo \"ERROR: Coverage is \$$COVERAGE%, must be >= 60%\"; exit 1; \
-		fi && \
-		echo \"Tests complete - Coverage: \$$COVERAGE% (>= 60% required) ✓\""
-	@echo "Running the binary checks (start, --help, --version, CLI)..."
-	@./tests/run_tests.sh
-endif
+	@set -eu; \
+		network_created=0; \
+		if ! docker network inspect "$(TEST_NETWORK)" >/dev/null 2>&1; then \
+			docker network create --driver bridge "$(TEST_NETWORK)" >/dev/null; \
+			network_created=1; \
+		fi; \
+		cleanup_test_network() { if [ "$$network_created" -eq 1 ]; then docker network rm "$(TEST_NETWORK)" >/dev/null; fi; }; \
+		trap cleanup_test_network EXIT; \
+		trap 'exit 130' INT; \
+		trap 'exit 143' TERM; \
+		echo "Running tests with coverage..."; \
+		$(GO_DOCKER_RUN) --network "$(TEST_NETWORK)" casjaysdev/go:latest sh -c ' \
+			set -eu; \
+			mkdir -p "$(PROJECT_TMP_DIR)/runs"; \
+			COVDIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/$(INTERNAL_NAME)-XXXXXX"); \
+			export GOTMPDIR="$$COVDIR"; \
+			cleanup_test_dirs() { if [ -d "$$COVDIR" ]; then rm -r -- "$$COVDIR"; fi; }; \
+			trap cleanup_test_dirs EXIT; \
+			trap "exit 130" INT; \
+			trap "exit 143" TERM; \
+			go mod download && \
+			go run ./src/api-spec-check && \
+			go vet ./... && \
+			staticcheck ./... && \
+			govulncheck ./... && \
+			if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh && shfmt -d -i 2 -ci tests/*.sh; fi && \
+			mkdir -p "$$COVDIR/data" && \
+			TMPDIR="$$COVDIR" go test -v -cover ./... -args -test.gocoverdir="$$COVDIR/data" && \
+			go tool covdata textfmt -i="$$COVDIR/data" -o="$$COVDIR/coverage.out" && \
+			COVERAGE=$$(go tool cover -func="$$COVDIR/coverage.out" | grep "^total:" | awk "{print \$$3}" | sed "s/%//") && \
+			echo "Coverage: $$COVERAGE%" && \
+			if [ $$(echo "$$COVERAGE < 60" | bc -l) -eq 1 ]; then \
+				echo "ERROR: Coverage is $$COVERAGE%, must be >= 60%"; exit 1; \
+			fi && \
+			echo "Tests complete - Coverage: $$COVERAGE% (>= 60% required) ✓"'; \
+		echo "Running the binary checks (start, --help, --version, CLI)..."; \
+		./tests/run_tests.sh
 
 # =============================================================================
 # Coverage gates:
@@ -260,7 +275,7 @@ clean:
 help:
 	@echo "Targets:"
 	@echo "  build    Debug binaries for all platforms to $(BINDIR)/"
-	@echo "  test     Lint, vulnerability scan, unit tests, and binary checks (INCUS_TESTS=1 selects Incus only)"
+	@echo "  test     Lint, vulnerability scan, unit tests, and Docker binary checks"
 	@echo "  release  Production binaries for all platforms, source archive and checksums to $(RELDIR)/"
 	@echo "  docker   Container image for the host platform (no push)"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"

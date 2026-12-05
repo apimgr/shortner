@@ -14,7 +14,7 @@
 - Keep command-line parsing, validation, help, color, language, and NO_COLOR behavior aligned with AI.md.
 - Direct screen-reader users to line-oriented CLI commands; the full-screen TUI redraws and is not the accessible path.
 - Treat recognized command names as commands; unmatched first words remain bare search input where supported, and `-- <term>` explicitly forces a search term.
-- Resolve `{PROJECT_NAME}_SERVER_PRIMARY` before generic `DOMAIN`/`PORT`; check every candidate with `/api/autodiscover`, and never save either environment source.
+- Resolve `{PROJECT_NAME}_SERVER_PRIMARY` before generic `DOMAIN`/`PORT`; check every candidate with `/api/autodiscover`, and never save either environment source. If no embedded `OfficialSite` exists or any default candidate fails, interactive use opens the setup wizard when no candidate works; noninteractive use reports setup instructions.
 - Explain the canonical server update branch setting accurately; it is server configuration and does not alter the client's server-following update channel.
 - Warn about server/CLI version incompatibility only when their major versions differ; minor and patch differences are compatible.
 - Keep the rolling devel platform-binary artifacts in the standalone `devel.yml` workflow; the `:devel` container image is built only by the Docker workflow.

@@ -68,7 +68,7 @@ type Options struct {
 	// logged, and never written into the archive.
 	Encrypt  bool
 	Password string
-	// Compliance mirrors server.compliance.enabled and hard-blocks
+	// Compliance is true when any server.compliance standard is enabled and hard-blocks
 	// unencrypted backups.
 	Compliance bool
 

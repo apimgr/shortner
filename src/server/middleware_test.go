@@ -169,7 +169,7 @@ func TestURLNormalizeMiddlewareKeepsRootAndFileLike(t *testing.T) {
 
 func TestCSRFMiddlewareIssuesCookieOnGET(t *testing.T) {
 	d := testDeps(t)
-	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token", TokenLength: 16}
+	d.csrf = config.CSRF{Enabled: true}
 
 	h := d.csrfMiddleware(okHandler())
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -193,7 +193,7 @@ func TestCSRFMiddlewareIssuesCookieOnGET(t *testing.T) {
 
 func TestCSRFMiddlewareReplacesCookieWhenOwnerChanges(t *testing.T) {
 	d := testDeps(t)
-	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token", TokenLength: 16}
+	d.csrf = config.CSRF{Enabled: true}
 	current, _ := d.secretKeys.CSRFKeys()
 	old := signCSRFCookie(current, "", make([]byte, 32))
 	req := httptest.NewRequest(http.MethodGet, "/server/preferences/tokens", nil)
@@ -214,7 +214,7 @@ func TestCSRFMiddlewareReplacesCookieWhenOwnerChanges(t *testing.T) {
 
 func TestCSRFMiddlewareBlocksPostWithoutToken(t *testing.T) {
 	d := testDeps(t)
-	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token", TokenLength: 16}
+	d.csrf = config.CSRF{Enabled: true}
 
 	h := d.csrfMiddleware(okHandler())
 	req := httptest.NewRequest(http.MethodPost, "/server/consent", nil)
@@ -228,7 +228,7 @@ func TestCSRFMiddlewareBlocksPostWithoutToken(t *testing.T) {
 
 func TestCSRFMiddlewareAllowsMatchingCookieAndHeader(t *testing.T) {
 	d := testDeps(t)
-	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token", TokenLength: 16}
+	d.csrf = config.CSRF{Enabled: true}
 
 	h := d.csrfMiddleware(okHandler())
 	req := httptest.NewRequest(http.MethodPost, "/server/consent", nil)
@@ -248,7 +248,7 @@ func TestCSRFMiddlewareAllowsMatchingCookieAndHeader(t *testing.T) {
 
 func TestCSRFMiddlewareBindsTokenToOwnerCookie(t *testing.T) {
 	d := testDeps(t)
-	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token"}
+	d.csrf = config.CSRF{Enabled: true}
 	current, _ := d.secretKeys.CSRFKeys()
 	csrfToken := signCSRFCookie(current, "own_first", make([]byte, 32))
 	req := httptest.NewRequest(http.MethodPost, "/server/consent", nil)
@@ -264,7 +264,7 @@ func TestCSRFMiddlewareBindsTokenToOwnerCookie(t *testing.T) {
 
 func TestCSRFMiddlewareBypassesBearerAuth(t *testing.T) {
 	d := testDeps(t)
-	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token", TokenLength: 16}
+	d.csrf = config.CSRF{Enabled: true}
 
 	h := d.csrfMiddleware(okHandler())
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/links", nil)

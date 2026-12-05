@@ -1,9 +1,9 @@
 {{define "content"}}{{$lang := .Base.Lang}}
-<article class="privacy-policy">
+<article>
 <header class="page-header"><h1 class="page-title">{{t $lang "privacy.title"}}</h1><p class="page-lead">{{.Base.Description}}</p></header>
-<p class="last-updated">{{t $lang "privacy.last_updated"}}: {{.Base.BuildDateTime}}</p>
+<p>{{t $lang "privacy.last_updated"}}: {{.Base.BuildDateTime}}</p>
 
-<section class="section-card privacy-summary" id="summary" aria-labelledby="privacy-summary-title"><h2 class="section-card-title" id="privacy-summary-title">{{t $lang "privacy.summary"}}</h2>
+<section class="section-card" id="summary" aria-labelledby="privacy-summary-title"><h2 class="section-card-title" id="privacy-summary-title">{{t $lang "privacy.summary"}}</h2>
 <ul><li>{{if .StoredOnServer}}{{t $lang "privacy.all_data_stored"}}{{else}}{{t $lang "privacy.third_party_services"}}{{end}}</li>
 {{if .Sold}}<li>{{t $lang "privacy.data_sale_body"}} <a href="#ccpa-opt-out">{{t $lang "privacy.right_cookie_control"}}</a></li>{{else}}<li>{{t $lang "privacy.never_sell"}}</li>{{end}}
 <li>{{t $lang "privacy.you_control"}}</li></ul></section>
@@ -26,7 +26,7 @@
 {{if .Sharing}}<ul>{{range .Sharing}}<li><strong>{{.Condition}}</strong>: {{.When}} — {{.Data}}</li>{{end}}</ul>{{else}}<p>{{t $lang "privacy.no_third_party"}}</p>{{end}}
 </section>
 
-<section class="section-card" id="cookies" aria-labelledby="privacy-cookies">
+<section class="section-card" id="cookie-preferences" aria-labelledby="privacy-cookies">
 <h2 class="section-card-title" id="privacy-cookies">{{t $lang "privacy.cookie_policy"}}</h2>
 <ul>
 {{if .CookieEssentialEnabled}}<li><strong>{{t $lang "cookie_consent.essential"}}</strong> &mdash; {{.CookieEssentialDescription}}</li>{{end}}
@@ -37,16 +37,16 @@
 <div class="cookie-buttons">
 <form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
-<input type="hidden" name="decision" value="decline">
-<button type="submit" class="btn-decline">{{.Base.ConsentDeclineLabel}}</button>
+<input type="hidden" name="choice" value="decline">
+<button type="submit" class="btn btn-secondary btn-sm">{{.Base.ConsentDeclineLabel}}</button>
 </form>
 <form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
-<input type="hidden" name="decision" value="accept">
-<button type="submit" class="btn-accept">{{.Base.ConsentAcceptLabel}}</button>
+<input type="hidden" name="choice" value="accept">
+<button type="submit" class="btn btn-primary btn-sm">{{.Base.ConsentAcceptLabel}}</button>
 </form>
 </div>
-<button type="button" class="btn btn-secondary" data-action="cookie-preferences">{{t $lang "privacy.manage_cookies"}}</button>
+<a href="{{path "/server/privacy#cookie-preferences"}}" class="policy-link" data-js-cookie-preferences>{{t $lang "privacy.manage_cookies"}}</a>
 </section>
 
 {{if .Sold}}
@@ -59,7 +59,7 @@
 
 {{if .ThirdPartyServices}}
 <section class="section-card" aria-labelledby="privacy-third-party"><h2 class="section-card-title" id="privacy-third-party">{{t $lang "privacy.third_party_services"}}</h2>
-<div class="table-wrapper" role="region" tabindex="0" aria-labelledby="privacy-third-party"><table class="data-table">
+<div class="table-wrapper" role="region" tabindex="0" aria-labelledby="privacy-third-party"><table class="table-wrapper-table data-table">
 <thead><tr><th scope="col">{{t $lang "privacy.service"}}</th><th scope="col">{{t $lang "privacy.purpose"}}</th><th scope="col">{{t $lang "privacy.data_sent"}}</th><th scope="col">{{t $lang "privacy.view_policy"}}</th></tr></thead>
 <tbody>
 {{range .ThirdPartyServices}}

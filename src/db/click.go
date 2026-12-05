@@ -6,15 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/apimgr/shortner/src/security"
 )
 
-// Click is a single recorded visit to a link, per IDEA.md "Data models":
-// "Click: id, link_id, timestamp, ip (anonymized ...), user_agent,
-// referrer, country/region (GeoIP ...)." Country/Region are populated by
-// the caller from a GeoIP lookup on the raw IP (AI.md PART 19); they are
-// empty when the GeoIP lookup found nothing.
+// Click is a single recorded visit to a link. Country and region are
+// populated by the caller from a GeoIP lookup and empty when no location is
+// available.
 type Click struct {
 	ID        int64
 	LinkID    int64
@@ -27,26 +23,19 @@ type Click struct {
 }
 
 // RecordClick inserts a click and increments the parent link's
-// click_count in one transaction. rawIP is anonymized here — defense in
-// depth per AI.md PART 11 "Defense-in-Depth Layers": even if a caller
-// forgets to anonymize, the raw IP is never persisted. Per IDEA.md
-// "Business rules": "Click tracking excludes known bot/crawler user
-// agents" — the redirect handler filters those agents before calling
-// RecordClick. country
-// and region come from a GeoIP lookup the caller already performed on the
-// raw (pre-anonymization) IP, per AI.md PART 19 — pass "" for both when
-// the GeoIP lookup found nothing.
+// click_count in one transaction. The redirect handler filters known bots
+// before calling RecordClick. Country and region come from a GeoIP lookup
+// the caller already performed on the client IP; pass "" when no location
+// was found.
 func RecordClick(ctx context.Context, sqlDB Handle, linkID int64, rawIP, userAgent, referrer, country, region string) (*Click, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-
-	anonIP := security.AnonymizeIP(rawIP)
 
 	var click *Click
 	err := WithTransaction(ctx, sqlDB, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			`INSERT INTO clicks (link_id, ip, user_agent, referrer, country, region) VALUES (?, ?, ?, ?, ?, ?)`,
-			linkID, nullableString(anonIP), nullableString(userAgent), nullableString(referrer), nullableString(country), nullableString(region))
+			linkID, nullableString(rawIP), nullableString(userAgent), nullableString(referrer), nullableString(country), nullableString(region))
 		if err != nil {
 			return HandleQueryError(err)
 		}

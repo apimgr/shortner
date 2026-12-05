@@ -14,6 +14,7 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/mode"
+	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/server"
 	"github.com/apimgr/shortner/src/ssl"
 	"github.com/apimgr/shortner/src/svcmgr"
@@ -77,6 +78,79 @@ func TestManualCertificateDoesNotEnableTLSOnHTTPPort(t *testing.T) {
 	}
 	if tlsConfig != nil || challenge != nil {
 		t.Fatalf("buildTLSConfig() returned TLS=%t challenge-handler=%t; want neither on a disabled HTTP listener", tlsConfig != nil, challenge != nil)
+	}
+}
+
+func TestRootMaintenancePreparesOwnershipBeforeDroppingPrivileges(t *testing.T) {
+	var events []string
+	p := paths.Paths{
+		Config: "/config/shortner", Data: "/data/shortner", Cache: "/cache/shortner",
+		Logs: "/logs/shortner", Backup: "/backup/shortner", DB: "/data/shortner/db",
+		PIDFile: "/run/shortner/shortner.pid",
+	}
+	hooks := rootMaintenanceHooks{
+		createAccount: func(params svcmgr.Params) (int, error) {
+			if params.InternalName != paths.InternalName {
+				t.Fatalf("service identity = %q, want %q", params.InternalName, paths.InternalName)
+			}
+			events = append(events, "account")
+			return 1234, nil
+		},
+		ensureDir: func(path string) error {
+			events = append(events, "directory:"+path)
+			return nil
+		},
+		ensurePIDFile: func(path string) error {
+			events = append(events, "pid-directory:"+path)
+			return nil
+		},
+		setOwnership: func(_ svcmgr.Params, uid int) error {
+			if uid != 1234 {
+				t.Fatalf("ownership uid = %d, want 1234", uid)
+			}
+			events = append(events, "ownership")
+			return nil
+		},
+		dropPrivileges: func(uid int) error {
+			if uid != 1234 {
+				t.Fatalf("drop uid = %d, want 1234", uid)
+			}
+			events = append(events, "drop")
+			return nil
+		},
+		isRoot: func() bool { return false },
+	}
+	if err := prepareRootMaintenanceRuntimeWithHooks(p, true, hooks); err != nil {
+		t.Fatalf("prepareRootMaintenanceRuntimeWithHooks() error = %v", err)
+	}
+	if len(events) < 5 || events[0] != "account" || events[len(events)-2] != "ownership" || events[len(events)-1] != "drop" {
+		t.Fatalf("maintenance setup order = %v, want account, directories, ownership, drop", events)
+	}
+	for _, directory := range []string{p.Config, filepath.Join(p.Config, "ssl"), filepath.Join(p.Config, "tor"), p.Data, filepath.Join(p.Data, "db"), filepath.Join(p.Data, "security"), filepath.Join(p.Data, "tor"), filepath.Join(p.Data, "tor", "site"), p.Cache, p.Logs, p.Backup, p.DB} {
+		found := false
+		for _, event := range events {
+			if event == "directory:"+directory {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("maintenance setup did not create %s", directory)
+		}
+	}
+}
+
+func TestUpdateCommandUsesServiceIdentity(t *testing.T) {
+	for command, want := range map[string]bool{
+		"check":  true,
+		"branch": true,
+		"":       false,
+		"yes":    false,
+		"help":   false,
+	} {
+		if got := updateCommandUsesServiceIdentity(command); got != want {
+			t.Errorf("updateCommandUsesServiceIdentity(%q) = %t, want %t", command, got, want)
+		}
 	}
 }
 
@@ -447,7 +521,7 @@ func TestRunFullStartupPathWithIsolatedDirs(t *testing.T) {
 		"--backup", backupDir,
 		"--pid", pidFile,
 		"--mode", "development",
-		"--color", "no",
+		"--color", "off",
 	}
 
 	out, _, code := captureOutput(t, func() int { return run(args) })

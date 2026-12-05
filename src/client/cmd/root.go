@@ -15,10 +15,12 @@ import (
 
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/client/api"
+	clientbanner "github.com/apimgr/shortner/src/client/banner"
 	clientconfig "github.com/apimgr/shortner/src/client/config"
 	"github.com/apimgr/shortner/src/client/paths"
 	"github.com/apimgr/shortner/src/client/setup"
 	"github.com/apimgr/shortner/src/client/tui"
+	commonbanner "github.com/apimgr/shortner/src/common/banner"
 	"github.com/apimgr/shortner/src/common/color"
 	"github.com/apimgr/shortner/src/common/display"
 	"github.com/apimgr/shortner/src/common/i18n"
@@ -62,16 +64,20 @@ type IO struct {
 
 // runner carries everything a command needs.
 type runner struct {
-	io         IO
-	binaryName string
-	lang       string
-	flags      Flags
-	cfg        clientconfig.Config
-	paths      paths.Paths
-	client     *api.Client
-	printer    *Printer
-	logger     *applog.Logger
-	debug      bool
+	io            IO
+	binaryName    string
+	lang          string
+	flags         Flags
+	cfg           clientconfig.Config
+	paths         paths.Paths
+	client        *api.Client
+	persisted     clientconfig.Config
+	savedServer   string
+	triedServers  []string
+	tokenSupplied bool
+	printer       *Printer
+	logger        *applog.Logger
+	debug         bool
 }
 
 // Run executes the client with the given argv (excluding the program name)
@@ -101,20 +107,22 @@ func Run(args []string, streams IO, binaryName string) int {
 		if err := printVersion(streams.Out, binaryName, lang); err != nil {
 			return ExitError
 		}
-		serverURL, configWarning := versionServerURL(flags)
+		serverURLs, configWarning := versionServerURLs(flags)
 		if configWarning != "" {
 			if _, err := fmt.Fprintln(streams.Err, binaryName+": "+i18n.Translate(lang, "client.config_permission_warning")); err != nil {
 				return ExitError
 			}
 		}
-		if serverURL != "" {
+		for _, serverURL := range serverURLs {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
 			client := api.New(api.Options{BaseURL: serverURL, APIVersion: defaultAPIPrefix, UserAgent: UserAgent(), Language: i18n.CLILanguage(flags.Lang, ""), Timeout: time.Second})
-			if server, err := client.Autodiscover(ctx); err == nil && server.Version != "" {
+			server, err := client.Autodiscover(ctx)
+			cancel()
+			if err == nil && server.Name == ProjectName && server.Version != "" {
 				if err := printVersionServer(streams.Out, streams.Err, lang, serverURL, server.Version); err != nil {
 					return ExitError
 				}
+				break
 			}
 		}
 		return ExitOK
@@ -138,27 +146,33 @@ func Run(args []string, streams IO, binaryName string) int {
 	return code
 }
 
-func versionServerURL(flags Flags) (string, string) {
+func versionServerURLs(flags Flags) ([]string, string) {
+	var candidates []string
 	if flags.Server != "" {
-		return strings.TrimSpace(flags.Server), ""
+		candidates = append(candidates, strings.TrimSpace(flags.Server))
 	}
 	if value := strings.TrimSpace(os.Getenv(clientconfig.EnvPrefix + "_SERVER_PRIMARY")); value != "" {
-		return value, ""
+		candidates = append(candidates, value)
+	}
+	if value := domainServerURL(os.Getenv("DOMAIN"), os.Getenv("PORT")); value != "" {
+		candidates = append(candidates, value)
 	}
 	p := paths.Resolve(InternalOrg, InternalName, flags.Config)
-	if _, err := os.Stat(p.ConfigFile); err != nil {
-		return "", ""
+	warning := ""
+	if _, err := os.Stat(p.ConfigFile); err == nil {
+		var checkErr error
+		warning, checkErr = clientconfig.CheckSelectedFile(p.ConfigFile)
+		if checkErr == nil {
+			cfg, loadErr := clientconfig.Load(p.ConfigFile)
+			if loadErr == nil && strings.TrimSpace(cfg.Server.Primary) != "" {
+				candidates = append(candidates, strings.TrimSpace(cfg.Server.Primary))
+			}
+		}
 	}
-	warning, err := clientconfig.CheckSelectedFile(p.ConfigFile)
-	if err != nil {
-		return "", ""
+	if value := strings.TrimSpace(version.OfficialSite); value != "" {
+		candidates = append(candidates, value)
 	}
-	cfg, err := clientconfig.Load(p.ConfigFile)
-	if err != nil {
-		return "", ""
-	}
-	cfg.ApplyEnv()
-	return strings.TrimSpace(cfg.Server.Primary), warning
+	return candidates, warning
 }
 
 // shellArgs splits `--shell CMD [SHELL]` into its command and optional shell
@@ -225,6 +239,8 @@ func (r *runner) loadConfig() int {
 	}
 	cfg.SetPath(p.ConfigFile)
 	persistedCfg := cfg
+	r.persisted = persistedCfg
+	r.savedServer = persistedCfg.Server.Primary
 
 	// A missing cli.yml is written on first run so the client works with
 	// zero configuration, per AI.md PART 32.
@@ -238,41 +254,25 @@ func (r *runner) loadConfig() int {
 	}
 
 	cfg.ApplyEnv()
+	configuredColor := cfg.Output.Color
 
 	persist := false
-	if r.flags.Server != "" {
-		value, save, warn := clientconfig.SaveIfEmptyOrInvalid(persistedCfg.Server.Primary, r.flags.Server, clientconfig.ValidateServerURL)
-		if warn {
-			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.invalid_server_flag", map[string]string{"binary": r.binaryName, "server": r.flags.Server})); err != nil {
-				return ExitError
-			}
-		}
-		if !warn {
-			cfg.Server.Primary = value
-			if save {
-				persistedCfg.Server.Primary = value
-			}
-		}
-		persist = persist || save
-	}
 	if r.flags.Token != "" {
-		value, save, warn := clientconfig.SaveIfEmptyOrInvalid(persistedCfg.Auth.Token, r.flags.Token, clientconfig.ValidateToken)
-		if warn {
+		if !clientconfig.ValidateToken(r.flags.Token) {
 			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.invalid_token_flag", map[string]string{"binary": r.binaryName})); err != nil {
 				return ExitError
 			}
+		} else {
+			cfg.Auth.Token = r.flags.Token
+			r.tokenSupplied = true
 		}
-		if !warn {
-			cfg.Auth.Token = value
-			if save {
-				persistedCfg.Auth.Token = value
-			}
-		}
-		persist = persist || save
 	}
 	if r.flags.TokenFile != "" {
 		cfg.Auth.TokenFile = r.flags.TokenFile
 	}
+	r.tokenSupplied = (r.flags.Token != "" && clientconfig.ValidateToken(r.flags.Token)) ||
+		os.Getenv(clientconfig.EnvPrefix+"_TOKEN") != "" || os.Getenv("TOKEN") != "" ||
+		(r.flags.TokenFile != "" && cfg.Auth.Token == "" && cfg.ResolveToken() != "")
 	if r.flags.Output != "" {
 		if !clientconfig.ValidateOutputFormat(r.flags.Output) {
 			if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "client.invalid_output_flag", map[string]string{"binary": r.binaryName, "value": r.flags.Output})); err != nil {
@@ -303,7 +303,15 @@ func (r *runner) loadConfig() int {
 		}
 	}
 
-	forceColor, err := color.ParseFlag(cfg.Output.Color)
+	colorPreference, err := color.ParseFlag(configuredColor)
+	if err != nil {
+		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
+			return ExitError
+		}
+		return ExitUsage
+	}
+	color.SetColorOverride(colorPreference)
+	forceColor, err := color.ParseFlag(r.flags.Color)
 	if err != nil {
 		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 			return ExitError
@@ -312,6 +320,7 @@ func (r *runner) loadConfig() int {
 	}
 
 	r.cfg = cfg
+	color.SetEmojiOverride(cfg.Output.Emoji)
 	r.paths = p
 	if err := r.initLogger(cfg, p); err != nil {
 		if _, writeErr := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); writeErr != nil {
@@ -432,12 +441,24 @@ func parseDuration(value string, fallback time.Duration) time.Duration {
 // dispatch routes to the selected command, the setup wizard, or the TUI.
 func (r *runner) dispatch() int {
 	ctx := context.Background()
-
+	command, args := splitCommand(r.flags.Args)
 	if r.flags.UpdateSet {
+		if code := r.resolveServer(ctx, command); code != ExitOK {
+			return code
+		}
+		if code := r.persistSuppliedToken(ctx); code != ExitOK {
+			return code
+		}
 		return r.runUpdate(ctx)
 	}
-
-	command, args := splitCommand(r.flags.Args)
+	if command != "help" {
+		if code := r.resolveServer(ctx, command); code != ExitOK {
+			return code
+		}
+		if code := r.persistSuppliedToken(ctx); code != ExitOK {
+			return code
+		}
+	}
 
 	// AI.md PART 32 step 2: every start checks the server's published client
 	// versions, so an outdated client is told to upgrade and one below
@@ -564,19 +585,28 @@ func (r *runner) displayMode() string {
 
 // runTUI starts the interactive terminal interface.
 func (r *runner) runTUI(ctx context.Context) int {
+	r.printClientBanner()
 	err := tui.Run(ctx, tui.Options{
-		Client:      r.client,
-		Theme:       r.cfg.TUI.Theme,
-		Mouse:       r.cfg.TUI.Mouse,
-		Unicode:     r.cfg.TUI.Unicode,
-		Lang:        r.lang,
-		ServerLabel: r.cfg.Server.Primary,
-		PageSize:    r.cfg.Defaults.Limit,
+		Client:         r.client,
+		BinaryName:     r.binaryName,
+		Version:        version.Version,
+		SaveOwnerToken: r.saveIssuedOwnerToken,
+		Theme:          r.cfg.TUI.Theme,
+		Mouse:          r.cfg.TUI.Mouse,
+		Unicode:        r.cfg.TUI.Unicode,
+		Lang:           r.lang,
+		ServerLabel:    r.cfg.Server.Primary,
+		PageSize:       r.cfg.Defaults.Limit,
 	})
 	if err != nil {
 		return r.fail(err)
 	}
 	return ExitOK
+}
+
+func (r *runner) printClientBanner() {
+	forceColor, _ := color.ParseFlag(r.flags.Color)
+	commonbanner.Print(clientbanner.ClientBanner(r.binaryName, version.Version, r.cfg.Server.Primary, r.lang, forceColor))
 }
 
 // runSetup runs the first-run configuration wizard.
@@ -604,12 +634,18 @@ func (r *runner) runSetup(ctx context.Context) int {
 
 	r.cfg.Server.Primary = result.Server
 	r.cfg.Auth.Token = result.Token
-	if err := r.cfg.Save(); err != nil {
+	r.persisted.Server.Primary = result.Server
+	if result.Token != "" {
+		r.persisted.Auth.Token = result.Token
+	}
+	if err := r.persisted.Save(); err != nil {
 		if _, err := fmt.Fprintln(r.io.Err, i18n.TranslateFormat(r.lang, "cli.error_detail", map[string]string{"binary_name": r.binaryName, "error": err.Error()})); err != nil {
 			return ExitError
 		}
 		return ExitConfig
 	}
+	r.savedServer = result.Server
+	r.tokenSupplied = result.Token != ""
 	r.client = api.New(api.Options{
 		BaseURL:    r.cfg.Server.Primary,
 		APIVersion: r.cfg.Server.APIVersion,

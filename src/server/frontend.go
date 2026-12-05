@@ -18,7 +18,6 @@
 package server
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,6 +47,7 @@ import (
 // prefers a more specific static route over the /{slug} wildcard,
 // regardless of registration order.
 func (fd *frontendDeps) registerFrontendRoutes(r chi.Router, hd *healthDeps, ld *linkDeps) {
+	fd.registerDocsThemeRoutes(r)
 	r.Get("/", fd.homeHandler)
 	r.Post("/", fd.homeHandler)
 
@@ -62,6 +62,7 @@ func (fd *frontendDeps) registerFrontendRoutes(r chi.Router, hd *healthDeps, ld 
 	r.Post("/server/contact", fd.contactHandler)
 	r.Post("/server/consent", fd.consentHandler)
 	r.Get("/server/ccpa", fd.ccpaHandler)
+	r.Post("/server/ccpa", fd.ccpaHandler)
 	r.Get("/server/security", fd.securityHandler)
 	r.Get("/server/security/policy", fd.securityPolicyHandler)
 	r.Get("/server/security/thanks", fd.securityThanksHandler)
@@ -175,6 +176,10 @@ type homeResultFlash struct {
 // homePageData is the data bound to page/home.tmpl.
 type homePageData struct {
 	Base             PageData
+	HomeTitle        string
+	HomeDescription  string
+	Actions          []homepageAction
+	Sections         []homepageSection
 	Link             *homeLinkResult
 	OwnerTokenMasked string
 	Error            string
@@ -188,10 +193,19 @@ func (fd *frontendDeps) homeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodHead {
-		_ = renderPage(w, http.StatusOK, "home", fd.homepageData(r))
+		data := fd.homepageData(r)
+		if err := validateHomepageResponse(homepageResponse{Title: data.HomeTitle, Description: data.HomeDescription, Actions: data.Actions, Sections: data.Sections}); err != nil {
+			sendError(w, r, apperr.Wrap(apperr.CodeServerError, err))
+			return
+		}
+		_ = renderPage(w, http.StatusOK, "home", data)
 		return
 	}
 	data := fd.homepageData(r)
+	if err := validateHomepageResponse(homepageResponse{Title: data.HomeTitle, Description: data.HomeDescription, Actions: data.Actions, Sections: data.Sections}); err != nil {
+		sendError(w, r, apperr.Wrap(apperr.CodeServerError, err))
+		return
+	}
 	data.Link = fd.takeHomeResult(w, r)
 	if data.Link != nil {
 		if view, err := r.Cookie(tokenViewCookieName); err == nil {
@@ -217,13 +231,48 @@ func (fd *frontendDeps) homeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (fd *frontendDeps) homepageData(r *http.Request) homePageData {
-	data := homePageData{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "home.title"), fd.cfg.Server.Branding.Description)}
+	data := homePageData{
+		Base:            fd.newPageData(r, requestCSRFToken(r, fd.cfg), tf(r, "homepage.title", map[string]string{"project_name": projectInfo.Name}), t(r, "homepage.description")),
+		HomeTitle:       tf(r, "homepage.title", map[string]string{"project_name": projectInfo.Name}),
+		HomeDescription: t(r, "homepage.description"),
+		Actions:         []homepageAction{},
+		Sections:        []homepageSection{{ID: "create-link", Title: t(r, "homepage.sections.create-link.title"), Description: t(r, "homepage.sections.create-link.description"), Component: "Short link creation"}},
+	}
 	if cookie, exists := ownerTokenCookie(r); exists {
 		if token, err := db.LookupTokenByRaw(r.Context(), fd.ld.sqlDB, cookie.Value, fd.ld.tokenKey); err == nil && token.Kind == "primary" {
 			data.OwnerTokenMasked = db.MaskAPIToken(token)
 		}
 	}
 	return data
+}
+
+type homepageSection struct {
+	ID          string          `json:"id"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Items       *[]homepageItem `json:"items,omitempty"`
+	Component   string          `json:"component,omitempty"`
+}
+
+type homepageAction struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	URL     string `json:"url"`
+	Primary bool   `json:"primary"`
+}
+
+type homepageItem struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	URL         string `json:"url"`
+	Description string `json:"description"`
+}
+
+type homepageResponse struct {
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	Actions     []homepageAction  `json:"actions"`
+	Sections    []homepageSection `json:"sections"`
 }
 
 func (fd *frontendDeps) setHomeResult(w http.ResponseWriter, r *http.Request, result homeResultFlash) error {
@@ -330,6 +379,10 @@ func (fd *frontendDeps) homePost(w http.ResponseWriter, r *http.Request) {
 
 func (fd *frontendDeps) homeError(w http.ResponseWriter, r *http.Request, msg, dest, slug string, status int) {
 	data := fd.homepageData(r)
+	if err := validateHomepageResponse(homepageResponse{Title: data.HomeTitle, Description: data.HomeDescription, Actions: data.Actions, Sections: data.Sections}); err != nil {
+		sendError(w, r, apperr.Wrap(apperr.CodeServerError, err))
+		return
+	}
 	data.Error = msg
 	data.Destination = dest
 	data.CustomSlug = slug
@@ -1175,9 +1228,8 @@ type consentChoice struct {
 	Timestamp   int64 `json:"timestamp"`
 }
 
-// consentHandler handles the cookie-consent banner's, the preferences
-// dialog's, and the CCPA page's form POSTs — all three post here with a
-// "decision" field ("accept", "decline", or "custom").
+// consentHandler handles the cookie-consent banner and preferences dialog.
+// Both post a choice of accept, decline, or save.
 func (fd *frontendDeps) consentHandler(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -1187,18 +1239,20 @@ func (fd *frontendDeps) consentHandler(w http.ResponseWriter, r *http.Request) {
 	previous := readConsent(r)
 	previousSet := hasConsentCookie(r)
 	choice := consentChoice{Essential: true, Timestamp: time.Now().Unix()}
-	switch r.FormValue("decision") {
+	switch r.FormValue("choice") {
 	case "accept":
 		choice.Preferences = fd.cfg.Server.Privacy.Cookies.Preferences.Enabled
 		choice.Analytics = fd.cfg.Server.Privacy.Cookies.Analytics.Enabled
-	case "custom":
+	case "decline":
+	case "save":
 		// Every boolean source goes through config.IsTruthy, per AI.md
 		// PART 5 "Boolean Parsing" — an unchecked box submits nothing,
 		// which parses as false.
-		choice.Preferences = config.IsTruthy(r.FormValue("preferences")) && fd.cfg.Server.Privacy.Cookies.Preferences.Enabled
-		choice.Analytics = config.IsTruthy(r.FormValue("analytics")) && fd.cfg.Server.Privacy.Cookies.Analytics.Enabled
+		choice.Preferences = config.IsTruthy(r.FormValue("consent_preferences")) && fd.cfg.Server.Privacy.Cookies.Preferences.Enabled
+		choice.Analytics = config.IsTruthy(r.FormValue("consent_analytics")) && fd.cfg.Server.Privacy.Cookies.Analytics.Enabled
 	default:
-		// "decline" (or anything else): essential only.
+		http.Error(w, "invalid choice", http.StatusBadRequest)
+		return
 	}
 
 	raw, err := json.Marshal(choice)
@@ -1206,22 +1260,21 @@ func (fd *frontendDeps) consentHandler(w http.ResponseWriter, r *http.Request) {
 		// JSON's quote/brace/colon bytes are not valid raw cookie-value
 		// octets per RFC 6265 — net/http silently strips them on Set,
 		// corrupting the value. base64 keeps it a single opaque token.
-		encoded := base64.RawURLEncoding.EncodeToString(raw)
-		secure := fd.cfg.Server.CSRF.Secure != "false"
+		encoded := url.QueryEscape(string(raw))
 		http.SetCookie(w, &http.Cookie{
 			Name:     consentCookieName,
 			Value:    encoded,
 			Path:     "/",
 			MaxAge:   int((365 * 24 * time.Hour).Seconds()),
 			SameSite: http.SameSiteLaxMode,
-			Secure:   secure,
+			Secure:   requestIsHTTPS(r),
 		})
 		fd.auditConsentChange(r, previous, choice, previousSet)
 	}
 
 	dest := r.FormValue("return_to")
 	if dest == "" {
-		dest = r.Referer()
+		dest = localRefererPath(r)
 	}
 	if !isSafeLocalRedirect(dest) {
 		dest = "/"
@@ -1258,7 +1311,7 @@ func (fd *frontendDeps) auditConsentChange(r *http.Request, previous, next conse
 	if fd.resolver != nil {
 		actor.IP = fd.resolver.OverlayClientIdentity(r)
 		if actor.IP == "" {
-			actor.IP = security.AnonymizeIP(fd.resolver.ResolveClientIP(r))
+			actor.IP = fd.resolver.ResolveClientIP(r)
 		}
 	}
 	_ = fd.audit.Write(applog.Entry{
@@ -1296,10 +1349,53 @@ func (fd *frontendDeps) ccpaHandler(w http.ResponseWriter, r *http.Request) {
 		sendError(w, r, apperr.New(apperr.CodeNotFound))
 		return
 	}
+	if r.Method == http.MethodPost {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid form", http.StatusBadRequest)
+			return
+		}
+		cookie := &http.Cookie{Name: "ccpa_opt_out", Value: "true", Path: "/", MaxAge: preferenceCookieMaxAge, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r)}
+		if r.FormValue("choice") == "opt-in" {
+			cookie.Value = ""
+			cookie.MaxAge = -1
+		} else if r.FormValue("choice") != "opt-out" {
+			http.Error(w, "invalid choice", http.StatusBadRequest)
+			return
+		}
+		http.SetCookie(w, cookie)
+		destination := localRefererPath(r)
+		if destination == "" {
+			destination = "/server/privacy#ccpa-opt-out"
+		}
+		http.Redirect(w, r, destination, http.StatusSeeOther)
+		return
+	}
+	optedOut := false
+	if cookie, err := r.Cookie("ccpa_opt_out"); err == nil && cookie.Value == "true" {
+		optedOut = true
+	}
 	data := struct {
-		Base PageData
-	}{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "ccpa.do_not_sell"), fd.cfg.Server.Branding.Description)}
+		Base     PageData
+		OptedOut bool
+	}{Base: fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "ccpa.do_not_sell"), fd.cfg.Server.Branding.Description), OptedOut: optedOut}
 	_ = renderPage(w, http.StatusOK, "ccpa", data)
+}
+
+func localRefererPath(r *http.Request) string {
+	if r == nil || r.Referer() == "" {
+		return ""
+	}
+	ref, err := url.Parse(r.Referer())
+	if err != nil || ref.User != nil || ref.Fragment != "" || strings.HasPrefix(ref.Path, "//") || strings.HasPrefix(ref.Path, "/\\") {
+		return ""
+	}
+	if ref.IsAbs() && !strings.EqualFold(ref.Host, r.Host) {
+		return ""
+	}
+	if !strings.HasPrefix(ref.Path, "/") {
+		return ""
+	}
+	return ref.RequestURI()
 }
 
 // healthzPageData is the data bound to page/healthz.tmpl.

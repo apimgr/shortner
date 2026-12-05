@@ -1,0 +1,6 @@
+{{define "public/nav_drawer"}}<div class="nav-panel" id="nav-panel">
+<label for="nav-toggle" class="nav-close" aria-label="{{t .Base.Lang "common.close"}}">&#215;</label>
+<a class="nav-link" href="{{path "/"}}"{{if eq .Base.CurrentPath "/"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.home"}}</a>
+<a class="nav-link" href="{{path "/list"}}"{{if eq .Base.CurrentPath "/list"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.list"}}</a>
+</div>
+<label for="nav-toggle" class="nav-overlay" aria-label="{{t .Base.Lang "common.close"}}"></label>{{end}}

@@ -42,7 +42,8 @@ type Link struct {
 // CreatedLink is a Link plus the one-time owner token issued at creation.
 type CreatedLink struct {
 	Link
-	OwnerToken string `json:"owner_token"`
+	OwnerToken      string `json:"owner_token"`
+	OwnerTokenSaved bool   `json:"owner_token_saved,omitempty"`
 }
 
 // Pagination mirrors the server's pagination envelope.
@@ -65,10 +66,9 @@ type DayCount struct {
 	Count int    `json:"count"`
 }
 
-// ClickInfo is a single recent click, already anonymized server-side.
+// ClickInfo is a recent click in public statistics; IP addresses are omitted.
 type ClickInfo struct {
 	Timestamp string `json:"timestamp"`
-	IP        string `json:"ip"`
 	Referrer  string `json:"referrer"`
 	Country   string `json:"country"`
 	Region    string `json:"region"`
@@ -104,6 +104,7 @@ type CLIVersion struct {
 // Autodiscover is the subset of /api/autodiscover the client's self-update
 // flow consumes (AI.md PART 32 "CLI Auto-Update").
 type Autodiscover struct {
+	Name          string                `json:"name"`
 	Version       string                `json:"version"`
 	CLIVersions   map[string]CLIVersion `json:"cli_versions"`
 	CLIMinVersion string                `json:"cli_min_version"`
@@ -415,6 +416,32 @@ func (c *Client) Autodiscover(ctx context.Context) (*Autodiscover, error) {
 		return nil, err
 	}
 	return &doc, nil
+}
+
+// CheckAuthStatus checks the configured bearer token without folding HTTP
+// statuses together; callers may replace credentials only after a 401.
+func (c *Client) CheckAuthStatus(ctx context.Context) (int, error) {
+	if c.baseURL == "" {
+		return 0, errors.New("no server configured")
+	}
+	endpoint := urlutil.BuildAPIURL(c.baseURL, c.apiPath("/server/auth/check"), nil, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("User-Agent", c.userAgent)
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Accept-Language", c.language)
+	if c.token != "" {
+		request.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return 0, fmt.Errorf("connect to %s: %w", c.baseURL, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	return response.StatusCode, nil
 }
 
 // DownloadCLIBinary streams a published client binary for the given

@@ -3,7 +3,6 @@ package security
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestGenerateTokenFormat(t *testing.T) {
@@ -16,24 +15,6 @@ func TestGenerateTokenFormat(t *testing.T) {
 	}
 	if len(tok) != 4+TokenLength {
 		t.Errorf("len(token) = %d, want %d", len(tok), 4+TokenLength)
-	}
-}
-
-func TestDailyReportIPHashRotatesByUTCDate(t *testing.T) {
-	first := time.Date(2026, time.December, 2, 10, 0, 0, 0, time.UTC)
-	second := time.Date(2026, time.December, 2, 23, 59, 0, 0, time.UTC).Add(time.Minute)
-	hash := DailyReportIPHash("installation-secret", "192.0.2.10", first)
-	if hash == "192.0.2.10" || len(hash) != 64 {
-		t.Fatalf("DailyReportIPHash() = %q, want a 64-character digest", hash)
-	}
-	if got := DailyReportIPHash("installation-secret", "192.0.2.10", first.Add(time.Hour)); got != hash {
-		t.Fatal("daily report IP hash changed within the same UTC day")
-	}
-	if got := DailyReportIPHash("installation-secret", "192.0.2.10", second); got == hash {
-		t.Fatal("daily report IP hash did not rotate at UTC midnight")
-	}
-	if got := DailyReportIPHash("installation-secret", "192.0.2.11", first); got == hash {
-		t.Fatal("daily report IP hash did not distinguish addresses")
 	}
 }
 
@@ -132,30 +113,6 @@ func TestHashAndVerifyPassword(t *testing.T) {
 func TestVerifyPasswordRejectsMalformedEncoding(t *testing.T) {
 	if _, err := VerifyPassword("x", "not-argon2id"); err == nil {
 		t.Errorf("VerifyPassword() error = nil, want error for malformed encoding")
-	}
-}
-
-func TestAnonymizeIPv4(t *testing.T) {
-	got := AnonymizeIP("203.0.113.42")
-	want := "203.0.113.0"
-	if got != want {
-		t.Errorf("AnonymizeIP(v4) = %q, want %q", got, want)
-	}
-}
-
-func TestAnonymizeIPv6(t *testing.T) {
-	// Zeroes the last 80 bits (10 bytes / 5 groups), keeping a /48
-	// prefix (3 groups) — see security/anonymize.go.
-	got := AnonymizeIP("2001:db8:85a3:1111:2222:3333:4444:5555")
-	want := "2001:db8:85a3::"
-	if got != want {
-		t.Errorf("AnonymizeIP(v6) = %q, want %q", got, want)
-	}
-}
-
-func TestAnonymizeIPInvalid(t *testing.T) {
-	if got := AnonymizeIP("not-an-ip"); got != "" {
-		t.Errorf("AnonymizeIP(invalid) = %q, want empty", got)
 	}
 }
 

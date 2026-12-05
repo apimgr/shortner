@@ -33,7 +33,7 @@ type sitemapDeps struct {
 	resolver  *ProxyResolver
 	startTime time.Time
 	sqlDB     db.Handle
-	configDir string
+	assetDir  string
 	cacheDir  string
 	brandMu   sync.Mutex
 	branding  *brandingStateStore
@@ -90,7 +90,7 @@ func (sd *sitemapDeps) brandingAssetHandler(kind string) http.HandlerFunc {
 			}
 			body, contentType = bytes.NewReader(data), mimeType
 		} else {
-			path, err := configuredBrandingPath(sd.configDir, value)
+			path, err := configuredBrandingPath(sd.assetDir, value)
 			if err != nil {
 				sendError(w, r, apperr.New(apperr.CodeNotFound))
 				return
@@ -102,7 +102,7 @@ func (sd *sitemapDeps) brandingAssetHandler(kind string) http.HandlerFunc {
 			}
 			defer func() { _ = file.Close() }()
 			info, err := file.Stat()
-			if err != nil || !info.Mode().IsRegular() || info.Size() > 2<<20 {
+			if err != nil || !info.Mode().IsRegular() || info.Size() > 256<<10 {
 				sendError(w, r, apperr.New(apperr.CodeNotFound))
 				return
 			}
@@ -167,7 +167,7 @@ func embeddedBrandingFallback(kind string) ([]byte, string, error) {
 	return body, contentType, err
 }
 
-func configuredBrandingPath(configDir, value string) (string, error) {
+func configuredBrandingPath(assetDir, value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" || filepath.Base(value) != value || strings.ContainsAny(value, `/\\`) {
 		return "", os.ErrNotExist
@@ -178,10 +178,10 @@ func configuredBrandingPath(configDir, value string) (string, error) {
 	default:
 		return "", os.ErrNotExist
 	}
-	if configDir == "" {
+	if assetDir == "" {
 		return "", os.ErrNotExist
 	}
-	root, err := filepath.EvalSymlinks(filepath.Join(configDir, "assets"))
+	root, err := filepath.EvalSymlinks(assetDir)
 	if err != nil {
 		return "", err
 	}

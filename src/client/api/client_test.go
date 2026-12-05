@@ -68,6 +68,26 @@ func TestNoServerConfigured(t *testing.T) {
 	}
 }
 
+func TestCheckAuthStatusReturnsExactStatus(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/v1/server/auth/check" {
+					http.NotFound(w, r)
+					return
+				}
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+			client := New(Options{BaseURL: server.URL, APIVersion: "v1", Token: "test-token"})
+			got, err := client.CheckAuthStatus(context.Background())
+			if err != nil || got != status {
+				t.Fatalf("CheckAuthStatus() = (%d, %v), want (%d, nil)", got, err, status)
+			}
+		})
+	}
+}
+
 // TestCreateLinkSendsRequestAndHeaders exercises the happy path plus the
 // User-Agent, Accept, Content-Type, and Authorization headers.
 func TestCreateLinkSendsRequestAndHeaders(t *testing.T) {

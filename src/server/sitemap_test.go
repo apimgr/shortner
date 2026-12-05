@@ -76,17 +76,17 @@ func TestFaviconHandler(t *testing.T) {
 }
 
 func TestBrandingAssetHandlerServesConfiguredImageAndRejectsTraversal(t *testing.T) {
-	configDir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(configDir, "assets"), 0o700); err != nil {
+	dataDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dataDir, "assets"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	imagePath := filepath.Join(configDir, "assets", "logo.png")
+	imagePath := filepath.Join(dataDir, "assets", "logo.png")
 	if err := os.WriteFile(imagePath, []byte("png-data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.Default("")
 	cfg.Server.Branding.Logo = "logo.png"
-	sd := &sitemapDeps{cfg: cfg, configDir: configDir}
+	sd := &sitemapDeps{cfg: cfg, assetDir: filepath.Join(dataDir, "assets")}
 	rec := httptest.NewRecorder()
 	sd.brandingAssetHandler("logo")(rec, httptest.NewRequest(http.MethodGet, "/branding/logo", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || rec.Body.String() != "png-data" {

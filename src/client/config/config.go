@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,8 +18,7 @@ import (
 	serverconfig "github.com/apimgr/shortner/src/config"
 )
 
-// EnvPrefix is the uppercased project name used for every client
-// environment variable, per AI.md PART 32's `{PROJECT_NAME}_*` convention.
+// EnvPrefix prefixes the client's closed environment override list.
 const EnvPrefix = "SHORTNER"
 
 // ServerSection holds connection settings.
@@ -41,6 +41,7 @@ type AuthSection struct {
 type OutputSection struct {
 	Format  string `yaml:"format"`
 	Color   string `yaml:"color"`
+	Emoji   *bool  `yaml:"emoji,omitempty"`
 	Pager   string `yaml:"pager"`
 	Quiet   bool   `yaml:"quiet"`
 	Verbose bool   `yaml:"verbose"`
@@ -102,8 +103,9 @@ type Config struct {
 	Debug    bool            `yaml:"debug"`
 	Defaults DefaultsSection `yaml:"defaults"`
 
-	// path records where this config was loaded from; it is never serialized.
-	path string `yaml:"-"`
+	// path and saveSnapshot are local persistence metadata, never serialized.
+	path         string `yaml:"-"`
+	saveSnapshot []byte `yaml:"-"`
 }
 
 // Default returns the compiled-in defaults from AI.md PART 32's cli.yml
@@ -169,6 +171,9 @@ func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if err := cfg.snapshot(); err != nil {
+				return cfg, err
+			}
 			return cfg, nil
 		}
 		return cfg, err
@@ -179,6 +184,9 @@ func Load(path string) (Config, error) {
 	}
 	cfg.path = path
 	cfg.normalize()
+	if err := cfg.snapshot(); err != nil {
+		return cfg, err
+	}
 	return cfg, nil
 }
 
@@ -287,35 +295,82 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(c.path, data, 0o600); err != nil {
+	mode := os.FileMode(0o600)
+	if info, statErr := os.Stat(c.path); statErr == nil {
+		mode = info.Mode().Perm()
+		if len(c.saveSnapshot) > 0 {
+			source, err := os.ReadFile(c.path)
+			if err != nil {
+				return err
+			}
+			updated, changed, err := patchClientConfig(c.saveSnapshot, data, source)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				return nil
+			}
+			data = updated
+		}
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+	if err := writeClientConfigAtomic(c.path, data, mode); err != nil {
 		return err
 	}
+	return c.snapshot()
+}
+
+func (c *Config) snapshot() error {
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	c.saveSnapshot = data
 	return nil
 }
 
-// ApplyEnv applies the SHORTNER_* environment overrides. Environment values
-// are session-only and are NEVER written back to cli.yml.
+// ApplyEnv applies the client's session-only environment overrides. Values
+// are never written back to cli.yml.
 func (c *Config) ApplyEnv() {
 	if v := os.Getenv(EnvPrefix + "_SERVER_PRIMARY"); v != "" {
 		c.Server.Primary = v
 	}
-	if v := os.Getenv(EnvPrefix + "_TOKEN"); v != "" {
+	if v := os.Getenv(EnvPrefix + "_SERVER_TIMEOUT"); v != "" {
+		c.Server.Timeout = v
+	}
+	v := os.Getenv(EnvPrefix + "_TOKEN")
+	if v == "" {
+		v = os.Getenv("TOKEN")
+	}
+	if v != "" {
 		c.Auth.Token = v
 	}
-	if v := os.Getenv(EnvPrefix + "_TOKEN_FILE"); v != "" {
-		c.Auth.TokenFile = v
-	}
-	if v := os.Getenv(EnvPrefix + "_OUTPUT"); v != "" {
+	if v := os.Getenv(EnvPrefix + "_OUTPUT_FORMAT"); v != "" {
 		c.Output.Format = v
 	}
-	if v := os.Getenv(EnvPrefix + "_LANG"); v != "" {
-		c.Defaults.Lang = v
+	if v := os.Getenv(EnvPrefix + "_OUTPUT_COLOR"); v != "" {
+		c.Output.Color = v
+	}
+	if v, ok := parseOptionalBool(os.Getenv(EnvPrefix + "_OUTPUT_EMOJI")); ok {
+		c.Output.Emoji = &v
 	}
 	if v := os.Getenv(EnvPrefix + "_DEBUG"); v != "" {
 		c.Debug = serverconfig.IsTruthy(v)
 	}
-	if os.Getenv("NO_COLOR") != "" {
+	if os.Getenv("NO_COLOR") != "" && strings.EqualFold(c.Output.Color, "auto") && os.Getenv(EnvPrefix+"_OUTPUT_COLOR") == "" {
 		c.Output.Color = "no"
+	}
+}
+
+func parseOptionalBool(value string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "true", "yes", "on", "1", "enabled":
+		return true, true
+	case "false", "no", "off", "0", "disabled":
+		return false, true
+	default:
+		return false, false
 	}
 }
 
@@ -354,19 +409,14 @@ func SaveIfEmptyOrInvalid(current, flagValue string, validate func(string) bool)
 // ValidateServerURL reports whether a server URL is usable — it must carry
 // an http or https scheme and a host.
 func ValidateServerURL(value string) bool {
-	if value == "" {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || parsed == nil || !parsed.IsAbs() {
 		return false
 	}
-	lower := strings.ToLower(value)
-	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
 		return false
 	}
-	rest := value[strings.Index(value, "//")+2:]
-	host := rest
-	if idx := strings.IndexAny(rest, "/?#"); idx >= 0 {
-		host = rest[:idx]
-	}
-	return host != ""
+	return parsed.Hostname() != "" && parsed.User == nil
 }
 
 // ValidateToken reports whether a token looks like a usable bearer

@@ -11,15 +11,13 @@ import (
 	"github.com/apimgr/shortner/src/config"
 )
 
-// testWellKnownDeps builds a wellKnownDeps rooted at a temp data/config
-// dir, so file-backed entries can be exercised hermetically.
+// testWellKnownDeps builds a wellKnownDeps with an isolated config directory.
 func testWellKnownDeps(t *testing.T) *wellKnownDeps {
 	t.Helper()
 	cfg := config.Default(":memory:")
 	return &wellKnownDeps{
 		cfg:           cfg,
 		resolver:      NewProxyResolver(nil),
-		dataDir:       t.TempDir(),
 		configDir:     t.TempDir(),
 		installSecret: "test-install-secret",
 	}
@@ -103,9 +101,9 @@ func TestWellKnownHandlerUnknownEntryIs404(t *testing.T) {
 	}
 }
 
-// TestWellKnownHandlerAllowlistedButDisabledIs404 proves an entry that is
-// allowlisted but not enabled for this deployment still 404s.
-func TestWellKnownHandlerAllowlistedButDisabledIs404(t *testing.T) {
+// TestWellKnownHandlerUndefinedFeatureIs404 proves this project does not
+// mount optional features it does not define.
+func TestWellKnownHandlerUndefinedFeatureIs404(t *testing.T) {
 	wd := testWellKnownDeps(t)
 	req := httptest.NewRequest(http.MethodGet, "/.well-known/webfinger", nil)
 	rec := httptest.NewRecorder()
@@ -194,50 +192,6 @@ func TestWellKnownHandlerPGPKeyServedWhenPresent(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "BEGIN PGP PUBLIC KEY") {
 		t.Errorf("expected the key body, got: %s", rec.Body.String())
-	}
-}
-
-// TestWellKnownHandlerFileBackedEntry proves an enabled, file-backed entry
-// (webfinger) is served from {data_dir}/web/.well-known/.
-func TestWellKnownHandlerFileBackedEntry(t *testing.T) {
-	wd := testWellKnownDeps(t)
-	wd.cfg.Web.WellKnown.Webfinger.Enabled = true
-
-	dir := filepath.Join(wd.dataDir, "web", ".well-known")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "webfinger"), []byte(`{"subject":"acct:test@example.com"}`), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/.well-known/webfinger", nil)
-	rec := httptest.NewRecorder()
-	wd.wellKnownHandler(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body: %s", rec.Code, rec.Body.String())
-	}
-	if got := rec.Header().Get("Content-Type"); got != "application/jrd+json" {
-		t.Errorf("Content-Type = %q, want application/jrd+json", got)
-	}
-	if !strings.Contains(rec.Body.String(), "acct:test@example.com") {
-		t.Errorf("expected the file body, got: %s", rec.Body.String())
-	}
-}
-
-// TestWellKnownHandlerFileBackedEntryMissingFileIs404 proves an enabled
-// entry with no file on disk still 404s cleanly.
-func TestWellKnownHandlerFileBackedEntryMissingFileIs404(t *testing.T) {
-	wd := testWellKnownDeps(t)
-	wd.cfg.Web.WellKnown.Webfinger.Enabled = true
-
-	req := httptest.NewRequest(http.MethodGet, "/.well-known/webfinger", nil)
-	rec := httptest.NewRecorder()
-	wd.wellKnownHandler(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("status = %d, want 404 when the backing file is missing", rec.Code)
 	}
 }
 

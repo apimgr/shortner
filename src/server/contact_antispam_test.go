@@ -163,9 +163,9 @@ func TestContactContentRules(t *testing.T) {
 
 func TestContactStrikesBanAndOverlayExemption(t *testing.T) {
 	fd := &frontendDeps{cfg: config.Default("unused"), installSecret: "strikes-test"}
-	fd.cfg.Server.Contact.Antispam.Window = "1h"
-	fd.cfg.Server.Contact.Antispam.Strikes = 3
-	fd.cfg.Server.Contact.Antispam.BanHours = 24
+	fd.cfg.Server.Pages.Contact.Antispam.Window = "1h"
+	fd.cfg.Server.Pages.Contact.Antispam.Strikes = 3
+	fd.cfg.Server.Pages.Contact.Antispam.BanHours = 24
 	request := httptest.NewRequest("POST", "http://example.test/server/contact", nil)
 	request.RemoteAddr = "192.0.2.18:4321"
 	now := time.Now()
@@ -177,7 +177,7 @@ func TestContactStrikesBanAndOverlayExemption(t *testing.T) {
 	}
 
 	overlayFD := &frontendDeps{cfg: config.Default("unused"), installSecret: "overlay-strikes-test", resolver: NewProxyResolver(nil)}
-	overlayFD.cfg.Server.Contact.Antispam.Strikes = 1
+	overlayFD.cfg.Server.Pages.Contact.Antispam.Strikes = 1
 	overlayFD.resolver.SetOverlayHost(OverlayTor, "exampleonion.onion")
 	overlayRequest := httptest.NewRequest("POST", "http://exampleonion.onion/server/contact", nil)
 	overlayFD.contactSpamBlock(overlayRequest, "captcha")

@@ -76,10 +76,12 @@ type Server struct {
 	brandingWatcherCancel context.CancelFunc
 	brandingWatcherDone   chan struct{}
 	brandingState         *brandingStateStore
+	dataDir               string
 	runtimeDeps           *deps
 	torConfigUpdater      interface{ UpdateConfig(config.Tor) error }
 	outputLang            string
 	binaryName            string
+	onReady               func()
 	// overlayServers tracks the AI.md PART 31 overlay backend listeners
 	// (Tor, I2P) started by ServeOverlay so Shutdown can stop them with the
 	// clearnet listener rather than leaving onion traffic being served by a
@@ -113,6 +115,7 @@ type Options struct {
 	CommitID    string
 	BuildDate   string
 	StartTime   time.Time
+	OnReady     func()
 	// TLSConfig, when non-nil, configures HTTPS for the selected listener or
 	// the second listener in an HTTP,HTTPS pair. Built via
 	// src/certmgr.NewTLSConfig using the FQDN resolved from src/fqdn.
@@ -277,7 +280,7 @@ func New(opts Options) *Server {
 		store:                 opts.Store,
 		branding:              brandState,
 	}
-	fd.setContactAntispam(cfg.Server.Contact.Antispam)
+	fd.setContactAntispam(cfg.Server.Pages.Contact.Antispam)
 	apiHandler := d.setupMiddleware(r)
 	apiHandler = d.debugAuthMiddleware(apiHandler)
 	if cfg.Server.Compression.Enabled {
@@ -324,7 +327,6 @@ func New(opts Options) *Server {
 	wk := &wellKnownDeps{
 		cfg:                   cfg,
 		resolver:              resolver,
-		dataDir:               opts.DataDir,
 		configDir:             opts.ConfigDir,
 		installSecret:         opts.InstallSecret,
 		previousInstallSecret: opts.PreviousInstallSecret,
@@ -333,7 +335,7 @@ func New(opts Options) *Server {
 	}
 	wk.registerWellKnownRoutes(r)
 
-	(&sitemapDeps{cfg: cfg, resolver: resolver, startTime: opts.StartTime, sqlDB: opts.DB, configDir: opts.ConfigDir, cacheDir: opts.CacheDir, branding: brandState}).registerSitemapRoutes(r)
+	(&sitemapDeps{cfg: cfg, resolver: resolver, startTime: opts.StartTime, sqlDB: opts.DB, assetDir: filepath.Join(opts.DataDir, "assets"), cacheDir: opts.CacheDir, branding: brandState}).registerSitemapRoutes(r)
 	registerPWARoutes(r, opts.Version, opts.CommitID, brandState, resolver)
 
 	fd.registerFrontendRoutes(r, hd, ld)
@@ -430,10 +432,12 @@ func New(opts Options) *Server {
 		contactDeps:      fd,
 		healthDeps:       hd,
 		brandingState:    brandState,
+		dataDir:          opts.DataDir,
 		runtimeDeps:      d,
 		torConfigUpdater: torConfigUpdaterFrom(opts.Tor),
 		outputLang:       opts.OutputLang,
 		binaryName:       opts.BinaryName,
+		onReady:          opts.OnReady,
 	}
 	appHandler := headMethodMiddleware(RecoverMiddleware(buildStampMiddleware(assetStamp(opts.Version, opts.CommitID), frontendHandler)))
 	switch {
@@ -467,11 +471,36 @@ func New(opts Options) *Server {
 		s.httpServer = newHTTPServer("0", appHandler, nil)
 		s.servers = []*http.Server{s.httpServer}
 	}
+	if portErr == nil && len(ports) > 0 && requiresInternalLoopback(cfg.Server.Listen) {
+		internalHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if !isInternalControlPath(req.URL.Path) {
+				http.NotFound(w, req)
+				return
+			}
+			appHandler.ServeHTTP(w, req)
+		})
+		internalServer := newHTTPServer(ports[0], internalHandler, nil)
+		internalServer.Addr = net.JoinHostPort("127.0.0.1", ports[0])
+		s.servers = append(s.servers, internalServer)
+	}
 	if opts.ContactConfigPath != "" {
 		s.startContactConfigWatcher(opts.ContactConfigPath, cfg.Server.Database.URL)
 		s.startBrandingConfigWatcher(opts.ContactConfigPath, cfg.Server.Database.URL)
 	}
 	return s
+}
+
+func requiresInternalLoopback(address string) bool {
+	address = strings.TrimSpace(strings.Trim(address, "[]"))
+	if address == "" || address == "0.0.0.0" || address == "::" || strings.EqualFold(address, "localhost") {
+		return false
+	}
+	ip := net.ParseIP(address)
+	return ip != nil && !ip.IsLoopback() && !ip.IsUnspecified()
+}
+
+func isInternalControlPath(path string) bool {
+	return path == "/server/healthz" || strings.HasPrefix(path, "/server/tor/")
 }
 
 func torConfigUpdaterFrom(value any) interface{ UpdateConfig(config.Tor) error } {
@@ -827,6 +856,9 @@ func (s *Server) Start() error {
 	s.started = true
 	for _, endpoint := range s.endpoints {
 		endpoint.start()
+	}
+	if s.onReady != nil {
+		s.onReady()
 	}
 	s.lifecycleMu.Unlock()
 	select {

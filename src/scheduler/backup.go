@@ -25,9 +25,9 @@ type BackupDeps struct {
 	DataDir    string
 	AppVersion string
 
-	Cfg config.Backup
-	// Compliance mirrors server.compliance.enabled: when set, an
-	// unencrypted backup is refused outright.
+	Cfg           config.Backup
+	DiskThreshold int
+	// Compliance is true when at least one compliance standard is enabled.
 	Compliance bool
 	// Audit receives the PART 21 audit events. Nil disables auditing.
 	Audit backup.Auditor
@@ -162,7 +162,7 @@ func runBackupCycle(b BackupDeps, n *notify.Notifier, logger *applog.Logger) err
 	if newest := backup.Newest(files); newest != nil {
 		lastSize = newest.Size
 	}
-	if err := backup.CheckDiskSpace(status, lastSize, b.Cfg.DiskThreshold); err != nil {
+	if err := backup.CheckDiskSpace(status, lastSize, b.DiskThreshold); err != nil {
 		var full *backup.DiskFullError
 		if errors.As(err, &full) {
 			backup.AuditSkippedDiskFull(b.Audit, full)

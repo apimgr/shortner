@@ -1,4 +1,4 @@
-// Package config loads and saves the merged server.yml, yaml.d, and secrets.yml
+// Package config loads and saves the merged server.yml, server.d, and secrets.yml
 // operator configuration. See AI.md PART 5 for the authoritative schema.
 package config
 
@@ -21,20 +21,48 @@ import (
 
 // Config is the root of the merged configuration.
 type Config struct {
-	Server                Server `yaml:"server"`
-	Web                   Web    `yaml:"web"`
-	Data                  Data   `yaml:"data"`
-	CLI                   CLI    `yaml:"cli"`
+	Server                Server       `yaml:"server"`
+	Web                   Web          `yaml:"web"`
+	Data                  Data         `yaml:"data"`
+	CLI                   CLI          `yaml:"cli"`
+	Output                OutputConfig `yaml:"output"`
 	databaseURLEnv        bool
 	cacheURLEnv           bool
 	databaseURLConfigured bool
 	cacheURLConfigured    bool
 	databaseURLSeeded     bool
+	databaseDriverSeeded  bool
 	cacheURLSeeded        bool
+	cacheFieldsSeeded     bool
+	firstRun              bool
 	warningLocations      map[string]SettingLocation
+	saveSnapshot          []byte
+	saveLocations         map[string]SettingLocation
+	saveSkipPaths         map[string]bool
 }
 
-// CLI configures server-published client binaries in yaml.d/maintenance.yml.
+// OutputConfig controls output preferences for this binary's terminal.
+type OutputConfig struct {
+	Color string `yaml:"color"`
+	Emoji *bool  `yaml:"emoji,omitempty"`
+}
+
+// FirstRun reports whether the base configuration file was absent when this
+// configuration was loaded. Init-only environment values are honored then.
+func (c *Config) FirstRun() bool { return c != nil && c.firstRun }
+
+// SkipPersist marks an effective runtime override that must not be written
+// back when another generated setting is saved.
+func (c *Config) SkipPersist(path string) {
+	if c != nil {
+		if c.saveSkipPaths == nil {
+			c.saveSkipPaths = make(map[string]bool)
+		}
+		c.saveSkipPaths[path] = true
+	}
+}
+
+// CLI configures server-published client binaries in server.d/maintenance.yml.
 type CLI struct {
 	BinaryDownload CLIBinaryDownload `yaml:"binary_download"`
 }
@@ -46,9 +74,8 @@ type CLIBinaryDownload struct {
 // Data holds external security database source settings under the top-level
 // `data:` area, per AI.md PART 9 and PART 11.
 type Data struct {
-	SecurityDir string    `yaml:"security_dir"`
-	CVE         CVEData   `yaml:"cve"`
-	Trivy       TrivyData `yaml:"trivy"`
+	CVE   CVEData   `yaml:"cve"`
+	Trivy TrivyData `yaml:"trivy"`
 }
 
 // CVEData configures the NVD 2.0 feed.
@@ -215,28 +242,19 @@ type Backup struct {
 	Encryption         BackupEncryption `yaml:"encryption"`
 	EncryptionPassword string           `yaml:"encryption_password"`
 	Retention          BackupRetention  `yaml:"retention"`
-	// DiskThreshold is the disk-usage percentage above which the
-	// backup_daily task refuses to create a backup, per AI.md PART 21
-	// "Backup Creation Flow" step 2 ("disk usage > disk_threshold (default
-	// 90%)").
-	DiskThreshold int `yaml:"disk_threshold"`
 }
 
 type RestoreLimits struct {
 	MaxArchiveSize  string `yaml:"max_archive_size"`
 	MaxExpandedSize string `yaml:"max_expanded_size"`
 	MaxFiles        int    `yaml:"max_files"`
-	MaxFileSize     string `yaml:"max_file_size"`
-	MaxRatio        int    `yaml:"max_ratio"`
+	MaxPathLength   int    `yaml:"max_path_length"`
 }
 
 // BackupEncryption holds `server.backup.encryption`, per AI.md PART 21
-// "Encryption Configuration". Enabled is "true if password was set"; Hint
-// is the optional, non-secret reminder PART 21 permits ("Password hint can
-// be stored (optional)").
+// "Encryption Configuration".
 type BackupEncryption struct {
-	Enabled bool   `yaml:"enabled"`
-	Hint    string `yaml:"hint"`
+	Enabled bool `yaml:"enabled"`
 }
 
 // BackupRetention holds `server.backup.retention`, per AI.md PART 21
@@ -251,12 +269,10 @@ type BackupRetention struct {
 	MaxTotalSize string `yaml:"max_total_size"`
 }
 
-// Compliance holds `server.compliance`, per AI.md PART 21 "Compliance Mode
-// Enforcement" and PART 11 "Compliance Standards". When Enabled, backups
-// refuse to run unencrypted. Every individual standard is disabled by
-// default and enabled one key at a time.
+// Compliance holds the individually configured standards under
+// `server.compliance`. Compliance mode is derived from whether any standard
+// is enabled, per AI.md PART 21 "Compliance Mode Enforcement".
 type Compliance struct {
-	Enabled  bool `yaml:"enabled"`
 	GDPR     bool `yaml:"gdpr"`
 	CCPA     bool `yaml:"ccpa"`
 	HIPAA    bool `yaml:"hipaa"`
@@ -414,10 +430,7 @@ type CORS struct {
 // CSRF holds `server.csrf`, per AI.md PART 16 "CSRF Protection" ->
 // "Configuration".
 type CSRF struct {
-	Enabled     bool   `yaml:"enabled"`
-	TokenLength int    `yaml:"token_length"`
-	CookieName  string `yaml:"cookie_name"`
-	HeaderName  string `yaml:"header_name"`
+	Enabled bool `yaml:"enabled"`
 	// Secure is "auto" (Secure when the request is HTTPS), "true", or
 	// "false".
 	Secure      string   `yaml:"secure"`
@@ -599,10 +612,9 @@ type Feed struct {
 // "Configuration". Admin.Email is never rendered publicly. General.Email
 // is a private-recipient fallback and appears only on approved report pages.
 type Contact struct {
-	General  ContactRecipient `yaml:"general"`
-	Admin    ContactRecipient `yaml:"admin"`
-	Abuse    ContactRecipient `yaml:"abuse"`
-	Antispam ContactAntispam  `yaml:"antispam"`
+	General ContactRecipient `yaml:"general"`
+	Admin   ContactRecipient `yaml:"admin"`
+	Abuse   ContactRecipient `yaml:"abuse"`
 	// Security is the RFC 2142 security@ role mailbox — the CC channel for
 	// vulnerability reports, surfaced in security.txt's mailto Contact
 	// line and in the PGP keypair's UID.
@@ -650,12 +662,11 @@ type ContactDPO struct {
 // Privacy holds `server.privacy`, per AI.md PART 16 "/server/privacy" ->
 // "Privacy Configuration (config file)".
 type Privacy struct {
-	Data          PrivacyData       `yaml:"data"`
-	Consent       PrivacyConsent    `yaml:"consent"`
-	Cookies       PrivacyCookies    `yaml:"cookies"`
-	Retention     PrivacyRetention  `yaml:"retention"`
-	ThirdParty    PrivacyThirdParty `yaml:"third_party"`
-	HashReportIPs bool              `yaml:"hash_report_ips"`
+	Data       PrivacyData       `yaml:"data"`
+	Consent    PrivacyConsent    `yaml:"consent"`
+	Cookies    PrivacyCookies    `yaml:"cookies"`
+	Retention  PrivacyRetention  `yaml:"retention"`
+	ThirdParty PrivacyThirdParty `yaml:"third_party"`
 }
 
 // Tracking configures one supported browser analytics provider.
@@ -804,14 +815,13 @@ type Web struct {
 
 	// The PART 11 header/well-known blocks. See src/config/security.go for
 	// each type's spec reference.
-	HSTS      HSTS        `yaml:"hsts"`
-	Headers   Headers     `yaml:"headers"`
-	CSP       CSP         `yaml:"csp"`
-	Reports   Reports     `yaml:"reports"`
-	Robots    Robots      `yaml:"robots"`
-	Security  WebSecurity `yaml:"security"`
-	LLMs      LLMs        `yaml:"llms"`
-	WellKnown WellKnown   `yaml:"well_known"`
+	HSTS     HSTS        `yaml:"hsts"`
+	Headers  Headers     `yaml:"headers"`
+	CSP      CSP         `yaml:"csp"`
+	Reports  Reports     `yaml:"reports"`
+	Robots   Robots      `yaml:"robots"`
+	Security WebSecurity `yaml:"security"`
+	LLMs     LLMs        `yaml:"llms"`
 }
 
 type WebUI struct {
@@ -852,11 +862,12 @@ type PageContent struct {
 
 // ContactPage holds `server.pages.contact`.
 type ContactPage struct {
-	Enabled          bool   `yaml:"enabled"`
-	Captcha          string `yaml:"captcha"`
-	CaptchaSiteKey   string `yaml:"captcha_site_key"`
-	CaptchaSecretKey string `yaml:"captcha_secret_key"`
-	SuccessMessage   string `yaml:"success_message"`
+	Enabled          bool            `yaml:"enabled"`
+	Captcha          string          `yaml:"captcha"`
+	CaptchaSiteKey   string          `yaml:"captcha_site_key"`
+	CaptchaSecretKey string          `yaml:"captcha_secret_key"`
+	SuccessMessage   string          `yaml:"success_message"`
+	Antispam         ContactAntispam `yaml:"antispam"`
 }
 
 // TLS holds `server.ssl`, per AI.md PART 15 "Built-in Let's Encrypt Support".
@@ -892,12 +903,10 @@ type Database struct {
 	Cache  DatabaseCache `yaml:"cache"`
 }
 
-// DatabaseCache configures the optional local read replica for remote libSQL.
+// DatabaseCache configures the always-on local mirror for remote libSQL.
 type DatabaseCache struct {
-	Enabled      bool   `yaml:"enabled"`
 	Path         string `yaml:"path"`
 	SyncInterval string `yaml:"sync_interval"`
-	OfflineMode  bool   `yaml:"offline_mode"`
 	MaxAge       string `yaml:"max_age"`
 }
 
@@ -1096,6 +1105,7 @@ type HealthzRoot struct {
 // level (see src/paths).
 func Default(dbPath string) *Config {
 	return &Config{
+		Output: OutputConfig{Color: "auto"},
 		Server: Server{
 			Mode:       "production",
 			Listen:     "[::]",
@@ -1107,7 +1117,7 @@ func Default(dbPath string) *Config {
 			Database: Database{
 				Driver: "sqlite",
 				URL:    dbPath,
-				Cache:  DatabaseCache{SyncInterval: "30s", OfflineMode: true, MaxAge: "1h"},
+				Cache:  DatabaseCache{SyncInterval: "30s", MaxAge: "1h"},
 			},
 			Maintenance: Maintenance{
 				SelfHealing: SelfHealingConfig{RetryInterval: "30s", MaxAttempts: 0},
@@ -1177,11 +1187,8 @@ func Default(dbPath string) *Config {
 				MaxAge:           600,
 			},
 			CSRF: CSRF{
-				Enabled:     true,
-				TokenLength: 32,
-				CookieName:  "csrf_token",
-				HeaderName:  "X-CSRF-Token",
-				Secure:      "auto",
+				Enabled: true,
+				Secure:  "auto",
 			},
 			SEO: SEO{
 				TitleSeparator: " - ",
@@ -1190,11 +1197,6 @@ func Default(dbPath string) *Config {
 				Sitemap:        Sitemap{MaxURLs: 50000},
 				Feed:           Feed{MaxItems: 50},
 			},
-			Contact: Contact{Antispam: ContactAntispam{
-				Honeypot: true, MinFillSeconds: 3, MaxAgeSeconds: 43200, ReviewMinSeconds: 2, ReviewMaxSeconds: 900,
-				PerIP: 5, PerEmail: 3, Global: 60, Window: "1h",
-				MaxLinks: 10, RejectMarkup: true, Strikes: 3, BanHours: 24, DuplicateWindowHours: 24,
-			}},
 			GeoIP: GeoIP{
 				DenyCountries:       []string{},
 				AllowCountries:      []string{},
@@ -1251,10 +1253,8 @@ func Default(dbPath string) *Config {
 					KeepYearly:   0,
 					MaxTotalSize: "10%",
 				},
-				DiskThreshold: 90,
 			},
-			Restore:    RestoreLimits{MaxArchiveSize: "1G", MaxExpandedSize: "4G", MaxFiles: 10000, MaxFileSize: "512M", MaxRatio: 100},
-			Compliance: Compliance{Enabled: false},
+			Restore: RestoreLimits{MaxArchiveSize: "20GB", MaxExpandedSize: "50GB", MaxFiles: 1000000, MaxPathLength: 4096},
 			// AI.md PART 22 "Update Configuration": stable channel,
 			// notify-only, no defer window.
 			Update: Update{
@@ -1269,7 +1269,6 @@ func Default(dbPath string) *Config {
 			I2P:           DefaultI2P(),
 			Tokens:        Tokens{MaxLinked: 25, CookieMaxAge: "1y", IdlePurgeDays: 0},
 			Privacy: Privacy{
-				HashReportIPs: true,
 				Data: PrivacyData{
 					StoredOnServer: true,
 					Sharing: []PrivacyDataShare{
@@ -1331,21 +1330,25 @@ The available operations come from the live OpenAPI registry. Link creation is h
 					CaptchaSiteKey:   "",
 					CaptchaSecretKey: "",
 					SuccessMessage:   "Thank you for your message. We'll respond soon.",
+					Antispam: ContactAntispam{
+						Honeypot: true, MinFillSeconds: 3, MaxAgeSeconds: 43200, ReviewMinSeconds: 2, ReviewMaxSeconds: 900,
+						PerIP: 5, PerEmail: 3, Global: 60, Window: "1h", MaxLinks: 10,
+						RejectMarkup: true, Strikes: 3, BanHours: 24, DuplicateWindowHours: 24,
+					},
 				},
 			},
 		},
 		Web: Web{
 			// Dark is the required default per AI.md PART 16's "Three
 			// Required Themes" table (Dark: Default = YES, Auto: No).
-			UI:        WebUI{Theme: "dark"},
-			HSTS:      DefaultHSTS(),
-			Headers:   DefaultHeaders(),
-			CSP:       DefaultCSP(),
-			Reports:   DefaultReports(),
-			Robots:    DefaultRobots(),
-			Security:  DefaultWebSecurity(),
-			LLMs:      DefaultLLMs(),
-			WellKnown: DefaultWellKnown(),
+			UI:       WebUI{Theme: "dark"},
+			HSTS:     DefaultHSTS(),
+			Headers:  DefaultHeaders(),
+			CSP:      DefaultCSP(),
+			Reports:  DefaultReports(),
+			Robots:   DefaultRobots(),
+			Security: DefaultWebSecurity(),
+			LLMs:     DefaultLLMs(),
 		},
 		Data: Data{
 			CVE:   CVEData{Source: "https://services.nvd.nist.gov/rest/json/cves/2.0", FilterByCPE: false},
@@ -1372,6 +1375,7 @@ func Load(path, dbPath string) (*Config, error) {
 		baseData, baseErr = nil, os.ErrNotExist
 	}
 	cfg := Default(dbPath)
+	cfg.firstRun = os.IsNotExist(baseErr)
 	var legacy Config
 	if baseErr == nil {
 		if err := yaml.Unmarshal(baseData, &legacy); err != nil {
@@ -1429,6 +1433,17 @@ func Load(path, dbPath string) (*Config, error) {
 			}
 		}
 	}
+	if strings.HasPrefix(cfg.Server.Backup.EncryptionPassword, dnsCredentialPrefix) {
+		key, keyErr := DecodeEncryptionKey(cfg)
+		if keyErr != nil {
+			return nil, fmt.Errorf("config: backup password requires a valid encryption key")
+		}
+		plain, decryptErr := decryptDNSCredential(key, cfg.Server.Backup.EncryptionPassword)
+		if decryptErr != nil {
+			return nil, fmt.Errorf("config: encrypted scheduled-backup password is invalid")
+		}
+		cfg.Server.Backup.EncryptionPassword = plain
+	}
 	needsMigration := false
 	if secretToken == "" && legacyToken != "" {
 		cfg.Server.Token = legacyToken
@@ -1480,8 +1495,14 @@ func Load(path, dbPath string) (*Config, error) {
 		}
 	}
 	ApplyConnectionEnvironment(cfg)
-	if len(warningLocations) > 0 {
-		cfg.warningLocations = warningLocations
+	cfg.warningLocations = warningLocations
+	cfg.saveLocations = make(map[string]SettingLocation, len(warningLocations))
+	for key, location := range warningLocations {
+		cfg.saveLocations[key] = location
+	}
+	cfg.saveSnapshot, err = yaml.Marshal(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("config: snapshot loaded settings: %w", err)
 	}
 	return cfg, nil
 }
@@ -1531,7 +1552,6 @@ func validatePrivacyBooleanValues(data []byte, configPath string, locations map[
 		return nil, err
 	}
 	defaults := map[string]bool{
-		"server.privacy.hash_report_ips":                 true,
 		"server.privacy.data.sold":                       false,
 		"server.privacy.data.stored_on_server":           true,
 		"server.privacy.retention.export_available":      true,
@@ -1571,8 +1591,8 @@ func validatePrivacyBooleanValues(data []byte, configPath string, locations map[
 	return encodeYAML(document)
 }
 
-// readMergedConfig reads server.yml, ordered yaml.d drop-ins, then secrets.yml.
-// ReadMergedYAML returns the effective YAML from server.yml, yaml.d drop-ins,
+// readMergedConfig reads server.yml, ordered server.d drop-ins, then secrets.yml.
+// ReadMergedYAML returns the effective YAML from server.yml, server.d drop-ins,
 // and secrets.yml without applying environment overrides or migrations.
 func ReadMergedYAML(path string) ([]byte, error) {
 	data, _, err := readMergedConfigWithLocations(path)
@@ -1609,7 +1629,16 @@ func readMergedConfigWithLocations(path string) ([]byte, map[string]SettingLocat
 	}
 	locations := settingLocations(data, path)
 	configDir := filepath.Dir(path)
-	dropDir := filepath.Join(configDir, "yaml.d")
+	dropDir := filepath.Join(configDir, "server.d")
+	if _, err := os.Stat(dropDir); os.IsNotExist(err) {
+		legacyDir := filepath.Join(configDir, "yaml.d")
+		if _, legacyErr := os.Stat(legacyDir); legacyErr == nil {
+			dropDir = legacyDir
+			log.Printf("config: using legacy yaml.d as server.d because the configuration directory is read-only: %s", legacyDir)
+		}
+	} else if _, legacyErr := os.Stat(filepath.Join(configDir, "yaml.d")); legacyErr == nil {
+		log.Printf("config: ignoring legacy yaml.d because server.d exists: %s", configDir)
+	}
 	entries, err := os.ReadDir(dropDir)
 	if err != nil && !os.IsNotExist(err) {
 		log.Printf("config: ignoring unreadable drop-in directory %s: %v", dropDir, err)
@@ -1842,18 +1871,29 @@ func EnforcePrivatePaths(configDir string, dataDirs ...string) error {
 		return fmt.Errorf("config: secure private directory %s: %w", configDir, err)
 	}
 	privateRoots := make([]string, 0, 8)
-	for _, name := range []string{"yaml.d", "html", "assets", "ssl", "tor", "i2p"} {
+	for _, name := range []string{"html", "ssl", "tor", "i2p"} {
 		root := filepath.Join(configDir, name)
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return fmt.Errorf("config: create private directory %s: %w", root, err)
 		}
 		privateRoots = append(privateRoots, root)
 	}
+	for _, name := range []string{"server.d", "yaml.d"} {
+		root := filepath.Join(configDir, name)
+		if _, err := os.Lstat(root); err == nil {
+			if err := os.Chmod(root, 0o700); err != nil {
+				return fmt.Errorf("config: secure private directory %s: %w", root, err)
+			}
+			privateRoots = append(privateRoots, root)
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("config: inspect private directory %s: %w", root, err)
+		}
+	}
 	for _, dataDir := range dataDirs {
 		if dataDir == "" {
 			continue
 		}
-		for _, name := range []string{"security", "tor"} {
+		for _, name := range []string{"security", "tor", "assets"} {
 			root := filepath.Join(dataDir, name)
 			if err := os.MkdirAll(root, 0o700); err != nil {
 				return fmt.Errorf("config: create private directory %s: %w", root, err)
@@ -1959,7 +1999,7 @@ func PeekServerTLSEnabled(path string) bool {
 }
 
 // PeekServerStartupSettings reads only the startup-only listener and
-// daemonize values from server.yml and ordered yaml.d drop-ins.
+// daemonize values from server.yml and ordered server.d drop-ins.
 func PeekServerStartupSettings(path string) (address, port string, daemonize bool, err error) {
 	probe := peekServerStartupProbe(path)
 	if probe.Server.Address != nil {
@@ -2008,7 +2048,7 @@ type startupProbe struct {
 
 func peekServerStartupProbe(path string) startupProbe {
 	files := []string{path}
-	dropDir := filepath.Join(filepath.Dir(path), "yaml.d")
+	dropDir := configDropInDirectory(filepath.Dir(path))
 	entries, readErr := os.ReadDir(dropDir)
 	if readErr == nil {
 		for _, entry := range entries {
@@ -2057,7 +2097,7 @@ func peekServerStartupProbe(path string) startupProbe {
 }
 
 // PeekServerPIDFile reads only the early startup PID-file setting from the
-// merged server.yml and yaml.d view. The default is enabled.
+// merged server.yml and server.d view. The default is enabled.
 func PeekServerPIDFile(path string) bool {
 	probe := peekServerStartupProbe(path)
 	if probe.Server.PIDFile == nil {
@@ -2110,11 +2150,20 @@ func Save(path string, cfg *Config) (resultErr error) {
 	if err := ValidateTracking(cfg.Server.Tracking); err != nil {
 		return fmt.Errorf("config: invalid server.tracking configuration: %w", err)
 	}
+	if len(cfg.saveSnapshot) > 0 {
+		_, statErr := os.Stat(path)
+		if !cfg.firstRun || statErr == nil {
+			return saveChangedConfig(path, cfg)
+		}
+		if !os.IsNotExist(statErr) {
+			return fmt.Errorf("config: inspect first-run settings source %s: %w", path, statErr)
+		}
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("config: create dir for %s: %w", path, err)
 	}
-	if cfg.Server.Token != "" || cfg.Server.Security.EncryptionKey != "" || cfg.Server.Database.Token != "" || cfg.Server.Metrics.Auth.Tokens.Prometheus != "" || cfg.Server.Metrics.Auth.Tokens.Grafana != "" || cfg.Server.Metrics.Auth.Tokens.Loki != "" || cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "" || cfg.Server.Logs.Remote.Loki.Auth.Username != "" || cfg.Server.Logs.Remote.Loki.Auth.Password != "" || cfg.Data.CVE.APIKey != "" || len(cfg.Server.TLS.LetsEncrypt.DNSCredentials) > 0 || hasWebhookCredentials(cfg) || hasPersistedWebhookCredentials(path) || hasPersistedRemoteLokiCredentials(path) || ((!cfg.databaseURLEnv || cfg.databaseURLSeeded) && connectionHasCredentials(cfg.Server.Database.URL)) || ((!cfg.cacheURLEnv || cfg.cacheURLSeeded) && connectionHasCredentials(cfg.Server.Cache.URL)) {
+	if cfg.Server.Token != "" || cfg.Server.Security.EncryptionKey != "" || cfg.Server.Database.Token != "" || cfg.Server.Cache.Password != "" || cfg.Server.Notifications.Email.SMTP.Password != "" || cfg.Server.Backup.EncryptionPassword != "" || cfg.Server.Metrics.Auth.Tokens.Prometheus != "" || cfg.Server.Metrics.Auth.Tokens.Grafana != "" || cfg.Server.Metrics.Auth.Tokens.Loki != "" || cfg.Server.Logs.Remote.Loki.Auth.BearerToken != "" || cfg.Server.Logs.Remote.Loki.Auth.Username != "" || cfg.Server.Logs.Remote.Loki.Auth.Password != "" || cfg.Data.CVE.APIKey != "" || len(cfg.Server.TLS.LetsEncrypt.DNSCredentials) > 0 || hasWebhookCredentials(cfg) || hasPersistedWebhookCredentials(path) || hasPersistedRemoteLokiCredentials(path) || ((!cfg.databaseURLEnv || cfg.databaseURLSeeded) && connectionHasCredentials(cfg.Server.Database.URL)) || ((!cfg.cacheURLEnv || cfg.cacheURLSeeded) && connectionHasCredentials(cfg.Server.Cache.URL)) {
 		if err := SaveSecrets(path, cfg); err != nil {
 			return err
 		}
@@ -2125,7 +2174,10 @@ func Save(path string, cfg *Config) (resultErr error) {
 	fileConfig := *cfg
 	fileConfig.Server.Token = ""
 	fileConfig.Server.Security.EncryptionKey = ""
+	fileConfig.Server.Backup.EncryptionPassword = ""
 	fileConfig.Server.Database.Token = ""
+	fileConfig.Server.Cache.Password = ""
+	fileConfig.Server.Notifications.Email.SMTP.Password = ""
 	fileConfig.Server.Metrics.Auth.Tokens.Prometheus = ""
 	fileConfig.Server.Metrics.Auth.Tokens.Grafana = ""
 	fileConfig.Server.Metrics.Auth.Tokens.Loki = ""
@@ -2151,11 +2203,9 @@ func Save(path string, cfg *Config) (resultErr error) {
 		return fmt.Errorf("config: marshal: %w", err)
 	}
 	data := []byte(strings.TrimRight(indented.String(), "\n") + "\n")
-	data, err := stripBrandingConfig(data)
-	if err != nil {
-		return fmt.Errorf("config: remove branding from server.yml: %w", err)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		data = append([]byte(serverConfigHeader), data...)
 	}
-	data = append([]byte(serverConfigHeader), data...)
 
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -2191,44 +2241,6 @@ func Save(path string, cfg *Config) (resultErr error) {
 	return MigrateAreaFiles(path)
 }
 
-func stripBrandingConfig(data []byte) ([]byte, error) {
-	document, err := parseConfigDocument(data)
-	if err != nil {
-		return nil, err
-	}
-	root := document.Content[0]
-	if server := yamlMapValue(root, "server"); server != nil {
-		yamlRemoveMapKey(server, "branding")
-		if seo := yamlMapValue(server, "seo"); seo != nil {
-			for _, key := range []string{"keywords", "author", "og_image", "twitter_handle", "verification"} {
-				yamlRemoveMapKey(seo, key)
-			}
-			if len(seo.Content) == 0 {
-				yamlRemoveMapKey(server, "seo")
-			}
-		}
-	}
-	if web := yamlMapValue(root, "web"); web != nil {
-		if ui := yamlMapValue(web, "ui"); ui != nil {
-			yamlRemoveMapKey(ui, "theme")
-			yamlRemoveMapKey(ui, "accent")
-			if len(ui.Content) == 0 {
-				yamlRemoveMapKey(web, "ui")
-			}
-		}
-	}
-	var output strings.Builder
-	encoder := yaml.NewEncoder(&output)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(document); err != nil {
-		return nil, err
-	}
-	if err := encoder.Close(); err != nil {
-		return nil, err
-	}
-	return []byte(strings.TrimRight(output.String(), "\n") + "\n"), nil
-}
-
 // SaveSecrets atomically writes the server-generated credentials to the
 // private secrets.yml file beside server.yml.
 func SaveSecrets(configPath string, cfg *Config) error {
@@ -2254,12 +2266,49 @@ func SaveSecrets(configPath string, cfg *Config) error {
 	if cfg.Server.Token != "" {
 		server["token"] = cfg.Server.Token
 	}
+	if password := cfg.Server.Notifications.Email.SMTP.Password; password != "" {
+		notifications, _ := server["notifications"].(map[string]any)
+		if notifications == nil {
+			notifications = map[string]any{}
+		}
+		email, _ := notifications["email"].(map[string]any)
+		if email == nil {
+			email = map[string]any{}
+		}
+		smtp, _ := email["smtp"].(map[string]any)
+		if smtp == nil {
+			smtp = map[string]any{}
+		}
+		smtp["password"] = password
+		email["smtp"] = smtp
+		notifications["email"] = email
+		server["notifications"] = notifications
+	}
 	security, _ := server["security"].(map[string]any)
 	if security == nil {
 		security = map[string]any{}
 	}
 	if cfg.Server.Security.EncryptionKey != "" {
 		security["encryption_key"] = cfg.Server.Security.EncryptionKey
+	}
+	if password := cfg.Server.Backup.EncryptionPassword; password != "" {
+		key, err := DecodeEncryptionKey(cfg)
+		if err != nil {
+			return fmt.Errorf("config: scheduled-backup password requires a valid encryption key")
+		}
+		sealed := password
+		if !strings.HasPrefix(password, dnsCredentialPrefix) {
+			sealed, err = encryptDNSCredential(key, password)
+			if err != nil {
+				return fmt.Errorf("config: encrypt scheduled-backup password")
+			}
+		}
+		backup, _ := server["backup"].(map[string]any)
+		if backup == nil {
+			backup = map[string]any{}
+		}
+		backup["encryption_password"] = sealed
+		server["backup"] = backup
 	}
 	if (!cfg.databaseURLEnv || cfg.databaseURLSeeded) && connectionHasCredentials(cfg.Server.Database.URL) {
 		database, _ := server["database"].(map[string]any)
@@ -2276,6 +2325,17 @@ func SaveSecrets(configPath string, cfg *Config) error {
 		}
 		database["token"] = cfg.Server.Database.Token
 		server["database"] = database
+	}
+	cacheSecrets, _ := server["cache"].(map[string]any)
+	if cacheSecrets == nil {
+		cacheSecrets = map[string]any{}
+	}
+	delete(cacheSecrets, "password")
+	if cfg.Server.Cache.Password != "" {
+		cacheSecrets["password"] = cfg.Server.Cache.Password
+	}
+	if len(cacheSecrets) > 0 {
+		server["cache"] = cacheSecrets
 	}
 	if (!cfg.cacheURLEnv || cfg.cacheURLSeeded) && connectionHasCredentials(cfg.Server.Cache.URL) {
 		cache, _ := server["cache"].(map[string]any)

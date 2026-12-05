@@ -3,7 +3,7 @@
 
 {{if .Links}}
 <div class="table-wrapper" role="region" tabindex="0" aria-label="{{t $lang "list.title"}}">
-<table>
+<table class="table-wrapper-table">
 <thead><tr><th>{{t .Base.Lang "list.column_slug"}}</th><th>{{t .Base.Lang "list.column_target"}}</th><th>{{t .Base.Lang "list.column_clicks"}}</th><th>{{t .Base.Lang "list.column_created"}}</th></tr></thead>
 <tbody>
 {{range .Links}}

@@ -8,7 +8,8 @@ import (
 )
 
 func runGUI(r *runner) (int, bool) {
-	if err := gui.RunDashboard(r.client, r.cfg.Server.Primary, r.lang); err != nil {
+	r.printClientBanner()
+	if err := gui.RunDashboard(r.client, r.cfg.Server.Primary, r.lang, r.saveIssuedOwnerToken); err != nil {
 		r.printer.Error("%s", i18n.TranslateFormat(r.lang, "client.gui_closed", map[string]string{"error": err.Error()}))
 		return ExitError, true
 	}

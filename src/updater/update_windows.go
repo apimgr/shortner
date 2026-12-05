@@ -9,44 +9,29 @@ import (
 	"os/exec"
 	"time"
 
-	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 )
 
-// replaceBinary replaces the running binary (Windows).
-// Windows cannot delete or overwrite a running executable, so the running
-// binary is renamed to .old, the new one is moved into its place, and the
-// .old file is scheduled for deletion on the next reboot.
-func replaceBinary(currentPath, newBinaryPath, outputLang string) error {
-	oldPath := currentPath + ".old"
-
-	// A leftover .old from a previous update would block the rename.
-	if err := os.Remove(oldPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("updater: remove previous old binary: %w", err)
+// replaceBinary renames the current Windows image aside and installs the
+// verified candidate without scheduling any file for reboot deletion.
+func replaceBinary(currentPath, newBinaryPath, _ string) error {
+	failedPath := currentPath + ".failed"
+	if _, err := os.Lstat(failedPath); err == nil {
+		return fmt.Errorf("updater: failed candidate file already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("updater: inspect failed candidate file: %w", err)
 	}
-
-	if err := os.Rename(currentPath, oldPath); err != nil {
+	if err := os.Rename(currentPath, failedPath); err != nil {
 		return fmt.Errorf("updater: rename current binary: %w", err)
 	}
 
 	if err := os.Rename(newBinaryPath, currentPath); err != nil {
 		// Put the original back so the service still has a binary.
-		if restoreErr := os.Rename(oldPath, currentPath); restoreErr != nil {
+		if restoreErr := os.Rename(failedPath, currentPath); restoreErr != nil {
 			return fmt.Errorf("updater: move new binary: %w (restore original: %v)", err, restoreErr)
 		}
 		return fmt.Errorf("updater: move new binary: %w", err)
 	}
-
-	// MOVEFILE_DELAY_UNTIL_REBOOT with a nil destination deletes the file
-	// on the next boot, once nothing has it mapped any more.
-	oldPathPtr, err := windows.UTF16PtrFromString(oldPath)
-	if err != nil {
-		return fmt.Errorf("updater: prepare old binary cleanup path: %w", err)
-	}
-	if err := windows.MoveFileEx(oldPathPtr, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT); err != nil {
-		fmt.Fprintln(os.Stderr, windowsCleanupWarningText(repoName, oldPath, err.Error(), outputLang))
-	}
-
 	return nil
 }
 
@@ -83,4 +68,9 @@ func underServiceManager() bool {
 		return false
 	}
 	return isService
+}
+
+func isWindowsServiceProcess() bool {
+	service, err := svc.IsWindowsService()
+	return err == nil && service
 }

@@ -285,7 +285,7 @@ func preferenceRequestWithPreferenceConsent(r *http.Request, granted bool) *http
 	if granted {
 		choice := consentChoice{Essential: true, Preferences: true}
 		raw, _ := json.Marshal(choice)
-		kept = append(kept, consentCookieName+"="+base64.RawURLEncoding.EncodeToString(raw))
+		kept = append(kept, consentCookieName+"="+url.QueryEscape(string(raw)))
 	}
 	clone.Header.Del("Cookie")
 	if len(kept) > 0 {
@@ -472,9 +472,9 @@ func isThemeOnlyPost(values url.Values) bool {
 
 func readConsent(r *http.Request) consentChoice {
 	if cookie, err := r.Cookie(consentCookieName); err == nil {
-		if raw, err := base64.RawURLEncoding.DecodeString(cookie.Value); err == nil {
+		if raw, err := url.QueryUnescape(cookie.Value); err == nil {
 			var choice consentChoice
-			if json.Unmarshal(raw, &choice) == nil {
+			if json.Unmarshal([]byte(raw), &choice) == nil {
 				choice.Essential = true
 				return choice
 			}
@@ -513,7 +513,7 @@ func lastValue(values url.Values, key string) string {
 }
 
 func setConsentCookie(w http.ResponseWriter, r *http.Request, raw []byte) {
-	http.SetCookie(w, &http.Cookie{Name: consentCookieName, Value: base64.RawURLEncoding.EncodeToString(raw), Path: "/", MaxAge: preferenceCookieMaxAge, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r)})
+	http.SetCookie(w, &http.Cookie{Name: consentCookieName, Value: url.QueryEscape(string(raw)), Path: "/", MaxAge: preferenceCookieMaxAge, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r)})
 }
 
 func requestIsHTTPS(r *http.Request) bool {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	apiGraphql "github.com/apimgr/shortner/src/graphql"
 	"github.com/apimgr/shortner/src/swagger"
 )
 
@@ -155,6 +156,54 @@ func TestGraphQLPageListsSchemaFieldsAndFormControls(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("GraphQL page does not include %q", want)
 		}
+	}
+}
+
+func TestGeneratedAPIThemeStylesheetsAreLinkedAndCached(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	for _, test := range []struct {
+		name     string
+		path     string
+		cssPath  string
+		buildCSS func() string
+	}{
+		{name: "Swagger", path: "/server/docs/swagger", cssPath: "/static/css/swagger-theme.css", buildCSS: swagger.ThemeCSS},
+		{name: "GraphQL", path: "/server/docs/graphql", cssPath: "/static/css/graphql-theme.css", buildCSS: apiGraphql.ThemeCSS},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			page := httptest.NewRecorder()
+			if test.name == "Swagger" {
+				fd.swaggerPage(page, htmlRequest(http.MethodGet, test.path, nil))
+			} else {
+				fd.graphqlPage(page, htmlRequest(http.MethodGet, test.path, nil))
+			}
+			wantVersion := test.cssPath + "?v=" + generatedThemeStamp(test.buildCSS())
+			if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), wantVersion) {
+				t.Fatalf("page did not link its generated theme stylesheet: status=%d body=%s", page.Code, page.Body.String())
+			}
+
+			router := chi.NewRouter()
+			fd.registerDocsThemeRoutes(router)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, test.cssPath, nil))
+			if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/css; charset=utf-8" || response.Header().Get("ETag") == "" {
+				t.Fatalf("generated stylesheet response = %d, headers %v", response.Code, response.Header())
+			}
+			if !strings.Contains(response.Body.String(), "var(--docs-bg)") {
+				t.Fatal("generated stylesheet is missing the palette-backed documentation background")
+			}
+			if !strings.Contains(response.Body.String(), "html.theme-light") || !strings.Contains(response.Body.String(), "html.theme-auto") {
+				t.Fatal("generated theme stylesheet is missing light or automatic theme rules")
+			}
+
+			conditional := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodGet, test.cssPath, nil)
+			request.Header.Set("If-None-Match", response.Header().Get("ETag"))
+			router.ServeHTTP(conditional, request)
+			if conditional.Code != http.StatusNotModified || conditional.Body.Len() != 0 {
+				t.Fatalf("conditional stylesheet response = %d with %d body bytes", conditional.Code, conditional.Body.Len())
+			}
+		})
 	}
 }
 

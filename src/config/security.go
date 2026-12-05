@@ -289,26 +289,9 @@ type WebSecurity struct {
 	Expires string `yaml:"expires"`
 	// Keyservers receive the project's PGP public key on generate/rotate.
 	Keyservers []string `yaml:"keyservers"`
-	// PublishPGPKey controls whether security.txt advertises the
-	// `Encryption:` line and whether /.well-known/pgp-key.asc serves.
-	PublishPGPKey bool `yaml:"publish_pgp_key"`
-	// PreferredLanguages is the RFC 9116 Preferred-Languages value.
-	PreferredLanguages string `yaml:"preferred_languages"`
 	// Policy is the disclosure-policy body rendered at
 	// /server/security/policy. Empty uses the built-in default text.
 	Policy string `yaml:"policy"`
-	// Thanks lists researchers who opted into credit, rendered at
-	// /server/security/thanks.
-	Thanks []SecurityThanks `yaml:"thanks"`
-}
-
-// SecurityThanks is one acknowledgment entry on /server/security/thanks.
-type SecurityThanks struct {
-	Name     string `yaml:"name"`
-	Year     int    `yaml:"year"`
-	Credit   string `yaml:"credit"`
-	Date     string `yaml:"date"`
-	Severity string `yaml:"severity"`
 }
 
 // LLMs holds `web.llms`, per AI.md PART 11 "llms.txt (AI Discovery)".
@@ -343,26 +326,6 @@ func (sections *LLMCustomSections) UnmarshalYAML(node *yaml.Node) error {
 type LLMCustomSection struct {
 	Title   string `yaml:"title"`
 	Content string `yaml:"content"`
-}
-
-// WellKnown holds `web.well_known`, per AI.md PART 11 "Well-Known Support
-// Matrix". Every optional entry is disabled by default and MUST only be
-// enabled when the matching product feature actually exists.
-type WellKnown struct {
-	// UnsupportedBehavior is fixed at 404 by the Well-Known Namespace
-	// Contract ("Unknown entries never redirect"); the key exists so the
-	// rendered server.yml documents the behavior.
-	UnsupportedBehavior     int             `yaml:"unsupported_behavior"`
-	Webfinger               WellKnownToggle `yaml:"webfinger"`
-	OpenIDConfiguration     WellKnownToggle `yaml:"openid_configuration"`
-	Assetlinks              WellKnownToggle `yaml:"assetlinks"`
-	AppleAppSiteAssociation WellKnownToggle `yaml:"apple_app_site_association"`
-	MTASTS                  WellKnownToggle `yaml:"mta_sts"`
-}
-
-// WellKnownToggle is a single optional well-known entry switch.
-type WellKnownToggle struct {
-	Enabled bool `yaml:"enabled"`
 }
 
 // PermissionsPolicyOrder is the canonical emission order for the
@@ -557,13 +520,10 @@ func DefaultRobots() Robots {
 // channel per AI.md PART 11 "Security Reports").
 func DefaultWebSecurity() WebSecurity {
 	return WebSecurity{
-		ReportURL:          "https://github.com/apimgr/shortner/security/advisories/new",
-		Expires:            "",
-		Keyservers:         []string{"https://keys.openpgp.org"},
-		PublishPGPKey:      true,
-		PreferredLanguages: "en",
-		Policy:             "",
-		Thanks:             []SecurityThanks{},
+		ReportURL:  "https://github.com/apimgr/shortner/security/advisories/new",
+		Expires:    "",
+		Keyservers: []string{"keys.openpgp.org"},
+		Policy:     "",
 	}
 }
 
@@ -575,12 +535,6 @@ func DefaultLLMs() LLMs {
 		IncludeSchemas:   false,
 		CustomSections:   LLMCustomSections{},
 	}
-}
-
-// DefaultWellKnown returns the `web.well_known` defaults: every optional
-// entry disabled, unknown entries 404.
-func DefaultWellKnown() WellKnown {
-	return WellKnown{UnsupportedBehavior: 404}
 }
 
 // EnsureEncryptionKey generates the 32-byte AES-256-GCM at-rest key when

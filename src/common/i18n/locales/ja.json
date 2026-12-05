@@ -9,7 +9,7 @@
   "format": {
     "date": "2006/01/02",
     "time": "15:04",
-    "datetime": "2006/01/02 15:04",
+    "datetime": "2006/01/02 15:04:05 MST",
     "am": "午前",
     "pm": "午後",
     "digits": "0123456789"
@@ -77,6 +77,16 @@
     "skip_to_content": "メインコンテンツへスキップ",
     "skip_to_navigation": "ナビゲーションへスキップ"
   },
+  "homepage": {
+    "title": "{project_name}",
+    "description": "任意のURLから短縮リンクを作成します。",
+    "sections": {
+      "create-link": {
+        "title": "短縮リンクを作成",
+        "description": "転送先URLを入力し、必要に応じてカスタムスラッグを指定します。"
+      }
+    }
+  },
   "home": {
     "title": "URL を短縮する",
     "url_label": "短縮する URL",
@@ -137,7 +147,6 @@
     "clicks_by_day": "日別クリック数",
     "column_date": "日付",
     "column_clicks": "クリック数",
-    "column_ip": "IP（匿名化済み）",
     "column_location": "所在地",
     "no_referrers": "リファラーのデータはまだありません。",
     "title_short": "統計：{code}"
@@ -203,7 +212,7 @@
     "geoip_attribution_link": "ip-location-db プロジェクト",
     "geoip_attribution_after": "都市データは CC BY 4.0、ASN と国のデータは PDDL に基づきます。",
     "title_named": "{site} について",
-    "intro": "API とウェブインターフェースを備えた、セルフホスト型の URL 短縮サービスです。誰でも匿名で URL を短縮できます（レート制限あり）。作成された各リンクには、後で管理するためのリソースオーナートークンが発行されます。すべてのリンクには IP を匿名化したクリック解析ページがあり、訪問者の身元を明かすことなくトラフィックを確認できます。",
+    "intro": "API とウェブインターフェースを備えたセルフホスト型 URL 短縮サービスです。誰でも匿名で URL を短縮できます（レート制限あり）。各リンクには後で管理するためのオーナートークンが発行されます。Clearnet の完全なクライアント IP は運営者の調査用にサーバー側のクリック記録へ保存され、公開統計には含まれません。",
     "who_title": "対象となる方",
     "who_individuals": "セルフホスト型の URL 短縮サービスを求める個人や小規模チーム",
     "who_developers": "API と Bearer トークンでリンク短縮を組み込む開発者",
@@ -213,7 +222,7 @@
     "feature_redirect": "リダイレクト",
     "feature_redirect_desc": "短縮リンクにアクセスすると、302 リダイレクトでリンク先 URL へ転送されます",
     "feature_analytics": "解析",
-    "feature_analytics_desc": "リンクごとのクリック統計：合計クリック数、リファラー、時系列データ、おおよその所在地。訪問者の IP は保存前に匿名化されます",
+    "feature_analytics_desc": "リンクごとのクリック統計：合計クリック数、リファラー、時系列データ、おおよその所在地。Clearnet の完全なクライアント IP は運営者の調査用にサーバー側へ保存されますが、公開統計には含まれません",
     "feature_management": "管理",
     "feature_management_desc": "作成時に発行されたオーナートークンを使って、リンク先の変更、有効期限の設定・解除、リンクの削除ができます",
     "feature_no_accounts": "アカウント不要",
@@ -315,7 +324,7 @@
     "managing_intro": "作成時の owner_token を使ってリンクを更新または削除します：",
     "click_analytics": "クリック解析",
     "analytics_intro": "すべてのリンクに統計ページがあります。ブラウザーで開くか、JSON として取得してください：",
-    "analytics_note": "訪問者の IP アドレスは保存前に匿名化されるため、統計では個々の訪問者を明らかにすることなく全体のトラフィックを確認できます。",
+    "analytics_note": "Clearnet の完全なクライアント IP は運営者の調査用にサーバー側のクリック記録へ保存され、公開統計には含まれません。",
     "api_docs_body": "このアプリケーションは完全な REST API を提供しています。エンドポイントの一覧とリクエスト／レスポンスの形式については API リファレンスをご覧ください。",
     "tor_intro": "このアプリケーションは、プライバシーを強化するために Tor 秘匿サービスとしても利用できます。",
     "faq_account_q": "アカウントは必要ですか？",
@@ -355,7 +364,7 @@
     "when_shared": "データが共有される場合",
     "data_retention": "データの保持",
     "retention": {
-      "period": "作成したリソースは、有効期限が切れるか、所有者トークンで削除するまで保持されます。設定はブラウザーの Cookie にのみ保存されます。運用ログは最長 30 日間保持されます。匿名化された分析データは最長 12 か月間保持される場合があります。"
+      "period": "作成したリソースは、有効期限が切れるか、所有者トークンで削除するまで保持されます。設定はブラウザー Cookie にのみ保存されます。クライアント IP を含む運用ログとクリック記録は、運営者が設定した保存期間に従います。"
     },
     "operator_extension": "追加のプライバシー情報",
     "your_rights": "お客様の権利",
@@ -391,7 +400,8 @@
       "accept": "同意する",
       "decline": "拒否する",
       "preferences": "設定を管理"
-    }
+    },
+    "analytics_note": "Clearnet の完全なクライアント IP は運営者の調査用にサーバー側のクリック記録へ保存され、公開統計には含まれません。"
   },
   "ccpa": {
     "title": "カリフォルニア州プライバシー権（CCPA）",
@@ -631,6 +641,14 @@
     }
   },
   "cli": {
+    "running_in_mode_label": "実行モード",
+    "banner_onion_label": "Tor",
+    "banner_i2p_label": "I2P",
+    "banner_smtp_label": "SMTP",
+    "banner_listening_label": "待受中",
+    "banner_started_label": "サーバー起動日時",
+    "banner_admin_token_label": "管理者トークン（1回のみ表示）",
+    "banner_server_label": "サーバー",
     "description": "{project_name} {project_version} - {project_description}",
     "usage": "使用法：",
     "information": "情報：",
@@ -803,7 +821,9 @@
       "new_token": "新しい操作者トークン（一度だけ表示）: {token}",
       "start_service": "復元したサービスを起動: {binary_name} --service start",
       "no_service_manager": "自動起動するインストール済みサービスが見つかりません。復元したサーバーを手動で起動してください。",
-      "restore_cancelled": "復元をキャンセルしました。"
+      "restore_cancelled": "復元をキャンセルしました。",
+      "new_password_prompt": "新しい定期バックアップパスワードを入力: ",
+      "confirm_new_password_prompt": "新しい定期バックアップパスワードを確認: "
     },
     "prompt": {
       "operator_token": "オペレータートークンを入力してください: ",
@@ -901,7 +921,7 @@
       "compliance_events": "コンプライアンスイベント（過去30日）: {count}"
     },
     "update": {
-      "help": "アップデート管理:\n\ncheck - 利用可能な更新を確認\n       現在のバージョンと最新リリースを比較\nyes - 更新をダウンロードしてインストール\n      最新リリースを取得し、バイナリを置き換えて再起動\nrollback - 直前の検証済みバージョンを復元\nbranch <name> - 更新ブランチを切り替え\n  stable - 安定版（既定）\n  beta   - ベータ/プレビュー版\n  devel  - 開発ビルド\n\n例:\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\n現在:",
+      "help": "アップデート管理:\n\ncheck - 利用可能な更新を確認\n       現在のバージョンと最新リリースを比較\nyes - 更新をダウンロードしてインストール\n      最新リリースを取得し、バイナリを置き換えて再起動\nbranch <name> - 更新ブランチを切り替え\n  stable - 安定版（既定）\n  beta   - ベータ/プレビュー版\n  devel  - 開発ビルド\n\n例:\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\n現在:",
       "unknown": "{binary_name}: 不明な --update コマンド「{command}」（--update --help を実行）",
       "current": "  バージョン: {version}\n  ブランチ:   {branch}",
       "latest": "  最新:       {version}",
@@ -1094,6 +1114,7 @@
     "config_saved": "設定を {path} に保存しました",
     "confirm_delete": "{slug} を完全に削除しますか？ [y/N]",
     "server_required": "サーバー URL が必要です",
+    "not_project_server": "このURLはShortnerサーバーを識別できません。",
     "no_server_configured": "サーバーが設定されていません",
     "api_client_required": "GUI には設定済みの API クライアントが必要です",
     "config_path_missing": "設定パスが設定されていません",
@@ -1128,6 +1149,7 @@
       "expires": "有効期限",
       "owner_token": "所有者トークン: {token}",
       "owner_token_warning": "今すぐ保存してください。一度しか表示されず、再取得できません。",
+      "owner_token_saved": "保存済みオーナートークン: {token}",
       "no_stats": "統計情報が読み込まれていません。",
       "stats_title": "{slug} の統計",
       "total_clicks": "合計クリック数: {count}",
@@ -1166,6 +1188,7 @@
       "expires": "有効期限",
       "owner_token": "所有者トークン",
       "owner_token_once": "所有者トークンを今すぐ保存してください。表示は一度だけで、復元できません。",
+      "owner_token_saved": "保存済みオーナートークン",
       "no_links": "リンクが見つかりません。",
       "pagination": "%d / %d ページ（リンク合計 %d 件）",
       "total_clicks": "総クリック数",
@@ -1297,7 +1320,11 @@
     "error_405_problem": "POST 以外のメソッドがエンドポイントに送信されました。",
     "error_405_fix": "JSON-RPC リクエストには POST を使用してください。"
   },
-  "update": { "available": "アプリの新しいバージョンを利用できます。", "now": "今すぐ更新", "later": "後で" },
+  "update": {
+    "available": "アプリの新しいバージョンを利用できます。",
+    "now": "今すぐ更新",
+    "later": "後で"
+  },
   "pwa": {
     "install_how": "インストール方法",
     "offline": "オフラインです。保存済みのページやアセットを利用できる場合があります。",
@@ -1539,6 +1566,10 @@
     "security_report_ack": {
       "subject": "セキュリティ報告を受け付けました - {tracking_id}",
       "body": "追跡 ID: {tracking_id}\n状況 URL: {status_url}"
+    },
+    "database_recovered": {
+      "subject": "データベース復旧 - {app_name}",
+      "body": "リモートデータベースが復旧し、ローカルミラーが同期されました。\n\n停止開始: {since}\n縮退運転時間: {duration}\n再適用した書き込み: {replayed}\nリモート値を維持した競合: {conflicts}\n時刻: {timestamp}"
     }
   }
 }

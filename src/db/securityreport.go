@@ -17,29 +17,29 @@ import (
 // PART 11 "Security Reports". Sealed holds the encrypted report body;
 // every other field is triage metadata safe to keep in the clear.
 type SecurityReport struct {
-	TrackingID        string
-	IDWindow          int64
-	CreatedAt         time.Time
-	ReceivedAt        time.Time
-	UpdatedAt         time.Time
-	Severity          string
-	Component         string
-	Status            string
-	Sealed            string
-	BodyEnc           []byte
-	BodyAlg           string
-	ContactEnc        []byte
-	CreditPref        string
-	CreditName        string
-	ResearcherComment string
+	TrackingID         string
+	IDWindow           int64
+	CreatedAt          time.Time
+	ReceivedAt         time.Time
+	UpdatedAt          time.Time
+	Severity           string
+	Component          string
+	Status             string
+	Sealed             string
+	BodyEnc            []byte
+	BodyAlg            string
+	ContactEnc         []byte
+	CreditPref         string
+	CreditName         string
+	ResearcherComment  string
 	ResearcherLanguage string
-	CVERequested      bool
-	TokenHash         string
-	TokenLastUsed     time.Time
-	ClosedAt          time.Time
-	LastViewedAt      time.Time
-	DisclosureAt      time.Time
-	Comments          string
+	CVERequested       bool
+	TokenHash          string
+	TokenLastUsed      time.Time
+	ClosedAt           time.Time
+	LastViewedAt       time.Time
+	DisclosureAt       time.Time
+	Comments           string
 }
 
 // SecurityReportUpdate contains operator supplied fields for one report.

@@ -13,6 +13,36 @@ import (
 	"github.com/apimgr/shortner/src/config"
 )
 
+func TestInternalLoopbackRouteScope(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/server/healthz":        true,
+		"/server/tor/status":     true,
+		"/server/tor/unknown":    true,
+		"/server/preferences":    false,
+		"/api/v1/links":          false,
+		"/api/v1/server/healthz": false,
+	} {
+		if got := isInternalControlPath(path); got != want {
+			t.Errorf("isInternalControlPath(%q) = %t, want %t", path, got, want)
+		}
+	}
+}
+
+func TestRequiresInternalLoopback(t *testing.T) {
+	for address, want := range map[string]bool{
+		"0.0.0.0":     false,
+		"::":          false,
+		"127.0.0.1":   false,
+		"::1":         false,
+		"192.0.2.10":  true,
+		"2001:db8::1": true,
+	} {
+		if got := requiresInternalLoopback(address); got != want {
+			t.Errorf("requiresInternalLoopback(%q) = %t, want %t", address, got, want)
+		}
+	}
+}
+
 func TestParsePortSetting(t *testing.T) {
 	tests := []struct {
 		name  string

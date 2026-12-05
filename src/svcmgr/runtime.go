@@ -14,7 +14,7 @@ import (
 // reads and before any managed child process is started.
 func EnforcePrivatePaths(p Params) error {
 	privateDirs := []string{
-		filepath.Join(p.ConfigDir, "yaml.d"), filepath.Join(p.ConfigDir, "ssl"),
+		filepath.Join(p.ConfigDir, "ssl"),
 		filepath.Join(p.ConfigDir, "tor"), filepath.Join(p.ConfigDir, "i2p"),
 		filepath.Join(p.DataDir, "security"), filepath.Join(p.DataDir, "tor"),
 		filepath.Join(p.DataDir, "i2p"),
@@ -22,6 +22,16 @@ func EnforcePrivatePaths(p Params) error {
 	for _, root := range privateDirs {
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return fmt.Errorf("service: create private path %s: %w", root, err)
+		}
+		if err := chmodTree(root, 0o700, 0o600); err != nil {
+			return err
+		}
+	}
+	for _, root := range []string{filepath.Join(p.ConfigDir, "server.d"), filepath.Join(p.ConfigDir, "yaml.d"), filepath.Join(p.ConfigDir, "assets"), filepath.Join(p.DataDir, "assets")} {
+		if _, err := os.Lstat(root); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return fmt.Errorf("service: inspect private path %s: %w", root, err)
 		}
 		if err := chmodTree(root, 0o700, 0o600); err != nil {
 			return err

@@ -74,6 +74,44 @@ func TestOpenCreatesSchema(t *testing.T) {
 	}
 }
 
+func TestOpenAtResolvesSQLiteFileURLAndRelativePath(t *testing.T) {
+	dbDir := filepath.Join(t.TempDir(), "db")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	absolute := filepath.Join(dbDir, "server.db")
+	fromURL, err := OpenAt("file://"+absolute, dbDir, DefaultPool(), nil)
+	if err != nil {
+		t.Fatalf("OpenAt(file URL) error = %v", err)
+	}
+	if err := fromURL.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fromPath, err := OpenAt("server.db", dbDir, DefaultPool(), nil)
+	if err != nil {
+		t.Fatalf("OpenAt(relative path) error = %v", err)
+	}
+	defer func() {
+		if err := fromPath.Close(); err != nil {
+			t.Errorf("close relative-path store: %v", err)
+		}
+	}()
+	var count int
+	if err := fromPath.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='links'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("relative path opened a different SQLite file: links table count = %d", count)
+	}
+}
+
+func TestOpenRejectsSQLiteURLQuery(t *testing.T) {
+	_, err := OpenAt("file:///tmp/server.db?mode=ro", t.TempDir(), DefaultPool(), nil)
+	if err == nil || !strings.Contains(err.Error(), "server.database.url") {
+		t.Fatalf("OpenAt query error = %v, want one server.database.url validation error", err)
+	}
+}
+
 func TestIntegrityCheckAndAnomalyWriteGate(t *testing.T) {
 	store := openTestDB(t)
 	if err := store.CheckIntegrity(context.Background()); err != nil {
@@ -564,6 +602,56 @@ func TestWithTransactionCommitsAndRollsBack(t *testing.T) {
 	}
 }
 
+func TestWriteRollsBackCallbackAndCommitFailures(t *testing.T) {
+	store, err := OpenSQLite(filepath.Join(t.TempDir(), "transactions.db"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close transaction store: %v", err)
+		}
+	})
+	ctx := context.Background()
+	for _, statement := range []string{
+		`CREATE TABLE transaction_parent(id INTEGER PRIMARY KEY)`,
+		`CREATE TABLE transaction_child(parent_id INTEGER REFERENCES transaction_parent(id) DEFERRABLE INITIALLY DEFERRED)`,
+	} {
+		if _, err := store.w.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sentinel := errors.New("callback failure")
+	if err := store.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO transaction_parent(id) VALUES(1)`); err != nil {
+			return err
+		}
+		return sentinel
+	}); !errors.Is(err, sentinel) {
+		t.Fatalf("callback failure = %v, want sentinel", err)
+	}
+	commitErr := store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO transaction_child(parent_id) VALUES(99)`)
+		return err
+	})
+	if commitErr == nil {
+		t.Fatal("deferred foreign-key violation unexpectedly committed")
+	}
+	if err := store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO transaction_parent(id) VALUES(2)`)
+		return err
+	}); err != nil {
+		t.Fatalf("write after failed callback/commit: %v", err)
+	}
+	var count int
+	if err := store.r.QueryRowContext(ctx, `SELECT COUNT(*) FROM transaction_parent`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("committed parent count = %d, want 1", count)
+	}
+}
+
 func TestHandleQueryError(t *testing.T) {
 	if err := HandleQueryError(nil); err != nil {
 		t.Errorf("HandleQueryError(nil) = %v, want nil", err)
@@ -799,8 +887,8 @@ func TestRecordClickAndList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecordClick() error = %v", err)
 	}
-	if click.IP != "203.0.113.0" {
-		t.Errorf("Click.IP = %q, want anonymized 203.0.113.0", click.IP)
+	if click.IP != "203.0.113.42" {
+		t.Errorf("Click.IP = %q, want the full client IP", click.IP)
 	}
 	if click.UserAgent != "test-agent/1.0" {
 		t.Errorf("Click.UserAgent = %q, want test-agent/1.0", click.UserAgent)

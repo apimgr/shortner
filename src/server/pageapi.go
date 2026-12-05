@@ -12,11 +12,12 @@ import (
 
 func (fd *frontendDeps) homepageAPIHandler(w http.ResponseWriter, r *http.Request) {
 	data := fd.homepageData(r)
-	apperr.SendOK(w, map[string]any{
-		"title": data.Base.Title, "description": data.Base.Description,
-		"tagline": data.Base.Tagline, "site_name": data.Base.SiteName,
-		"canonical_url": data.Base.CanonicalURL,
-	})
+	response := homepageResponse{Title: data.HomeTitle, Description: data.HomeDescription, Actions: data.Actions, Sections: data.Sections}
+	if err := validateHomepageResponse(response); err != nil {
+		sendError(w, r, apperr.Wrap(apperr.CodeServerError, err))
+		return
+	}
+	apperr.SendOK(w, response)
 }
 
 func (fd *frontendDeps) pageContentAPIHandler(page string) http.HandlerFunc {
@@ -143,13 +144,11 @@ func (fd *frontendDeps) securityAPIHandler(w http.ResponseWriter, r *http.Reques
 		contacts = append(contacts, map[string]string{"type": "email", "value": email})
 	}
 	var pgpInfo map[string]any
-	if sec.PublishPGPKey {
-		armored, err := pgp.NewStore(fd.configDir).ReadPublicKey()
-		if err == nil {
-			entities, parseErr := pgp.ParsePublic(armored)
-			if parseErr == nil && len(entities) > 0 {
-				pgpInfo = map[string]any{"available": true, "url": fd.resolver.BuildURL(r, "/.well-known/pgp-key.asc"), "fingerprint": pgp.FingerprintOf(entities[0])}
-			}
+	armored, err := pgp.NewStore(fd.configDir).ReadPublicKey()
+	if err == nil {
+		entities, parseErr := pgp.ParsePublic(armored)
+		if parseErr == nil && len(entities) > 0 {
+			pgpInfo = map[string]any{"available": true, "url": fd.resolver.BuildURL(r, "/.well-known/pgp-key.asc"), "fingerprint": pgp.FingerprintOf(entities[0])}
 		}
 	}
 	if pgpInfo == nil {
@@ -167,12 +166,10 @@ func (fd *frontendDeps) securityAPIHandler(w http.ResponseWriter, r *http.Reques
 }
 
 func (fd *frontendDeps) securityThanksAPIHandler(w http.ResponseWriter, r *http.Request) {
-	entries := make([]map[string]string, 0, len(fd.cfg.Web.Security.Thanks))
-	for _, entry := range fd.cfg.Web.Security.Thanks {
-		if entry.Date == "" || entry.Severity == "" {
-			continue
-		}
-		entries = append(entries, map[string]string{"credit": entry.Credit, "date": entry.Date, "severity": entry.Severity})
+	entries, err := fd.securityThanksEntries(r)
+	if err != nil {
+		sendError(w, r, apperr.New(apperr.CodeServerError))
+		return
 	}
 	apperr.SendOK(w, map[string]any{"entries": entries})
 }

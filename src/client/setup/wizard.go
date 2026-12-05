@@ -95,8 +95,8 @@ const (
 
 // testResultMsg carries the outcome of a connection test.
 type testResultMsg struct {
-	health *api.Health
-	err    error
+	doc *api.Autodiscover
+	err error
 }
 
 // wizardModel is the bubbletea model for the terminal wizard.
@@ -107,7 +107,6 @@ type wizardModel struct {
 	focus      field
 	testing    bool
 	tested     bool
-	health     *api.Health
 	err        error
 	cancelled  bool
 	confirmed  bool
@@ -180,8 +179,11 @@ func (m wizardModel) testConnection() tea.Cmd {
 			Language:   m.opts.Language,
 			Timeout:    15 * time.Second,
 		})
-		health, err := client.Health(ctx)
-		return testResultMsg{health: health, err: err}
+		doc, err := client.Autodiscover(ctx)
+		if err == nil && doc.Name != "shortner" {
+			err = errors.New(i18n.Translate(m.opts.Language, "client.not_project_server"))
+		}
+		return testResultMsg{doc: doc, err: err}
 	}
 }
 
@@ -191,10 +193,9 @@ func (m wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case testResultMsg:
 		m.testing = false
 		m.tested = msg.err == nil
-		m.health = msg.health
 		m.err = msg.err
-		if msg.err == nil && msg.health != nil {
-			m.statusLine = fmt.Sprintf("Connected to %s %s (%s)", msg.health.Project.Name, msg.health.Version, msg.health.Status)
+		if msg.err == nil && msg.doc != nil {
+			m.statusLine = fmt.Sprintf("Connected to %s %s", msg.doc.Name, msg.doc.Version)
 		}
 		return m, nil
 

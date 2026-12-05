@@ -53,11 +53,11 @@ curl -X DELETE {{.APIBaseURL}}/links/my-link \
 <p>{{t $lang "help.analytics_note"}}</p>
 </section>
 
-<section class="section-card" id="install" aria-labelledby="install-heading">
+<section class="section-card install-section" id="install" aria-labelledby="install-heading">
 <h2 class="section-card-title" id="install-heading">{{t $lang "pwa.install_title"}}</h2>
 <p>{{t $lang "pwa.install_description"}}</p>
 <h3 class="section-card-title">{{t $lang "pwa.install_how"}}</h3>
-<ul class="install-steps">
+<ul>
 <li>{{t $lang "pwa.install_chrome_edge"}}</li>
 <li>{{t $lang "pwa.install_safari_ios"}}</li>
 <li>{{t $lang "pwa.install_safari_macos"}}</li>
@@ -83,18 +83,18 @@ curl -X DELETE {{.APIBaseURL}}/links/my-link \
 <h3 class="section-card-title">{{t $lang "help.onion_address"}}</h3>
 <div class="code-block">
 <code class="code-content">{{.Base.TorOnionAddress}}</code>
-<button type="button" class="copy-btn" data-copy="{{.Base.TorOnionAddress}}" aria-label="{{t $lang "footer.copy_onion_address"}}">
+<button type="button" class="copy-btn" data-js-copy data-copy="{{.Base.TorOnionAddress}}" aria-label="{{t $lang "footer.copy_onion_address"}}">
 <span class="copy-icon" aria-hidden="true">&#128203;</span>
 <span class="copy-text">{{t $lang "common.copy"}}</span>
 </button>
 </div>
 <h3 class="section-card-title">{{t $lang "help.how_to_connect"}}</h3>
 <ol>
-<li><a href="https://www.torproject.org/download/" target="_blank" rel="noopener">{{t $lang "help.download_tor"}}</a><span class="sr-only"> ({{t $lang "a11y.external_link"}})</span></li>
+<li><a href="https://www.torproject.org/download/" target="_blank" rel="noopener">{{t $lang "help.download_tor"}}</a><span class="visually-hidden"> ({{t $lang "a11y.external_link"}})</span></li>
 <li>{{t $lang "help.open_tor"}}</li>
 <li>{{t $lang "help.paste_onion"}}</li>
 </ol>
-<p class="note">{{t $lang "help.tor_privacy"}}</p>
+<p class="text-muted">{{t $lang "help.tor_privacy"}}</p>
 </section>
 {{end}}
 
@@ -105,18 +105,18 @@ curl -X DELETE {{.APIBaseURL}}/links/my-link \
 <h3 class="section-card-title">{{t $lang "help.i2p_address"}}</h3>
 <div class="code-block">
 <code class="code-content">{{.Base.I2PAddress}}</code>
-<button type="button" class="copy-btn" data-copy="{{.Base.I2PAddress}}" aria-label="{{t $lang "footer.copy_i2p_address"}}">
+<button type="button" class="copy-btn" data-js-copy data-copy="{{.Base.I2PAddress}}" aria-label="{{t $lang "footer.copy_i2p_address"}}">
 <span class="copy-icon" aria-hidden="true">&#128203;</span>
 <span class="copy-text">{{t $lang "common.copy"}}</span>
 </button>
 </div>
 <h3 class="section-card-title">{{t $lang "help.how_to_connect"}}</h3>
 <ol>
-<li><a href="https://geti2p.net/en/download" target="_blank" rel="noopener">{{t $lang "help.download_i2p"}}</a><span class="sr-only"> ({{t $lang "a11y.external_link"}})</span></li>
+<li><a href="https://geti2p.net/en/download" target="_blank" rel="noopener">{{t $lang "help.download_i2p"}}</a><span class="visually-hidden"> ({{t $lang "a11y.external_link"}})</span></li>
 <li>{{t $lang "help.open_i2p"}}</li>
 <li>{{t $lang "help.paste_i2p"}}</li>
 </ol>
-<p class="note">{{t $lang "help.i2p_privacy"}}</p>
+<p class="text-muted">{{t $lang "help.i2p_privacy"}}</p>
 </section>
 {{end}}
 
@@ -139,7 +139,7 @@ curl -X DELETE {{.APIBaseURL}}/links/my-link \
 <h3 class="section-card-title">{{t $lang "help.ts_409_q"}}</h3>
 <p>{{t $lang "help.ts_409_a"}}</p>
 </section>
-{{if .HelpContent}}<div class="help-extra">{{.HelpContent}}</div>{{end}}
+{{if .HelpContent}}<div>{{.HelpContent}}</div>{{end}}
 <section class="section-card" aria-labelledby="more-help">
 <h2 class="section-card-title" id="more-help">{{t $lang "help.more_help"}}</h2>
 <ul class="hub-list">

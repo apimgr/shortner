@@ -334,18 +334,6 @@ func TestValidateWebHeadersReportsRateLimits(t *testing.T) {
 	}
 }
 
-func TestValidateWebHeadersWellKnownUnsupportedBehaviorFixedAt404(t *testing.T) {
-	cfg := Default("/db")
-	cfg.Web.WellKnown.UnsupportedBehavior = 410
-	warnings := Validate(cfg)
-	if len(warnings) == 0 {
-		t.Fatal("Validate() returned no warnings, want a warning that unsupported_behavior is fixed")
-	}
-	if cfg.Web.WellKnown.UnsupportedBehavior != 404 {
-		t.Errorf("WellKnown.UnsupportedBehavior = %d, want 404", cfg.Web.WellKnown.UnsupportedBehavior)
-	}
-}
-
 func TestValidateWebHeadersAcceptsDefaults(t *testing.T) {
 	cfg := Default("/db")
 	if warnings := Validate(cfg); len(warnings) != 0 {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -34,6 +35,7 @@ func (fd *frontendDeps) swaggerPage(w http.ResponseWriter, r *http.Request) {
 		APIVersion: fd.cfg.Server.APIVersion,
 		Operations: swagger.RouteAnnotationsForRegistry(fd.routes, langFromContext(r)),
 	}
+	data.Base.SwaggerThemeStamp = generatedThemeStamp(swagger.ThemeCSS())
 	for i := range data.Operations {
 		data.Operations[i].Method = strings.ToUpper(data.Operations[i].Method)
 	}
@@ -55,8 +57,43 @@ func (fd *frontendDeps) graphqlPage(w http.ResponseWriter, r *http.Request) {
 		GraphQLSchema: string(apiGraphql.SDLDocument(lang)),
 		Queries:       queries,
 	}
+	data.Base.GraphQLThemeStamp = generatedThemeStamp(apiGraphql.ThemeCSS())
 	if err := renderPage(w, http.StatusOK, "graphql", data); err != nil {
 		http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
+	}
+}
+
+func (fd *frontendDeps) registerDocsThemeRoutes(r chi.Router) {
+	swaggerHandler := generatedThemeCSSHandler(swagger.ThemeCSS)
+	graphqlHandler := generatedThemeCSSHandler(apiGraphql.ThemeCSS)
+	r.Get("/static/css/swagger-theme.css", swaggerHandler)
+	r.Head("/static/css/swagger-theme.css", swaggerHandler)
+	r.Get("/static/css/graphql-theme.css", graphqlHandler)
+	r.Head("/static/css/graphql-theme.css", graphqlHandler)
+}
+
+func generatedThemeStamp(css string) string {
+	sum := sha256.Sum256([]byte(css))
+	return fmt.Sprintf("%x", sum[:])
+}
+
+func generatedThemeCSSHandler(build func() string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		css := build()
+		etag := `"` + generatedThemeStamp(css) + `"`
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("ETag", etag)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if etagMatches(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(css)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write([]byte(css))
+		}
 	}
 }
 

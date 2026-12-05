@@ -6,11 +6,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/common/pidfile"
 	"github.com/apimgr/shortner/src/common/version"
 	"github.com/apimgr/shortner/src/config"
@@ -51,12 +53,6 @@ func runUpdate(binaryName string, p paths.Paths, command, arg string) int {
 		return runUpdateInstall(binaryName, p)
 	case "branch":
 		return runUpdateBranch(binaryName, p, arg)
-	case "rollback":
-		if err := updater.Rollback(p.Data); err != nil {
-			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
-			return 1
-		}
-		return 0
 	default:
 		fmt.Fprintln(os.Stderr, cliTF("cli.update.unknown", map[string]string{"binary_name": binaryName, "command": command}))
 		return 1
@@ -64,7 +60,7 @@ func runUpdate(binaryName string, p paths.Paths, command, arg string) int {
 }
 
 // loadUpdateConfig loads the merged configuration for the update
-// subcommands. The channel is stored in yaml.d/maintenance.yml, per AI.md
+// subcommands. The channel is stored in server.yml or a server.d drop-in, per AI.md
 // PART 22 and PART 5.
 func loadUpdateConfig(p paths.Paths) (*config.Config, error) {
 	return config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
@@ -169,6 +165,7 @@ func runUpdateInstall(binaryName string, p paths.Paths) int {
 	}
 
 	fmt.Println(cliTF("cli.update.downloading", map[string]string{"version": release.Version(), "binary": updater.BinaryName()}))
+	windowsService := updater.WindowsServiceInstall()
 	ctx, cancel := context.WithTimeout(context.Background(), updateCheckTimeout)
 	defer cancel()
 	if err := installUpdate(ctx, release, p.Data, version.String()); err != nil {
@@ -181,22 +178,89 @@ func runUpdateInstall(binaryName string, p paths.Paths) int {
 	// restarted. This process is the CLI, not the server, so re-executing
 	// here would just re-run `--update`.
 	running, _, err := pidfile.CheckPIDFile(p.PIDFile)
-	if err != nil || !running {
+	if !windowsService && (err != nil || !running) {
 		fmt.Println(cliT("cli.update.start_server"))
 		return 0
 	}
 	fmt.Println(cliT("cli.update.restarting"))
-	if err := restartServer(); err != nil {
+	restartErr := error(nil)
+	if windowsService {
+		restartErr = updater.StartUpdateService()
+	} else {
+		restartErr = restartServer()
+	}
+	if err := restartErr; err != nil {
+		if errors.Is(err, updater.ErrNoSupervisor) {
+			fmt.Println(cliT("cli.update.start_server"))
+			return 0
+		}
 		fmt.Fprintln(os.Stderr, cliTF("cli.update.restart_failed", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		fmt.Fprintln(os.Stderr, cliT("cli.update.restart_manual"))
 		return 1
+	}
+	if updater.HasPendingUpdate(release.Version()) {
+		if err := updater.WaitUpdateReady(p.Data, release.Version(), 90*time.Second); err != nil {
+			details := map[string]any{"previous_version": version.String(), "attempted_version": release.Version(), "failure_stage": "readiness", "reason": "candidate failed its 90-second readiness deadline"}
+			if auditErr := writeUpdateAudit(p, "update.rollback_started", applog.SeverityError, details, applog.ResultFailure); auditErr != nil {
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": auditErr.Error()}))
+			}
+			if restoreErr := updater.RestoreCurrentPendingUpdate(); restoreErr != nil {
+				details["reason"] = "restore failed"
+				_ = writeUpdateAudit(p, "update.rollback_failed", applog.SeverityError, details, applog.ResultFailure)
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": fmt.Sprintf("%v; rollback failed: %v", err, restoreErr)}))
+				return 1
+			}
+			if noticeErr := updater.WriteRollbackNotice(p.Data, updater.RollbackNotice{PreviousVersion: version.String(), AttemptedVersion: release.Version(), FailureStage: "readiness", Reason: "candidate failed its 90-second readiness deadline", Audited: true}); noticeErr != nil {
+				_ = writeUpdateAudit(p, "update.rollback_failed", applog.SeverityError, map[string]any{"previous_version": version.String(), "attempted_version": release.Version(), "failure_stage": "readiness", "reason": "rollback notice could not be written"}, applog.ResultFailure)
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": noticeErr.Error()}))
+				return 1
+			}
+			if clearErr := updater.ClearPendingAfterRollbackForCurrent(p.Data, release.Version()); clearErr != nil {
+				_ = writeUpdateAudit(p, "update.rollback_failed", applog.SeverityError, map[string]any{"previous_version": version.String(), "attempted_version": release.Version(), "failure_stage": "cleanup", "reason": "pending update cleanup failed"}, applog.ResultFailure)
+				return 1
+			}
+			restartErr := error(nil)
+			if windowsService {
+				restartErr = updater.StartUpdateService()
+			} else {
+				restartErr = restartServer()
+			}
+			if restartErr != nil && !errors.Is(restartErr, updater.ErrNoSupervisor) {
+				details["failure_stage"], details["reason"] = "restart", "restored binary could not be restarted"
+				_ = writeUpdateAudit(p, "update.rollback_failed", applog.SeverityError, details, applog.ResultFailure)
+				fmt.Fprintln(os.Stderr, cliTF("cli.update.restart_failed", map[string]string{"binary_name": binaryName, "error": restartErr.Error()}))
+				return 1
+			}
+			if auditErr := writeUpdateAudit(p, "update.rollback_completed", applog.SeverityWarn, details, applog.ResultSuccess); auditErr != nil {
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": auditErr.Error()}))
+			}
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
+		if err := updater.FinalizeCurrentPendingUpdate(p.Data, release.Version()); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			return 1
+		}
 	}
 	fmt.Println(cliT("cli.update.restarted"))
 	return 0
 }
 
+func writeUpdateAudit(p paths.Paths, event string, severity applog.Severity, details map[string]any, result applog.Result) error {
+	if err := os.MkdirAll(p.Logs, 0o700); err != nil {
+		return err
+	}
+	audit, err := applog.NewAuditLogger(filepath.Join(p.Logs, config.AuditLogFilename(p.Config)))
+	if err != nil {
+		return err
+	}
+	writeErr := audit.Write(applog.Entry{Event: event, Category: "update", Severity: severity, Details: details, Result: result})
+	closeErr := audit.Close()
+	return errors.Join(writeErr, closeErr)
+}
+
 // runUpdateBranch implements `--update branch {stable|beta|devel}`,
-// persisting the channel to yaml.d/maintenance.yml. The CLI keeps no
+// persisting the channel to its source configuration file. The CLI keeps no
 // channel-side state.
 func runUpdateBranch(binaryName string, p paths.Paths, name string) int {
 	name = updater.NormalizeBranch(name)
@@ -220,6 +284,6 @@ func runUpdateBranch(binaryName string, p paths.Paths, name string) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	fmt.Println(cliTF("cli.update.branch_set", map[string]string{"branch": name, "path": filepath.Join(p.Config, "yaml.d", "maintenance.yml")}))
+	fmt.Println(cliTF("cli.update.branch_set", map[string]string{"branch": name, "path": p.ConfigFile}))
 	return 0
 }

@@ -91,7 +91,7 @@ func TestReportHandlerRegistersRoutes(t *testing.T) {
 	}
 }
 
-func TestReportLogHashesIPAndSanitizesCSPFields(t *testing.T) {
+func TestReportLogPreservesIPAndSanitizesCSPFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.log")
 	audit, err := applog.NewAuditLogger(path)
 	if err != nil {
@@ -120,14 +120,14 @@ func TestReportLogHashesIPAndSanitizesCSPFields(t *testing.T) {
 	if entry.Event != "security.csp_violation" {
 		t.Fatalf("event = %q, want security.csp_violation", entry.Event)
 	}
-	if entry.Actor.IP == "192.0.2.10" || entry.Actor.IP == "" {
-		t.Fatalf("actor IP = %q, want a non-empty hash", entry.Actor.IP)
+	if entry.Actor.IP != "192.0.2.10" {
+		t.Fatalf("actor IP = %q, want the real client IP", entry.Actor.IP)
 	}
 	if entry.Details["violated_directive"] != "script-src" || entry.Details["blocked_uri"] != "https://example.test" {
 		t.Fatalf("CSP details = %#v, want directive token and origin only", entry.Details)
 	}
-	if strings.Contains(string(data), "secret") || strings.Contains(string(data), "/path") || strings.Contains(string(data), "192.0.2.10") {
-		t.Fatalf("audit log contains report secret, path, or raw IP: %s", data)
+	if strings.Contains(string(data), "secret") || strings.Contains(string(data), "/path") {
+		t.Fatalf("audit log contains report secret or path: %s", data)
 	}
 }
 
@@ -156,8 +156,8 @@ func TestReportLogIncludesNonCSPRouteMetadata(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(data), &entry); err != nil {
 		t.Fatal(err)
 	}
-	if entry.Event != "security.browser_report" || entry.Actor.IP == "192.0.2.10" {
-		t.Fatalf("event/ip = %q/%q, want browser_report with hashed IP", entry.Event, entry.Actor.IP)
+	if entry.Event != "security.browser_report" || entry.Actor.IP != "192.0.2.10" {
+		t.Fatalf("event/ip = %q/%q, want browser_report with real IP", entry.Event, entry.Actor.IP)
 	}
 	if entry.Details["route"] != "nel" || entry.Details["media_type"] != "application/reports+json" || entry.Details["report_count"] != float64(1) || len(entry.Details) != 3 {
 		t.Fatalf("browser report details = %#v, want route, media_type, report_count only", entry.Details)

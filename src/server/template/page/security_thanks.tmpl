@@ -3,7 +3,7 @@
 
 {{if .Thanks}}
 <section class="section-card" aria-labelledby="security-thanks-title"><h2 class="section-card-title" id="security-thanks-title">{{t $lang "security.thanks_intro"}}</h2><ul class="security-thanks-list">
-{{range .Thanks}}<li><strong>{{.Name}}</strong>{{if .Year}} &mdash; {{.Year}}{{end}}{{if .Credit}}: {{.Credit}}{{end}}</li>
+{{range .Thanks}}<li><strong>{{.Credit}}</strong> &mdash; {{.Date}} ({{.Severity}})</li>
 {{end}}</ul></section>
 {{else}}
 <p>{{t $lang "security.no_acknowledgments"}}</p>

@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/apimgr/shortner/src/apperr"
+	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/routecontract"
 	"github.com/apimgr/shortner/src/security"
@@ -29,7 +30,6 @@ import (
 type wellKnownDeps struct {
 	cfg                   *config.Config
 	resolver              *ProxyResolver
-	dataDir               string
 	configDir             string
 	branding              *brandingStateStore
 	routes                *routecontract.Registry
@@ -46,11 +46,6 @@ var wellKnownAllowlist = []string{
 	"security.txt",
 	"llms.txt",
 	"pgp-key.asc",
-	"webfinger",
-	"openid-configuration",
-	"assetlinks.json",
-	"apple-app-site-association",
-	"mta-sts.txt",
 }
 
 // registerWellKnownRoutes mounts /robots.txt, /llms.txt, and the whole
@@ -98,9 +93,7 @@ func (wd *wellKnownDeps) wellKnownHandler(w http.ResponseWriter, r *http.Request
 	case "pgp-key.asc":
 		wd.pgpKeyHandler(w, r)
 	default:
-		// Remaining allowlisted entries are file-backed: an operator drops
-		// the file in {data_dir}/web/.well-known/ and flips the toggle.
-		wd.serveFileBacked(w, r, entry)
+		sendError(w, r, apperr.New(apperr.CodeNotFound))
 	}
 }
 
@@ -120,58 +113,13 @@ func wellKnownEnabled(cfg *config.Config, entry string) bool {
 		return false
 	}
 
-	wk := cfg.Web.WellKnown
 	switch entry {
 	case "security.txt", "pgp-key.asc":
 		return true
 	case "llms.txt":
 		return cfg.Web.LLMs.Enabled
-	case "webfinger":
-		return wk.Webfinger.Enabled
-	case "openid-configuration":
-		return wk.OpenIDConfiguration.Enabled
-	case "assetlinks.json":
-		return wk.Assetlinks.Enabled
-	case "apple-app-site-association":
-		return wk.AppleAppSiteAssociation.Enabled
-	case "mta-sts.txt":
-		return wk.MTASTS.Enabled
 	}
 	return false
-}
-
-// wellKnownContentType returns the Content-Type each entry must be served
-// with, per the Well-Known Support Matrix.
-func wellKnownContentType(entry string) string {
-	switch entry {
-	case "webfinger":
-		return "application/jrd+json"
-	case "openid-configuration", "assetlinks.json", "apple-app-site-association":
-		return "application/json"
-	case "pgp-key.asc":
-		return "application/pgp-keys"
-	}
-	return "text/plain; charset=utf-8"
-}
-
-// serveFileBacked serves an allowlisted entry from
-// {data_dir}/web/.well-known/. The entry name is matched against the
-// allowlist before this runs, so no user-controlled path segment ever
-// reaches the filesystem.
-func (wd *wellKnownDeps) serveFileBacked(w http.ResponseWriter, r *http.Request, entry string) {
-	body, err := os.ReadFile(filepath.Join(wd.dataDir, "web", ".well-known", entry))
-	if err != nil {
-		sendError(w, r, apperr.New(apperr.CodeNotFound))
-		return
-	}
-	w.Header().Set("Content-Type", wellKnownContentType(entry))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.Method == http.MethodHead {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(body)
 }
 
 // pgpKeyHandler serves the project's ASCII-armored public key, or 404
@@ -266,20 +214,48 @@ func (wd *wellKnownDeps) securityTxt(r *http.Request) string {
 		fmt.Fprintf(&b, "Expires: %s\n", time.Now().UTC().AddDate(1, 0, 0).Format(time.RFC3339))
 	}
 
-	if wd.hasPGPKey() && sec.PublishPGPKey {
+	if wd.hasPGPKey() {
 		fmt.Fprintf(&b, "Encryption: %s\n", wd.resolver.BuildURL(r, "/.well-known/pgp-key.asc"))
 		for _, ks := range sec.Keyservers {
 			fmt.Fprintf(&b, "Encryption: %s\n", ks)
 		}
 	}
-	if sec.PreferredLanguages != "" {
-		fmt.Fprintf(&b, "Preferred-Languages: %s\n", sec.PreferredLanguages)
+	if languages := preferredSecurityLanguages(wd.cfg.Server.I18N, wd.resolver.IsOverlay(r)); languages != "" {
+		fmt.Fprintf(&b, "Preferred-Languages: %s\n", languages)
 	}
 	fmt.Fprintf(&b, "Policy: %s\n", wd.resolver.BuildURL(r, "/server/security"))
 	fmt.Fprintf(&b, "Acknowledgments: %s\n", wd.resolver.BuildURL(r, "/server/security/thanks"))
 	fmt.Fprintf(&b, "Canonical: %s\n", wd.resolver.BuildURL(r, "/.well-known/security.txt"))
 
 	return b.String()
+}
+
+func preferredSecurityLanguages(cfg config.I18N, overlay bool) string {
+	if overlay {
+		return ""
+	}
+	languages := cfg.AvailableLanguages
+	if len(languages) == 0 {
+		languages = i18n.Codes()
+	}
+	defaultLanguage := cfg.Language()
+	ordered := make([]string, 0, len(languages))
+	seen := make(map[string]bool, len(languages))
+	appendLanguage := func(language string) {
+		language = i18n.Normalize(language)
+		if language != "" && !seen[language] {
+			seen[language] = true
+			ordered = append(ordered, language)
+		}
+	}
+	appendLanguage(defaultLanguage)
+	for _, language := range languages {
+		appendLanguage(language)
+	}
+	if len(ordered) <= 1 {
+		return ""
+	}
+	return strings.Join(ordered, ", ")
 }
 
 // securityContact resolves the CC email address, defaulting to
@@ -401,7 +377,7 @@ func (wd *wellKnownDeps) capabilities() []string {
 	caps := []string{
 		"Create short links with an auto-generated or custom slug",
 		"Resolve a slug to its destination (expired links return 410 Gone)",
-		"Per-link click analytics with anonymized visitor IPs",
+		"Per-link click analytics with client IPs restricted to operator records",
 	}
 	caps = append(caps, "Approximate country/region on click analytics (GeoIP)")
 	if cfg.Server.TLS.Enabled {

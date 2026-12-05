@@ -2,17 +2,18 @@ package server
 
 import (
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/apimgr/shortner/src/config"
 )
 
-func TestRuntimeCSSIsGeneratedOnlyForRuntimeTokens(t *testing.T) {
+func TestRuntimeCSSIsAlwaysGeneratedWithRuntimeTokens(t *testing.T) {
 	cfg := config.Default("shortner")
 	fd := &frontendDeps{cfg: cfg, branding: newBrandingStateStore(cfg)}
-	if css, stamp := fd.runtimeCSS(); css != "" || stamp != "" {
-		t.Fatalf("default runtime CSS = (%q, %q), want no generated stylesheet", css, stamp)
+	if css, stamp := fd.runtimeCSS(); stamp == "" || !strings.Contains(css, "--toast-duration:3s") || !strings.Contains(css, "--toast-duration-warning:5s") || strings.Contains(css, "--color-primary:") {
+		t.Fatalf("default runtime CSS = (%q, %q), want duration tokens only", css, stamp)
 	}
 	cfg.Web.UI.Accent = "#336699"
 	fd.branding.store(cfg)
@@ -29,13 +30,45 @@ func TestRuntimeCSSIsGeneratedOnlyForRuntimeTokens(t *testing.T) {
 	}
 }
 
-func TestRuntimeCSSHandlerETagAndNoConfig(t *testing.T) {
+func TestThemeToggleHasNoJSSafetyAndInPlaceEnhancement(t *testing.T) {
+	js, err := os.ReadFile("static/js/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	template, err := os.ReadFile("template/partial/public/header.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{
+		".theme-toggle-form",
+		"credentials: \"same-origin\"",
+		"new FormData(form)",
+		"applyTheme(target)",
+		"HTMLFormElement.prototype.submit.call(form)",
+	} {
+		if !strings.Contains(string(js), required) {
+			t.Errorf("theme enhancement is missing %q", required)
+		}
+	}
+	for _, required := range []string{
+		`method="POST"`,
+		`class="theme-toggle-form"`,
+		`name="csrf_token"`,
+		`name="theme"`,
+	} {
+		if !strings.Contains(string(template), required) {
+			t.Errorf("server-rendered theme form is missing %q", required)
+		}
+	}
+}
+
+func TestRuntimeCSSHandlerETagAndDefaultConfig(t *testing.T) {
 	cfg := config.Default("shortner")
 	fd := &frontendDeps{cfg: cfg, branding: newBrandingStateStore(cfg)}
 	rec := httptest.NewRecorder()
 	fd.runtimeCSSHandler(rec, httptest.NewRequest("GET", "/static/css/runtime.css", nil))
-	if rec.Code != 404 {
-		t.Fatalf("default runtime CSS status = %d, want 404", rec.Code)
+	if rec.Code != 200 || rec.Header().Get("ETag") == "" || !strings.Contains(rec.Body.String(), "--toast-duration:3s") {
+		t.Fatalf("default runtime CSS response = %d, ETag %q, body %q", rec.Code, rec.Header().Get("ETag"), rec.Body.String())
 	}
 	cfg.Server.Notifications.WebUI.Duration = 4
 	fd.branding.store(cfg)

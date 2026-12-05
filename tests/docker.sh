@@ -26,11 +26,14 @@ docker_script_dir="$(cd "${docker_script_path%/*}" && pwd -P)"
 . "$docker_script_dir/common.sh"
 
 container_name="$project_name-$(__random_suffix)"
+test_network="${TEST_NETWORK:-$project_name-test-net}"
+network_created=0
 temp_dir=""
 
 __cleanup() {
   trap - EXIT INT TERM
   __docker rm -f "$container_name" >/dev/null 2>&1 || true
+  if [ "$network_created" -eq 1 ]; then __docker network rm "$test_network" >/dev/null; fi
   if [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
     if [ -d "$temp_dir" ]; then rm -r -- "$temp_dir"; fi
   fi
@@ -50,6 +53,13 @@ if ! __have_cmd docker; then
   printf 'docker is not installed — cannot run the Docker beta suite\n' >&2
   exit 1
 fi
+
+if ! __docker network inspect "$test_network" >/dev/null 2>&1; then
+  __docker network create --driver bridge "$test_network" >/dev/null
+  network_created=1
+fi
+TEST_NETWORK="$test_network"
+export TEST_NETWORK
 
 __section "Build"
 __build_binaries
@@ -74,7 +84,8 @@ chmod 0711 "$temp_dir/volumes"
 
 __docker run -d --rm \
   --name "$container_name" \
-  --memory="${DOCKER_MEM:-2g}" --cpus="${DOCKER_CPUS:-2}" \
+  --network "$TEST_NETWORK" \
+  --no-healthcheck --memory="${DOCKER_MEM:-2g}" --cpus="${DOCKER_CPUS:-2}" --cpu-shares="${DOCKER_CPU_SHARES:-256}" \
   -v "$temp_dir/volumes:/opt/$internal_name-test" \
   -w "/opt/$internal_name-test" \
   "$docker_test_image" \

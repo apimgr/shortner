@@ -91,7 +91,7 @@ func newBackupEnv(p paths.Paths) (*backupEnv, error) {
 // AI.md PART 21 "Backup Encryption" matrix: compliance mode forces it, and
 // otherwise the `server.backup.encryption.enabled` toggle decides.
 func (e *backupEnv) wantsEncryption() bool {
-	return e.cfg.Server.Compliance.Enabled || e.cfg.Server.Backup.Encryption.Enabled
+	return len(e.cfg.Server.Compliance.EnabledStandards()) > 0 || e.cfg.Server.Backup.Encryption.Enabled
 }
 
 // resolvePassword returns the backup password, preferring the configured
@@ -124,7 +124,7 @@ func runBackupCreate(binaryName string, p paths.Paths, name string, includeSSL, 
 			fmt.Fprintln(os.Stderr, cliTF("cli.backup.password_empty", map[string]string{"binary_name": binaryName}))
 			return 1
 		}
-	} else if env.cfg.Server.Compliance.Enabled {
+	} else if len(env.cfg.Server.Compliance.EnabledStandards()) > 0 {
 		fmt.Fprintln(os.Stderr, cliTF("cli.backup.compliance_required", map[string]string{"binary_name": binaryName}))
 		return 1
 	} else {
@@ -145,7 +145,7 @@ func runBackupCreate(binaryName string, p paths.Paths, name string, includeSSL, 
 		IncludeData: includeData,
 		Encrypt:     encrypt,
 		Password:    password,
-		Compliance:  env.cfg.Server.Compliance.Enabled,
+		Compliance:  len(env.cfg.Server.Compliance.EnabledStandards()) > 0,
 		CreatedBy:   "operator",
 		AppVersion:  version.String(),
 	}
@@ -227,7 +227,7 @@ func applyRetention(env *backupEnv, p paths.Paths) []backup.File {
 		Dir:        p.Backup,
 		Prefix:     paths.ProjectName,
 		Cfg:        env.cfg.Server.Backup,
-		Compliance: env.cfg.Server.Compliance.Enabled,
+		Compliance: len(env.cfg.Server.Compliance.EnabledStandards()) > 0,
 	}
 	status, err := backup.Disk(p.Backup)
 	if err != nil {
@@ -268,31 +268,53 @@ func runBackupRestore(binaryName string, p paths.Paths, file string) int {
 	}
 
 	var password string
+	var newBackupPassword string
 	if backup.IsEncryptedName(path) {
-		if hint := strings.TrimSpace(env.cfg.Server.Backup.Encryption.Hint); hint != "" {
-			fmt.Fprintln(os.Stderr, cliTF("cli.backup.password_hint", map[string]string{"hint": hint}))
+		password = os.Getenv("SHORTNER_BACKUP_PASSWORD")
+		if password == "" {
+			password, err = promptPassword(cliT("cli.backup.password_prompt"))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+				return 1
+			}
 		}
-		password, err = promptPassword(cliT("cli.backup.password_prompt"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		newBackupPassword = os.Getenv("SHORTNER_BACKUP_PASSWORD_NEW")
+		if newBackupPassword == "" {
+			newBackupPassword, err = promptPassword(cliT("cli.backup.new_password_prompt"))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+				return 1
+			}
+			confirmed, confirmErr := promptPassword(cliT("cli.backup.confirm_new_password_prompt"))
+			if confirmErr != nil {
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": confirmErr.Error()}))
+				return 1
+			}
+			if confirmed != newBackupPassword {
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": "scheduled-backup password confirmation does not match"}))
+				return 1
+			}
+		}
+		if newBackupPassword == "" {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": "scheduled-backup password must not be empty"}))
 			return 1
 		}
 	}
 
 	options := backup.RestoreOptions{
-		Path:          path,
-		Password:      password,
-		ConfigFile:    p.ConfigFile,
-		DBPath:        env.dbPath,
-		ConfigDir:     p.Config,
-		DataDir:       p.Data,
-		PreserveToken: env.cfg.Server.Token,
-		AppVersion:    version.String(),
+		Path:              path,
+		Password:          password,
+		NewBackupPassword: newBackupPassword,
+		ConfigFile:        p.ConfigFile,
+		DBPath:            env.dbPath,
+		ConfigDir:         p.Config,
+		DataDir:           p.Data,
+		PreserveToken:     env.cfg.Server.Token,
+		AppVersion:        version.String(),
 	}
 	maxArchive, _ := config.ParseSize(env.cfg.Server.Restore.MaxArchiveSize, 1<<30)
 	maxExpanded, _ := config.ParseSize(env.cfg.Server.Restore.MaxExpandedSize, 4<<30)
-	maxFile, _ := config.ParseSize(env.cfg.Server.Restore.MaxFileSize, 512<<20)
-	options.Limits = backup.ArchiveLimits{MaxArchiveSize: maxArchive, MaxExpandedSize: maxExpanded, MaxFiles: env.cfg.Server.Restore.MaxFiles, MaxFileSize: maxFile, MaxRatio: env.cfg.Server.Restore.MaxRatio}
+	options.Limits = backup.ArchiveLimits{MaxArchiveSize: maxArchive, MaxExpandedSize: maxExpanded, MaxFiles: env.cfg.Server.Restore.MaxFiles, MaxPathLength: env.cfg.Server.Restore.MaxPathLength}
 	fmt.Print(cliT("cli.backup.verifying"))
 	if _, _, err := backup.VerifyForRestoreWithLimits(options.Path, options.Password, options.AppVersion, options.Limits); err != nil {
 		fmt.Println(cliT("cli.backup.failed"))

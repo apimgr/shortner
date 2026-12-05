@@ -95,7 +95,7 @@ func TestFooterBuildDateTimeOverlayIsUTC(t *testing.T) {
 
 	req, _ := http.NewRequest(http.MethodGet, "http://shortner.example/", nil)
 	req.Host = "shortner.example.onion"
-	if got, want := footerBuildDateTime(build, req, "en"), "08/20/2026 7:00 AM"; got != want {
+	if got, want := footerBuildDateTime(build, req, "en"), "August 20, 2026 at 07:00:00 UTC"; got != want {
 		t.Fatalf("overlay footer timestamp = %q, want %q", got, want)
 	}
 }

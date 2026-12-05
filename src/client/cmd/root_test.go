@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -36,6 +37,9 @@ func isolateHome(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "")
 	t.Setenv("SHORTNER_SERVER_PRIMARY", "")
 	t.Setenv("SHORTNER_TOKEN", "")
+	t.Setenv("DOMAIN", "")
+	t.Setenv("PORT", "")
+	t.Setenv("TOKEN", "")
 }
 
 // TestRunVersion covers --version: exit 0 and output naming the given
@@ -59,7 +63,7 @@ func TestRunVersionIncludesServerAndMajorMismatchWarning(t *testing.T) {
 	t.Cleanup(func() { version.Version = originalVersion })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"version": "99.2.3"}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"name": ProjectName, "version": "99.2.3"}})
 	}))
 	defer server.Close()
 	streams, out, errOut := newTestIO()
@@ -84,7 +88,7 @@ func TestRunVersionDoesNotWarnForMinorOrPatchDifference(t *testing.T) {
 	serverVersion := fmt.Sprintf("%d.999.999", parts[0])
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"version": serverVersion}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"name": ProjectName, "version": serverVersion}})
 	}))
 	defer server.Close()
 	streams, _, errOut := newTestIO()
@@ -245,14 +249,15 @@ func TestRunInvalidOutputFlagIsUsageError(t *testing.T) {
 // very next invocation without repeating the flag.
 func TestRunServerFlagPersistsToConfig(t *testing.T) {
 	isolateHome(t)
-	streams, _, errOut := newTestIO()
-	// 127.0.0.1 with no listener refuses the connection immediately, so the
-	// test stays fast and hermetic while still proving requireServer()
-	// accepted the flag (a rejected/unconfigured server would fail earlier,
-	// with ExitConfig, before any connection is attempted).
-	code := Run([]string{"--server", "http://127.0.0.1:1", "list"}, streams, "shortner-cli")
-	if code == ExitConfig {
-		t.Fatalf("code = ExitConfig, want the server flag to be accepted; stderr = %q", errOut.String())
+	server := discoveryServer(t, ProjectName)
+	defer server.Close()
+	r := resolutionRunner(t, Flags{Server: server.URL}, "")
+	if code := r.resolveServer(context.Background(), "list"); code != ExitOK {
+		t.Fatalf("resolveServer() = %d, want successful server check", code)
+	}
+	saved, err := clientconfig.Load(r.persisted.Path())
+	if err != nil || saved.Server.Primary != server.URL {
+		t.Fatalf("saved server = %q, err=%v", saved.Server.Primary, err)
 	}
 }
 
@@ -264,22 +269,30 @@ func TestServerEnvironmentOverrideIsSessionOnlyAndFlagSaveUsesFileConfig(t *test
 	if err := cfg.Save(); err != nil {
 		t.Fatalf("save initial config: %v", err)
 	}
+	server := discoveryServer(t, ProjectName)
+	defer server.Close()
 	t.Setenv("SHORTNER_SERVER_PRIMARY", "https://environment.example")
 
 	streams, _, _ := newTestIO()
-	r := &runner{io: streams, binaryName: "shortner-cli", flags: Flags{Server: "https://flag.example"}}
+	r := &runner{io: streams, binaryName: "shortner-cli", flags: Flags{Server: server.URL}}
 	if code := r.loadConfig(); code != ExitOK {
 		t.Fatalf("loadConfig() = %d, want ExitOK", code)
 	}
-	if r.cfg.Server.Primary != "https://flag.example" {
+	if code := r.resolveServer(context.Background(), "list"); code != ExitOK {
+		t.Fatalf("resolveServer() = %d, want ExitOK", code)
+	}
+	if code := r.persistSuppliedToken(context.Background()); code != ExitOK {
+		t.Fatalf("persistSuppliedToken() = %d, want ExitOK", code)
+	}
+	if r.cfg.Server.Primary != server.URL {
 		t.Fatalf("effective server = %q, want flag value", r.cfg.Server.Primary)
 	}
 	saved, err := clientconfig.Load(p.ConfigFile)
 	if err != nil {
 		t.Fatalf("load saved config: %v", err)
 	}
-	if saved.Server.Primary != "https://flag.example" {
-		t.Fatalf("saved server = %q, want flag value because the file value was empty", saved.Server.Primary)
+	if saved.Server.Primary != server.URL {
+		t.Fatalf("saved server = %q, want validated flag value", saved.Server.Primary)
 	}
 }
 
@@ -292,14 +305,25 @@ func TestServerEnvironmentOverrideDoesNotChangeSavedConfig(t *testing.T) {
 	if err := cfg.Save(); err != nil {
 		t.Fatalf("save initial config: %v", err)
 	}
-	t.Setenv("SHORTNER_SERVER_PRIMARY", "https://environment.example")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/autodiscover":
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"name": ProjectName}})
+		case "/api/v1/server/auth/check":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("SHORTNER_SERVER_PRIMARY", server.URL)
 
 	streams, _, _ := newTestIO()
 	r := &runner{io: streams, binaryName: "shortner-cli"}
 	if code := r.loadConfig(); code != ExitOK {
 		t.Fatalf("loadConfig() = %d, want ExitOK", code)
 	}
-	if r.cfg.Server.Primary != "https://environment.example" {
+	if r.cfg.Server.Primary != server.URL {
 		t.Fatalf("effective server = %q, want environment value", r.cfg.Server.Primary)
 	}
 	saved, err := clientconfig.Load(p.ConfigFile)
@@ -319,11 +343,28 @@ func TestSessionEnvironmentDoesNotPersistWhenFlagSavesAnotherSetting(t *testing.
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SHORTNER_SERVER_PRIMARY", "https://environment.example")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/autodiscover":
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"name": ProjectName}})
+		case "/api/v1/server/auth/check":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("SHORTNER_SERVER_PRIMARY", server.URL)
 	streams, _, _ := newTestIO()
 	r := &runner{io: streams, binaryName: "shortner-cli", flags: Flags{Token: "own_" + strings.Repeat("a", 32)}}
 	if code := r.loadConfig(); code != ExitOK {
 		t.Fatalf("loadConfig() = %d, want ExitOK", code)
+	}
+	if code := r.resolveServer(context.Background(), "list"); code != ExitOK {
+		t.Fatalf("resolveServer() = %d, want ExitOK", code)
+	}
+	if code := r.persistSuppliedToken(context.Background()); code != ExitOK {
+		t.Fatalf("persistSuppliedToken() = %d, want ExitOK", code)
 	}
 	saved, err := clientconfig.Load(p.ConfigFile)
 	if err != nil {
@@ -341,11 +382,10 @@ func TestSessionEnvironmentDoesNotPersistWhenFlagSavesAnotherSetting(t *testing.
 // word that is neither a known verb, a URL, nor a slug-shaped bare word.
 func TestRunUnknownCommand(t *testing.T) {
 	isolateHome(t)
+	server := discoveryServer(t, ProjectName)
+	defer server.Close()
 	streams, _, errOut := newTestIO()
-	code := Run([]string{"--server", "http://127.0.0.1:1", "%%not-a-slug%%"}, streams, "shortner-cli")
-	// updateGate runs first and, on a fetch error, never blocks the
-	// command (AI.md PART 32), so the unknown-command usage error is still
-	// reached even with no reachable server.
+	code := Run([]string{"--server", server.URL, "%%not-a-slug%%"}, streams, "shortner-cli")
 	if code != ExitUsage {
 		t.Fatalf("code = %d, want ExitUsage", code)
 	}

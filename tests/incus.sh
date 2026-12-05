@@ -55,11 +55,18 @@ INCUS_CPU_PRIORITY="${INCUS_CPU_PRIORITY:-2}"
 INCUS_OP_TIMEOUT="${INCUS_OP_TIMEOUT:-60}"
 INCUS_INSTALL_TIMEOUT="${INCUS_INSTALL_TIMEOUT:-900}"
 INCUS_RUN_TIMEOUT="${INCUS_RUN_TIMEOUT:-3600}"
+INCUS_NETWORK_NAME="${PROJECT_NAME}-test-net"
+TEST_NETWORK="${PROJECT_NAME}-build-$(__random_suffix)"
+docker_network_created=0
+incus_network_created=0
+export TEST_NETWORK
 
 __cleanup() {
   trap - EXIT INT TERM
   local c
   for c in "${CONTAINERS[@]}"; do incus delete "$c" --force 2>/dev/null || true; done
+  if [ "$incus_network_created" -eq 1 ]; then timeout "$INCUS_OP_TIMEOUT" incus network delete "$INCUS_NETWORK_NAME" >/dev/null 2>&1 || true; fi
+  if [ "$docker_network_created" -eq 1 ]; then __docker network rm "$TEST_NETWORK" >/dev/null 2>&1 || true; fi
 }
 # ShellCheck does not follow the signal traps when deciding whether functions run.
 # shellcheck disable=SC2329
@@ -71,6 +78,15 @@ __signal_cleanup() {
 trap __cleanup EXIT INT TERM
 trap '__signal_cleanup 130' INT
 trap '__signal_cleanup 143' TERM
+
+if ! __docker network inspect "$TEST_NETWORK" >/dev/null 2>&1; then
+  __docker network create --driver bridge "$TEST_NETWORK" >/dev/null
+  docker_network_created=1
+fi
+if ! timeout "$INCUS_OP_TIMEOUT" incus network show "$INCUS_NETWORK_NAME" >/dev/null 2>&1; then
+  timeout "$INCUS_OP_TIMEOUT" incus network create "$INCUS_NETWORK_NAME" >/dev/null
+  incus_network_created=1
+fi
 
 # The build output directory is the Makefile BINDIR (default $PROJECT_TMP_DIR/go/bin); every build below passes it on
 PROJECT_TMP_DIR="$project_tmp_dir"
@@ -157,11 +173,11 @@ CONF_ROOT="/etc/${INTERNAL_ORG}/${INTERNAL_NAME}"
 echo "=== [$INIT_MODE] Service install (--service --install also enables and starts) ==="
 ${PROJECT_NAME} --service --install
 __check "service file installed at ${UNIT_FILE}" test -f "$UNIT_FILE"
-mkdir -p "${CONF_ROOT}/yaml.d"
-printf 'server:\n  tor:\n    expose: true\n  i2p:\n    expose: true\n' > "${CONF_ROOT}/yaml.d/40-test-overlays.yml"
-chown "${INTERNAL_NAME}:${INTERNAL_NAME}" "${CONF_ROOT}/yaml.d" "${CONF_ROOT}/yaml.d/40-test-overlays.yml"
-chmod 0700 "${CONF_ROOT}/yaml.d"
-chmod 0600 "${CONF_ROOT}/yaml.d/40-test-overlays.yml"
+mkdir -p "${CONF_ROOT}/server.d"
+printf 'server:\n  tor:\n    expose: true\n  i2p:\n    expose: true\n' > "${CONF_ROOT}/server.d/40-test-overlays.yml"
+chown "${INTERNAL_NAME}:${INTERNAL_NAME}" "${CONF_ROOT}/server.d" "${CONF_ROOT}/server.d/40-test-overlays.yml"
+chmod 0700 "${CONF_ROOT}/server.d"
+chmod 0600 "${CONF_ROOT}/server.d/40-test-overlays.yml"
 ${PROJECT_NAME} --service restart
 if [ "$INIT_MODE" = "openrc" ]; then
     __check "init script starts with #!/sbin/openrc-run" sh -c "head -1 '$UNIT_FILE' | grep -- '^#!/sbin/openrc-run' >/dev/null"
@@ -306,11 +322,11 @@ __check "status is disabled by default" test "$(__overlay i2p status)" = "disabl
 __check "checks.i2p is omitted by default" test "$(__healthz | jq '(.checks | has("i2p"))')" = "false"
 
 echo "=== [$INIT_MODE] I2P enabled by a drop-in (opt-in, i2pd is installed) ==="
-mkdir -p "${CONF_ROOT}/yaml.d"
-printf 'server:\n  i2p:\n    enabled: true\n' > "${CONF_ROOT}/yaml.d/50-i2p.yml"
-chown "${INTERNAL_NAME}:${INTERNAL_NAME}" "${CONF_ROOT}/yaml.d" "${CONF_ROOT}/yaml.d/50-i2p.yml"
-chmod 0700 "${CONF_ROOT}/yaml.d"
-chmod 0600 "${CONF_ROOT}/yaml.d/50-i2p.yml"
+mkdir -p "${CONF_ROOT}/server.d"
+printf 'server:\n  i2p:\n    enabled: true\n' > "${CONF_ROOT}/server.d/50-i2p.yml"
+chown "${INTERNAL_NAME}:${INTERNAL_NAME}" "${CONF_ROOT}/server.d" "${CONF_ROOT}/server.d/50-i2p.yml"
+chmod 0700 "${CONF_ROOT}/server.d"
+chmod 0600 "${CONF_ROOT}/server.d/50-i2p.yml"
 ${PROJECT_NAME} --service restart
 __wait_for 60 __healthz_up
 __check "features.i2p.enabled is true after opting in" test "$(__overlay i2p enabled)" = "true"
@@ -342,7 +358,7 @@ __check "status is disabled" test "$(__overlay i2p status)" = "disabled"
 __check "provider is none" test "$(__overlay i2p provider)" = "none"
 __check "checks.i2p is omitted" test "$(__healthz | jq '(.checks | has("i2p"))')" = "false"
 mv "${I2PD_BIN}.hidden" "$I2PD_BIN"
-rm -- "${CONF_ROOT}/yaml.d/50-i2p.yml"
+rm -- "${CONF_ROOT}/server.d/50-i2p.yml"
 ${PROJECT_NAME} --service restart
 __wait_for 60 __healthz_up
 
@@ -438,7 +454,7 @@ __run_mode() {
   CONTAINERS+=("$container")
 
   echo "=== [$init] Launching Incus container ($image) ==="
-  incus launch "$image" "$container" -c limits.cpu="$INCUS_CPUS" -c limits.memory="$INCUS_MEM" -c limits.cpu.priority="$INCUS_CPU_PRIORITY"
+  timeout "$INCUS_OP_TIMEOUT" incus launch "$image" "$container" --network "$INCUS_NETWORK_NAME" -c limits.cpu="$INCUS_CPUS" -c limits.memory="$INCUS_MEM" -c limits.cpu.priority="$INCUS_CPU_PRIORITY"
   __wait_boot "$container" "$init"
 
   echo "=== [$init] Installing test tools, tor and i2pd ==="

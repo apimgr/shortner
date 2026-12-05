@@ -1,34 +1,14 @@
-{{define "layout"}}<!DOCTYPE html>
-<html lang="{{.Base.Lang}}" dir="{{.Base.Dir}}" class="theme-{{.Base.Theme}}">
-{{template "head" .}}
-<body class="page-public">
-<a href="#main-content" class="skip-link">{{t .Base.Lang "a11y.skip_to_content"}}</a>
-<a href="#navigation" class="skip-link">{{t .Base.Lang "a11y.skip_to_navigation"}}</a>
-{{template "announcements" .}}
-<div class="banner-dock" id="banner-dock" data-update-available="{{t .Base.Lang "update.available"}}" data-update-now="{{t .Base.Lang "update.now"}}" data-update-later="{{t .Base.Lang "update.later"}}">
-{{template "cookie-consent" .}}
-</div>
+{{define "body"}}
 <input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .Base.Lang "nav.toggle_navigation"}}">
-{{template "header" .}}
-<main id="main-content" class="site-main" tabindex="-1">
+{{template "public/header" .}}
+<main id="main-content" class="site-main{{if eq .Base.CurrentPath "/"}} page-home{{end}}" tabindex="-1">
 <div id="offline-strings" hidden data-lang="{{.Base.Lang}}" data-dir="{{.Base.Dir}}" data-title="{{t .Base.Lang "offline.title"}}" data-heading="{{t .Base.Lang "offline.heading"}}" data-message="{{t .Base.Lang "offline.message"}}"></div>
 {{if .Base.ConsentRequired}}<div class="consent-required-notice" role="alert">{{t .Base.Lang "preferences.consent_required_message"}} <a href="{{path "/server/preferences#preferences-privacy"}}">{{t .Base.Lang "privacy.preference_cookies"}}</a></div>{{end}}
-<div class="container {{containerModifier .Base.CurrentPath}}">
+<div class="container stack {{containerModifier .Base.CurrentPath}}">
 {{template "content" .}}
 </div>
 <p id="offline-indicator" class="offline-indicator" aria-live="polite" hidden>{{t .Base.Lang "pwa.offline"}}</p>
 </main>
-{{template "footer" .}}
-<div class="nav-panel" id="nav-panel">
-<label for="nav-toggle" class="nav-close" aria-label="{{t .Base.Lang "common.close"}}">&#215;</label>
-<a href="{{path "/"}}"{{if eq .Base.CurrentPath "/"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.home"}}</a>
-<a href="{{path "/list"}}"{{if eq .Base.CurrentPath "/list"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.list"}}</a>
-</div>
-<label for="nav-toggle" class="nav-overlay" aria-label="{{t .Base.Lang "common.close"}}"></label>
-{{template "toast-container" .}}
-{{template "consent-preferences-dialog" .}}
-{{.Base.TrackingNoscript}}
-{{template "scripts" .}}
-</body>
-</html>
+{{template "public/footer" .}}
+{{template "public/nav_drawer" .}}
 {{end}}

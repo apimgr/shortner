@@ -1,0 +1,14 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="{{.Base.Lang}}" dir="{{.Base.Dir}}" class="theme-{{.Base.Theme}}">
+{{template "head" .}}
+<body class="page-public">
+{{template "skip_links" .}}
+{{template "public/announcements" .}}
+{{template "banner_dock" .}}
+{{template "body" .}}
+{{template "toast" .}}
+{{template "confirm_dialog" .}}
+{{.Base.TrackingNoscript}}
+{{template "scripts" .}}
+</body>
+</html>{{end}}

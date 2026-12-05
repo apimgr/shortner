@@ -1,18 +1,17 @@
-{{define "header"}}<header class="site-header" role="banner">
-<a href="{{path "/"}}" class="site-brand">{{if .Base.LogoURL}}<img src="{{.Base.LogoURL}}" srcset="{{.Base.LogoURL}}?width=50 50w, {{.Base.LogoURL}}?width=200 200w" sizes="(max-width: 600px) 50px, 200px" alt="{{.Base.SiteName}}">{{else}}{{.Base.SiteName}}{{end}}</a>
-<nav id="navigation" class="nav-links" aria-label="{{t .Base.Lang "nav.main_navigation"}}">
-<a href="{{path "/"}}" class="nav-link{{if eq .Base.CurrentPath "/"}} active{{end}}"{{if eq .Base.CurrentPath "/"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.home"}}</a>
-<a href="{{path "/list"}}" class="nav-link{{if eq .Base.CurrentPath "/list"}} active{{end}}"{{if eq .Base.CurrentPath "/list"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.list"}}</a>
-</nav>
-<label for="nav-toggle" class="nav-toggle"><span class="sr-only">{{t .Base.Lang "nav.toggle_navigation"}}</span><span aria-hidden="true">&#9776;</span></label>
-<div class="site-header-actions">
-<a href="{{path "/server/preferences"}}" class="site-header-link">{{t .Base.Lang "header.preferences"}}</a>
-<form method="POST" action="{{path "/server/preferences"}}" class="theme-toggle-form">
+{{define "public/header"}}<header class="site-header" role="banner">
+<a href="{{path "/"}}" class="site-brand">{{if .Base.LogoURL}}<img class="site-brand-image" src="{{.Base.LogoURL}}" srcset="{{.Base.LogoURL}}?width=50 50w, {{.Base.LogoURL}}?width=200 200w" sizes="(max-width: 600px) 50px, 200px" alt="{{.Base.SiteName}}">{{else}}{{.Base.SiteName}}{{end}}</a>
+{{template "public/nav" .}}
+<label for="nav-toggle" class="nav-toggle" aria-label="{{t .Base.Lang "nav.toggle_navigation"}}">&#9776;</label>
+<div class="site-header-actions"><a href="{{path "/server/preferences"}}" class="site-header-link" aria-label="{{t .Base.Lang "header.preferences"}}" title="{{t .Base.Lang "header.preferences"}}">&#9881;</a>{{if ne .Base.CurrentPath "/server/preferences"}}{{template "public/theme_toggle" .}}{{end}}</div>
+</header>{{end}}
+{{define "public/theme_toggle"}}
+<form method="POST" action="{{path "/server/preferences"}}" class="theme-toggle-form" data-theme-label-dark="{{t .Base.Lang "theme.dark"}}" data-theme-label-light="{{t .Base.Lang "theme.light"}}" data-theme-label-auto="{{t .Base.Lang "theme.auto"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="theme" value="{{nextTheme .Base.Theme}}">
-<button type="submit" class="theme-button">{{t .Base.Lang (printf "theme.%s" (nextTheme .Base.Theme))}}</button>
+<button type="submit" class="theme-button" data-theme="{{.Base.Theme}}" aria-label="{{t .Base.Lang (printf "theme.%s" (nextTheme .Base.Theme))}}" title="{{t .Base.Lang (printf "theme.%s" (nextTheme .Base.Theme))}}"><span class="visually-hidden">{{t .Base.Lang (printf "theme.%s" (nextTheme .Base.Theme))}}</span><span data-theme-icon aria-hidden="true">{{if eq .Base.Theme "light"}}☀{{else if eq .Base.Theme "auto"}}🔄{{else}}☽{{end}}</span></button>
 </form>
-</div>
-{{if .Base.OperatorHeader}}<div class="operator-header-content">{{.Base.OperatorHeader}}</div>{{end}}
-</header>
 {{end}}
+{{define "public/nav"}}<nav id="navigation" class="nav-links" aria-label="{{t .Base.Lang "nav.main_navigation"}}">
+<a href="{{path "/"}}" class="nav-link"{{if eq .Base.CurrentPath "/"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.home"}}</a>
+<a href="{{path "/list"}}" class="nav-link"{{if eq .Base.CurrentPath "/list"}} aria-current="page"{{end}}>{{t .Base.Lang "nav.list"}}</a>
+</nav>{{end}}

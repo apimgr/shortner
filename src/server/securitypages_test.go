@@ -10,6 +10,7 @@ import (
 
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/db"
 )
 
 // testSecurityFrontendDeps builds a frontendDeps with the resolver,
@@ -31,6 +32,11 @@ func testSecurityFrontendDeps(t *testing.T) *frontendDeps {
 	})
 
 	cfg := config.Default(":memory:")
+	store, err := db.Open(filepath.Join(t.TempDir(), "security-pages.sqlite"), db.DefaultPool(), nil)
+	if err != nil {
+		t.Fatalf("db.Open() error = %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
 	return &frontendDeps{
 		cfg:           cfg,
 		version:       "test",
@@ -40,6 +46,7 @@ func testSecurityFrontendDeps(t *testing.T) *frontendDeps {
 		installSecret: "test-install-secret",
 		audit:         audit,
 		configDir:     t.TempDir(),
+		store:         store,
 	}
 }
 
@@ -67,8 +74,6 @@ func TestSecurityHandlerRendersConfiguredValues(t *testing.T) {
 // the actual on-disk key rather than a fixed value.
 func TestSecurityHandlerHasPGPKeyReflectsFileState(t *testing.T) {
 	fd := testSecurityFrontendDeps(t)
-	fd.cfg.Web.Security.PublishPGPKey = true
-
 	if fd.hasPGPKey() {
 		t.Fatal("expected hasPGPKey() = false before any key file exists")
 	}
@@ -121,11 +126,11 @@ func TestSecurityPolicyHandlerOperatorPolicy(t *testing.T) {
 }
 
 // TestSecurityThanksHandlerRendersEntries proves the acknowledgments page
-// lists operator-curated entries.
+// lists disclosed reports from the database.
 func TestSecurityThanksHandlerRendersEntries(t *testing.T) {
 	fd := testSecurityFrontendDeps(t)
-	fd.cfg.Web.Security.Thanks = []config.SecurityThanks{
-		{Name: "Jane Researcher", Year: 2025, Credit: "Found the CSP bypass"},
+	if _, err := fd.store.Exec(`INSERT INTO security_thanks(tracking_id,credit,severity,disclosed_on) VALUES(?,?,?,?)`, "thanks_test", "Jane Researcher", "high", "2025-04-02"); err != nil {
+		t.Fatalf("insert security thanks: %v", err)
 	}
 
 	req := htmlRequest(http.MethodGet, "/server/security/thanks", nil)
@@ -135,7 +140,7 @@ func TestSecurityThanksHandlerRendersEntries(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "Jane Researcher") {
+	if !strings.Contains(rec.Body.String(), "Jane Researcher") || !strings.Contains(rec.Body.String(), "2025-04-02") || !strings.Contains(rec.Body.String(), "high") {
 		t.Errorf("expected the thanks entry to render, got: %s", rec.Body.String())
 	}
 }

@@ -545,17 +545,6 @@ func pgpDelete(binaryName string, env *pgpEnv) int {
 		return 1
 	}
 
-	// AI.md PART 11 "Delete": also stop advertising the key. The
-	// `Encryption:` line in security.txt is already conditioned on the
-	// public key file existing AND this flag, so clearing the flag and
-	// removing the file are together enough — security.txt needs no
-	// separate edit.
-	env.cfg.Web.Security.PublishPGPKey = false
-	if err := config.Save(env.paths.ConfigFile, env.cfg); err != nil {
-		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
-		return 1
-	}
-
 	pgpAudit(env, "security.pgp_key_deleted", applog.SeverityCritical, applog.ResultSuccess, fingerprint, answer, nil)
 	fmt.Println(cliT("cli.pgp.deleted"))
 	return 0

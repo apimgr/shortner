@@ -68,7 +68,7 @@ var helpSections = []helpSection{
 			{"--baseurl PATH", "cli.flag_baseurl"},
 			{"--daemon", "cli.flag_daemon"},
 			{"--debug", "cli.flag_debug"},
-			{"--color {auto|yes|no}", "cli.flag_color"},
+			{"--color {auto|on|off}", "cli.flag_color"},
 			{"--lang CODE", "cli.flag_lang"},
 		},
 	},

@@ -55,7 +55,7 @@ var helpSections = []helpSection{
 			{"--token-file FILE", "client.flag_token_file"},
 			{"--config PATH", "client.flag_config"},
 			{"--debug", "cli.flag_debug"},
-			{"--color {auto|yes|no}", "cli.flag_color"},
+			{"--color {auto|on|off}", "cli.flag_color"},
 			{"--lang CODE", "cli.flag_lang"},
 			{"--update [check|yes]", "client.flag_update"},
 		},
@@ -106,7 +106,11 @@ func helpText(binaryName, lang string) string {
 	for _, section := range helpSections {
 		b.WriteString("\n" + i18n.Translate(lang, section.titleKey) + "\n")
 		for _, entry := range section.entries {
-			b.WriteString(helpLine(entry.syntax, i18n.Translate(lang, entry.key)))
+		syntax := entry.syntax
+		if syntax == "--server URL" && strings.TrimSpace(version.OfficialSite) != "" {
+			syntax += " (default: " + strings.TrimSpace(version.OfficialSite) + ")"
+		}
+			b.WriteString(helpLine(syntax, i18n.Translate(lang, entry.key)))
 		}
 	}
 

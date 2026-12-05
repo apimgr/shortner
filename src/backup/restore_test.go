@@ -2,6 +2,7 @@ package backup
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,6 +185,8 @@ func TestPreserveRestoredOperatorToken(t *testing.T) {
 
 func TestRestoreEncrypted(t *testing.T) {
 	env := newTestEnv(t)
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	writeFile(t, filepath.Join(env.configDir, "secrets.yml"), "server:\n  security:\n    encryption_key: "+key+"\n")
 	opts := env.options()
 	opts.Encrypt = true
 	opts.Password = "a-very-good-password"
@@ -209,14 +212,27 @@ func TestRestoreEncrypted(t *testing.T) {
 	}
 
 	if _, err := Restore(RestoreOptions{
-		Path:       res.Path,
-		Password:   "a-very-good-password",
-		ConfigFile: env.configFile,
-		DBPath:     env.dbPath,
-		ConfigDir:  env.configDir,
-		DataDir:    env.dataDir,
+		Path:              res.Path,
+		Password:          "a-very-good-password",
+		NewBackupPassword: "future-backup-password",
+		ConfigFile:        env.configFile,
+		DBPath:            env.dbPath,
+		ConfigDir:         env.configDir,
+		DataDir:           env.dataDir,
 	}); err != nil {
 		t.Fatalf("Restore: %v", err)
+	}
+	secrets, err := os.ReadFile(filepath.Join(env.configDir, "secrets.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restoredSecrets yaml.Node
+	if err := yaml.Unmarshal(secrets, &restoredSecrets); err != nil {
+		t.Fatal(err)
+	}
+	passwordNode := yamlMapValue(yamlMapValue(yamlMapValue(restoredSecrets.Content[0], "server"), "backup"), "encryption_password")
+	if passwordNode == nil || !strings.HasPrefix(passwordNode.Value, "enc:v1:") {
+		t.Fatal("new scheduled-backup password was not encrypted in restored secrets.yml")
 	}
 	if got, _ := os.ReadFile(env.configFile); string(got) != "server:\n  port: 8080\n" {
 		t.Errorf("config = %q, want the backed-up contents", got)
@@ -351,7 +367,7 @@ func TestRestoreDropInRemoteSyslogKeyHasPrivateMode(t *testing.T) {
 	if err := os.Chmod(keyPath, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(env.configDir, "yaml.d", "logs.yml"), "server:\n  logs:\n    remote:\n      syslog:\n        tls:\n          client_key_file: dropin-key.pem\n")
+	writeFile(t, filepath.Join(env.configDir, "server.d", "logs.yml"), "server:\n  logs:\n    remote:\n      syslog:\n        tls:\n          client_key_file: dropin-key.pem\n")
 	backup, err := Create(env.options())
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)

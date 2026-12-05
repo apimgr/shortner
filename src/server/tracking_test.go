@@ -1,10 +1,10 @@
 package server
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -56,7 +56,7 @@ func TestTrackingNoscriptFollowsToastAndDialogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: consentCookieName, Value: base64.RawURLEncoding.EncodeToString(consent)})
+	req.AddCookie(&http.Cookie{Name: consentCookieName, Value: url.QueryEscape(string(consent))})
 	rec := httptest.NewRecorder()
 	if err := renderPage(&requestAwareResponseWriter{ResponseWriter: rec, request: req}, http.StatusOK, "home", fd.homepageData(req)); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestTrackingScriptHandlerRequiresConsentAndUsesNoCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	req = httptest.NewRequest(http.MethodGet, "/server/tracking.js", nil)
-	req.AddCookie(&http.Cookie{Name: consentCookieName, Value: base64.RawURLEncoding.EncodeToString(consent)})
+	req.AddCookie(&http.Cookie{Name: consentCookieName, Value: url.QueryEscape(string(consent))})
 	fd.cfg.Server.Tracking = config.Tracking{Type: "google", ID: "G-ABC123"}
 	rec = httptest.NewRecorder()
 	fd.trackingScriptHandler(rec, req)

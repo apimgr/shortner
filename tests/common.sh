@@ -115,6 +115,10 @@ __build_official_site() {
 # Makefile's GO_DOCKER recipe. Never builds on the host.
 __build_binaries() {
   local version commit epoch site ldflags
+  if [ -z "${TEST_NETWORK:-}" ]; then
+    printf 'TEST_NETWORK must name an isolated Docker bridge before building test binaries\n' >&2
+    return 64
+  fi
   version="$(__build_version)"
   commit="$(git -C "$project_dir" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   epoch="$(date -u +%s)"
@@ -137,7 +141,8 @@ __build_binaries() {
   printf 'Building %s %s in %s...\n' "$project_name" "$version" "$go_image"
   __docker run --rm --no-healthcheck \
     --name "$project_name-$(__random_suffix)" \
-    --memory="${DOCKER_MEM:-4g}" --cpus="${DOCKER_CPUS:-2}" \
+    --network "$TEST_NETWORK" \
+    --memory="${DOCKER_MEM:-8g}" --cpus="${DOCKER_CPUS:-2}" --cpu-shares="${DOCKER_CPU_SHARES:-256}" \
     -v "$project_dir:/app" \
     -v "$project_tmp_dir:$project_tmp_dir" \
     -v "$bin_dir:$bin_dir" \

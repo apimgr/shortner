@@ -134,7 +134,7 @@ __start_server() {
       printf 'server exited during startup; last log lines:\n' >&2
       sed -E 's/(Operator token[^:]*: ).*/\1[REDACTED]/' "$log_file" | tail -n 40 >&2 || true
       id >&2
-      stat -c 'mode=%a owner=%u:%g path=%n' "$root" "$root/config" "$root/data" "$root/logs" "$root/config/yaml.d" 2>&1 >&2 || true
+      stat -c 'mode=%a owner=%u:%g path=%n' "$root" "$root/config" "$root/data" "$root/logs" "$root/config/server.d" 2>&1 >&2 || true
       return 1
     fi
     sleep 0.25
@@ -144,7 +144,7 @@ __start_server() {
   printf 'health response: ' >&2
   curl -q -LSs --max-time 2 -i "$base_url/api/healthz" >&2 || true
   id >&2
-  stat -c 'mode=%a owner=%u:%g path=%n' "$root" "$root/config" "$root/data" "$root/logs" "$root/config/yaml.d" 2>&1 >&2 || true
+  stat -c 'mode=%a owner=%u:%g path=%n' "$root" "$root/config" "$root/data" "$root/logs" "$root/config/server.d" 2>&1 >&2 || true
   find "$root" -maxdepth 2 -type f -print >&2 || true
   if [ -r "/proc/$server_pid/wchan" ]; then
     printf 'server wait channel: ' >&2
@@ -174,86 +174,38 @@ __stop_server() {
   server_pid=""
 }
 
-# Raises rate limits and disables abuse detection in yaml.d/security.yml,
-# enables GDPR/privacy settings, and opts into overlay address exposure for
-# deterministic health checks. These settings live in yaml.d, not server.yml.
+# Writes one test-only server.d override for deterministic integration checks.
 __relax_config() {
-  local tmp config_dir security_file privacy_file overlay_file
+  local config_dir override_file
   config_dir="${config_file%/*}"
-  security_file="$config_dir/yaml.d/security.yml"
-  privacy_file="$config_dir/yaml.d/privacy.yml"
-  tmp="$root/.security.yml.limits"
-  awk '
-    /^  rate_limit:[[:space:]]*$/ { in_rate = 1; print; next }
-    in_rate && /^    (read|write|health):[[:space:]]*$/ { in_class = 1; print; next }
-    in_rate && in_class && /^      requests:/ {
-      sub(/[0-9]+/, "10000")
-      print
-      in_class = 0
-      next
-    }
-    in_rate && /^    global_burst:/ {
-      sub(/[0-9]+/, "100000")
-      print
-      in_rate = 0
-      next
-    }
-    { print }
-  ' "$security_file" >"$tmp"
-  mv "$tmp" "$security_file"
-
-  tmp="$root/.security.yml.abuse"
-  awk '
-    /^  security:[[:space:]]*$/ { in_security = 1; print; next }
-    in_security && /^    abuse_detection:[[:space:]]*$/ { in_abuse = 1; print; next }
-    in_abuse && /^      enabled:/ {
-      sub(/true|false/, "false")
-      print
-      in_abuse = 0
-      next
-    }
-    { print }
-  ' "$security_file" >"$tmp"
-  mv "$tmp" "$security_file"
-
-  tmp="$root/.privacy.yml.gdpr"
-  awk '
-    /^[[:space:]]*compliance:[[:space:]]*$/ { in_compliance = 1; print; next }
-    in_compliance && /^[[:space:]]*gdpr:/ {
-      match($0, /^[[:space:]]*/)
-      printf "%sgdpr: true\n", substr($0, 1, RLENGTH)
-      in_compliance = 0
-      found = 1
-      next
-    }
-    { print }
-    END { if (!found) exit 1 }
-  ' "$privacy_file" >"$tmp" && mv "$tmp" "$privacy_file"
-
-  overlay_file="$config_dir/yaml.d/99-test-overlays.yml"
-  cat >"$overlay_file" <<'EOF'
+  mkdir -p "$config_dir/server.d"
+  override_file="$config_dir/server.d/90-test-overrides.yml"
+  cat >"$override_file" <<'EOF'
 server:
+  rate_limit:
+    read:
+      requests: 10000
+      window: 60
+    write:
+      requests: 10000
+      window: 60
+    health:
+      requests: 10000
+      window: 60
+    global_burst: 100000
+  security:
+    abuse_detection:
+      enabled: false
+  compliance:
+    gdpr: true
+  privacy:
+    data:
+      sold: true
   tor:
     expose: true
   i2p:
     expose: true
 EOF
-
-  tmp="$root/.privacy.yml.sold"
-  awk '
-    /^[[:space:]]*privacy:[[:space:]]*$/ { in_privacy = 1; print; next }
-    in_privacy && /^[[:space:]]*data:[[:space:]]*$/ { in_data = 1; print; next }
-    in_data && /^[[:space:]]*sold:/ {
-      match($0, /^[[:space:]]*/)
-      printf "%ssold: true\n", substr($0, 1, RLENGTH)
-      found = 1
-      in_privacy = 0
-      in_data = 0
-      next
-    }
-    { print }
-    END { if (!found) exit 1 }
-  ' "$privacy_file" >"$tmp" && mv "$tmp" "$privacy_file"
 }
 
 # ---------------------------------------------------------------------------

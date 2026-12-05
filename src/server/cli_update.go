@@ -45,15 +45,15 @@ type cliAutodiscoverDocument struct {
 }
 
 type cliUpdateDeps struct {
-	cfg       *config.Config
-	version   string
-	binaryDir string
-	tor       TorReporter
-	i2p       I2PReporter
-	resolver  *ProxyResolver
-	audit     *applog.AuditLogger
+	cfg               *config.Config
+	version           string
+	binaryDir         string
+	tor               TorReporter
+	i2p               I2PReporter
+	resolver          *ProxyResolver
+	audit             *applog.AuditLogger
 	minVersionWarning sync.Once
-	warnedArtifacts  sync.Map
+	warnedArtifacts   sync.Map
 }
 
 func (d *cliUpdateDeps) autodiscoverHandler(w http.ResponseWriter, r *http.Request) {
@@ -63,9 +63,9 @@ func (d *cliUpdateDeps) autodiscoverHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	doc := cliAutodiscoverDocument{
-		Name:          paths.ProjectName,
-		Version:       d.version,
-		CLIVersions:   d.publishedCLIBinaries(),
+		Name:        paths.ProjectName,
+		Version:     d.version,
+		CLIVersions: d.publishedCLIBinaries(),
 	}
 	publishedVersion := ""
 	for _, artifact := range doc.CLIVersions {

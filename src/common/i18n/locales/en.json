@@ -9,7 +9,7 @@
   "format": {
     "date": "01/02/2006",
     "time": "3:04 PM",
-    "datetime": "01/02/2006 3:04 PM",
+    "datetime": "January 02, 2006 at 15:04:05 MST",
     "am": "AM",
     "pm": "PM",
     "digits": "0123456789"
@@ -77,6 +77,16 @@
     "skip_to_content": "Skip to main content",
     "skip_to_navigation": "Skip to navigation"
   },
+  "homepage": {
+    "title": "{project_name}",
+    "description": "Create a short link from any URL.",
+    "sections": {
+      "create-link": {
+        "title": "Create a short link",
+        "description": "Enter a destination URL and optionally choose a custom slug."
+      }
+    }
+  },
   "home": {
     "title": "Shorten a URL",
     "url_label": "URL to shorten",
@@ -137,7 +147,6 @@
     "clicks_by_day": "Clicks by Day",
     "column_date": "Date",
     "column_clicks": "Clicks",
-    "column_ip": "IP (anonymized)",
     "column_location": "Location",
     "no_referrers": "No referrer data yet.",
     "title_short": "Stats: {code}"
@@ -203,7 +212,7 @@
     "geoip_attribution_link": "the ip-location-db project",
     "geoip_attribution_after": "City data is CC BY 4.0; ASN and country data are under PDDL.",
     "title_named": "About {site}",
-    "intro": "A self-hosted URL shortening service with an API and web interface. Anyone can shorten a URL anonymously (rate-limited); each created link gets a resource owner token for later management. Every link has a full click-analytics page, with anonymized IPs, so link owners can see traffic without exposing visitor identity.",
+    "intro": "A self-hosted URL shortening service with an API and web interface. Anyone can shorten a URL anonymously (rate-limited); each created link gets a resource owner token for later management. Full clearnet client IPs are retained in server-side click records for operator investigations and omitted from public statistics.",
     "who_title": "Who it's for",
     "who_individuals": "Individuals and small teams wanting a self-hosted URL shortener",
     "who_developers": "Developers integrating link shortening via API + Bearer token",
@@ -213,7 +222,7 @@
     "feature_redirect": "Redirect",
     "feature_redirect_desc": "resolving a short link 302-redirects to the destination URL",
     "feature_analytics": "Analytics",
-    "feature_analytics_desc": "per-link click statistics: total clicks, referrers, a time series, and approximate location, with the visitor's IP anonymized before storage",
+    "feature_analytics_desc": "per-link click statistics: total clicks, referrers, a time series, and approximate location; full clearnet client IPs are retained in server-side records but omitted from public statistics",
     "feature_management": "Management",
     "feature_management_desc": "update the destination, set or clear an expiration, or delete a link using the owner token issued when it was created",
     "feature_no_accounts": "No accounts",
@@ -315,7 +324,7 @@
     "managing_intro": "Update or delete a link using the owner_token from creation:",
     "click_analytics": "Click analytics",
     "analytics_intro": "Every link has a stats page — visit it in a browser, or fetch it as JSON:",
-    "analytics_note": "Visitor IP addresses are anonymized before being stored, so stats show aggregate traffic without exposing individual visitors.",
+    "analytics_note": "Full clearnet client IP addresses are retained in server-side click records for operator investigations and omitted from public statistics.",
     "api_docs_body": "This application provides a full REST API. See the API reference for the complete endpoint list and request/response formats.",
     "tor_intro": "This application is available as a Tor hidden service for enhanced privacy.",
     "faq_account_q": "Do I need an account?",
@@ -355,7 +364,7 @@
     "when_shared": "When data may be shared",
     "data_retention": "Data retention",
     "retention": {
-      "period": "Resources you create are kept until they expire or you delete them with your owner token. Preferences are stored only in cookies in your browser. Operational logs are kept for up to 30 days. Anonymized analytics data may be retained for up to 12 months."
+      "period": "Resources you create are kept until they expire or you delete them with your owner token. Preferences are stored only in cookies in your browser. Operational logs and click records containing client IPs follow the operator's configured retention policy."
     },
     "operator_extension": "Additional privacy information",
     "your_rights": "Your rights",
@@ -391,7 +400,8 @@
       "accept": "I agree",
       "decline": "Decline",
       "preferences": "Manage preferences"
-    }
+    },
+    "analytics_note": "Full clearnet client IP addresses are retained in server-side click records for operator investigations and omitted from public statistics."
   },
   "ccpa": {
     "title": "California Privacy Rights (CCPA)",
@@ -637,6 +647,14 @@
     }
   },
   "cli": {
+    "running_in_mode_label": "Running in mode",
+    "banner_onion_label": "Tor",
+    "banner_i2p_label": "I2P",
+    "banner_smtp_label": "SMTP",
+    "banner_listening_label": "Listening on",
+    "banner_started_label": "Server started on",
+    "banner_admin_token_label": "Admin token (shown once)",
+    "banner_server_label": "Server",
     "description": "{project_name} {project_version} - {project_description}",
     "usage": "Usage:",
     "information": "Information:",
@@ -809,7 +827,9 @@
       "new_token": "New operator token (shown once): {token}",
       "start_service": "Start the restored service with: {binary_name} --service start",
       "no_service_manager": "No installed service was detected for automatic start; start the restored server manually.",
-      "restore_cancelled": "Restore cancelled."
+      "restore_cancelled": "Restore cancelled.",
+      "new_password_prompt": "Enter new scheduled-backup password: ",
+      "confirm_new_password_prompt": "Confirm new scheduled-backup password: "
     },
     "prompt": {
       "operator_token": "Enter operator token: ",
@@ -907,7 +927,7 @@
       "compliance_events": "Compliance events (last 30 days): {count}"
     },
     "update": {
-      "help": "Update management:\n\ncheck - Check for available updates\n       Compare the current version with the latest release\nyes - Download and install an update\n      Download the latest release, replace the binary, and restart\nrollback - Restore the previous verified version\nbranch <name> - Switch update branch\n  stable - Stable releases (default)\n  beta   - Beta/preview releases\n  devel  - Development builds\n\nExamples:\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\nCurrent:",
+      "help": "Update management:\n\ncheck - Check for available updates\n       Compare the current version with the latest release\nyes - Download and install an update\n      Download the latest release, replace the binary, and restart\nbranch <name> - Switch update branch\n  stable - Stable releases (default)\n  beta   - Beta/preview releases\n  devel  - Development builds\n\nExamples:\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\nCurrent:",
       "unknown": "{binary_name}: unknown --update command \"{command}\" (run --update --help)",
       "current": "  Version: {version}\n  Branch:  {branch}",
       "latest": "  Latest:  {version}",
@@ -1100,6 +1120,7 @@
     "config_saved": "Configuration saved to {path}",
     "confirm_delete": "Delete {slug} permanently? [y/N]",
     "server_required": "A server URL is required",
+    "not_project_server": "This URL does not identify a Shortner server.",
     "no_server_configured": "No server configured",
     "api_client_required": "GUI requires a configured API client",
     "config_path_missing": "config path is not set",
@@ -1134,6 +1155,7 @@
       "expires": "Expires",
       "owner_token": "Owner token: {token}",
       "owner_token_warning": "Save it now — it is shown once and cannot be recovered.",
+      "owner_token_saved": "Saved owner token: {token}",
       "no_stats": "No statistics loaded.",
       "stats_title": "Stats for {slug}",
       "total_clicks": "Total clicks: {count}",
@@ -1172,6 +1194,7 @@
       "expires": "Expires",
       "owner_token": "Owner token",
       "owner_token_once": "Save the owner token now — it is shown once and cannot be recovered.",
+      "owner_token_saved": "Saved owner token",
       "no_links": "No links found.",
       "pagination": "Page %d of %d (%d links total)",
       "total_clicks": "Total clicks",
@@ -1303,7 +1326,11 @@
     "error_405_problem": "The endpoint received a method other than POST.",
     "error_405_fix": "Send JSON-RPC requests with POST."
   },
-  "update": { "available": "A new version of the app is ready.", "now": "Update now", "later": "Later" },
+  "update": {
+    "available": "A new version of the app is ready.",
+    "now": "Update now",
+    "later": "Later"
+  },
   "pwa": {
     "install_how": "How to install",
     "offline": "You are offline. Saved pages and assets may still be available.",
@@ -1545,6 +1572,10 @@
     "security_report_ack": {
       "subject": "Security report received - {tracking_id}",
       "body": "Tracking ID: {tracking_id}\nStatus URL: {status_url}\n"
+    },
+    "database_recovered": {
+      "subject": "Database Recovered - {app_name}",
+      "body": "The remote database is back and the local mirror has synced.\n\nOutage began: {since}\nDegraded duration: {duration}\nReplayed writes: {replayed}\nConflicts kept remote values: {conflicts}\nTime: {timestamp}"
     }
   }
 }

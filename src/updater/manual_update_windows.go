@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 // ManualUpdatePermission requires an existing regular executable and a
@@ -20,6 +21,17 @@ func ManualUpdatePermission() error {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("updater: refusing manual update; executable must be a regular non-symlink file")
+	}
+	if serviceInstall, err := windowsServiceInstalled(); err != nil {
+		return err
+	} else if serviceInstall {
+		if !windows.GetCurrentProcessToken().IsElevated() {
+			return fmt.Errorf("updater: Windows service updates require an elevated operator process")
+		}
+		return nil
+	}
+	if windows.GetCurrentProcessToken().IsElevated() {
+		return fmt.Errorf("updater: per-user Windows updates must run unelevated")
 	}
 	current, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -55,4 +67,18 @@ func ManualUpdatePermission() error {
 		return fmt.Errorf("updater: remove executable directory check: %w", err)
 	}
 	return nil
+}
+
+func windowsServiceInstalled() (bool, error) {
+	scm, err := mgr.Connect()
+	if err != nil {
+		return false, nil
+	}
+	defer scm.Disconnect()
+	service, err := scm.OpenService(serviceName)
+	if err != nil {
+		return false, nil
+	}
+	_ = service.Close()
+	return true, nil
 }

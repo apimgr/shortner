@@ -13,6 +13,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/apimgr/shortner/src/client/api"
+	clientbanner "github.com/apimgr/shortner/src/client/banner"
+	"github.com/apimgr/shortner/src/common/color"
 	"github.com/apimgr/shortner/src/common/display"
 	"github.com/apimgr/shortner/src/common/i18n"
 	"github.com/apimgr/shortner/src/common/terminal"
@@ -20,13 +22,16 @@ import (
 
 // Options configures a TUI session.
 type Options struct {
-	Client      *api.Client
-	Theme       string
-	Mouse       bool
-	Unicode     bool
-	Lang        string
-	ServerLabel string
-	PageSize    int
+	Client         *api.Client
+	BinaryName     string
+	Version        string
+	SaveOwnerToken func(string) (bool, error)
+	Theme          string
+	Mouse          bool
+	Unicode        bool
+	Lang           string
+	ServerLabel    string
+	PageSize       int
 }
 
 // view identifies which screen the model is rendering.
@@ -54,14 +59,17 @@ type (
 
 // model is the bubbletea model backing the whole interface.
 type model struct {
-	ctx      context.Context
-	client   *api.Client
-	lang     string
-	styles   TUIStyles
-	symbols  Symbols
-	layout   LayoutConfig
-	sizeMode terminal.SizeMode
-	server   string
+	ctx            context.Context
+	client         *api.Client
+	lang           string
+	styles         TUIStyles
+	symbols        Symbols
+	layout         LayoutConfig
+	sizeMode       terminal.SizeMode
+	server         string
+	binary         string
+	version        string
+	saveOwnerToken func(string) (bool, error)
 
 	width  int
 	height int
@@ -77,10 +85,11 @@ type model struct {
 	pages    int
 	total    int64
 
-	detail *api.Link
-	stats  *api.Stats
-	health *api.Health
-	owner  string
+	detail     *api.Link
+	stats      *api.Stats
+	health     *api.Health
+	owner      string
+	ownerSaved bool
 
 	searching bool
 	creating  bool
@@ -121,20 +130,23 @@ func Run(ctx context.Context, opts Options) error {
 	input.CharLimit = 2048
 
 	m := model{
-		ctx:      ctx,
-		client:   opts.Client,
-		lang:     opts.Lang,
-		styles:   stylesForTheme(opts.Theme),
-		symbols:  symbols,
-		sizeMode: size.Mode,
-		layout:   GetLayoutConfig(size.Mode),
-		server:   opts.ServerLabel,
-		width:    size.Cols,
-		height:   size.Rows,
-		page:     1,
-		pageSize: pageSize,
-		input:    input,
-		loading:  true,
+		ctx:            ctx,
+		client:         opts.Client,
+		lang:           opts.Lang,
+		styles:         stylesForTheme(opts.Theme),
+		symbols:        symbols,
+		sizeMode:       size.Mode,
+		layout:         GetLayoutConfig(size.Mode),
+		server:         opts.ServerLabel,
+		binary:         opts.BinaryName,
+		version:        opts.Version,
+		saveOwnerToken: opts.SaveOwnerToken,
+		width:          size.Cols,
+		height:         size.Rows,
+		page:           1,
+		pageSize:       pageSize,
+		input:          input,
+		loading:        true,
 	}
 
 	programOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}
@@ -276,6 +288,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case createdMsg:
 		m.loading = false
 		m.err = nil
+		m.ownerSaved = false
+		if msg.link.OwnerToken != "" && m.saveOwnerToken != nil {
+			saved, err := m.saveOwnerToken(msg.link.OwnerToken)
+			if err != nil {
+				m.err = err
+				return m, nil
+			}
+			m.ownerSaved = saved
+		}
 		m.owner = msg.link.OwnerToken
 		m.detail = &msg.link.Link
 		m.view = viewDetail
@@ -365,6 +386,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.view != viewList {
 			m.view = viewList
 			m.owner = ""
+			m.ownerSaved = false
 		}
 		return m, nil
 	case "j", "down":
@@ -517,12 +539,19 @@ func (m model) View() string {
 
 // header renders the title bar.
 func (m model) header() string {
-	title := m.styles.Title.Render("shortner")
-	server := m.styles.Muted.Render(m.server)
-	if m.layout.UseAbbrev {
-		return title
+	lines := clientbanner.ClientBanner(m.binary, m.version, m.server, m.lang, nil).Groups
+	firstLine := lines[0][0]
+	first := firstLine.Plain
+	secondLine := lines[1][0]
+	second := secondLine.Plain
+	if color.EmojiEnabled() {
+		first = firstLine.Fancy
+		second = secondLine.Icon + " " + secondLine.Plain
 	}
-	return title + "  " + server
+	if m.binary == "" {
+		first = "shortner · devel"
+	}
+	return m.styles.Title.Render(first) + "\n" + m.styles.Muted.Render(second)
 }
 
 // footer renders the key hints, abbreviated on narrow terminals.
@@ -597,8 +626,14 @@ func (m model) detailView() string {
 		b.WriteString("\n")
 	}
 	if m.owner != "" {
-		b.WriteString("\n" + m.styles.Warning.Render(i18n.TranslateFormat(m.lang, "client.tui.owner_token", map[string]string{"token": m.owner})) + "\n")
-		b.WriteString(m.styles.Warning.Render(i18n.Translate(m.lang, "client.tui.owner_token_warning")) + "\n")
+		key := "client.tui.owner_token"
+		if m.ownerSaved {
+			key = "client.tui.owner_token_saved"
+		}
+		b.WriteString("\n" + m.styles.Warning.Render(i18n.TranslateFormat(m.lang, key, map[string]string{"token": m.owner})) + "\n")
+		if !m.ownerSaved {
+			b.WriteString(m.styles.Warning.Render(i18n.Translate(m.lang, "client.tui.owner_token_warning")) + "\n")
+		}
 	}
 	return b.String()
 }
@@ -708,7 +743,7 @@ func (m model) truncateWidth() int {
 // the TUI to stay usable on a phone-sized terminal, so the result never drops
 // below three rows.
 func (m model) viewportHeight() int {
-	const headerHeight = 1
+	const headerHeight = 2
 	const footerHeight = 1
 
 	borderHeight := 0

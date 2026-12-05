@@ -37,7 +37,7 @@ func (s *Server) startContactConfigWatcher(path, dbPath string) {
 					if loadErr != nil {
 						s.logContactConfigReloadError(loadErr)
 					} else {
-						s.contactDeps.setContactAntispam(loaded.Server.Contact.Antispam)
+						s.contactDeps.setContactAntispam(loaded.Server.Pages.Contact.Antispam)
 						missing = true
 						lastAttemptMod, lastAttemptSize = time.Time{}, -1
 					}
@@ -64,7 +64,7 @@ func (s *Server) startContactConfigWatcher(path, dbPath string) {
 				s.logContactConfigReloadError(err)
 				continue
 			}
-			s.contactDeps.setContactAntispam(loaded.Server.Contact.Antispam)
+			s.contactDeps.setContactAntispam(loaded.Server.Pages.Contact.Antispam)
 		}
 	}()
 }

@@ -65,10 +65,10 @@ func TestCLIAutodiscoverListsAvailableBinariesAndMinimum(t *testing.T) {
 
 func TestValidCLIMinVersionRequiresPublishedFormat(t *testing.T) {
 	for _, tc := range []struct {
-		minimum  string
-		current  string
-		want     string
-		valid    bool
+		minimum string
+		current string
+		want    string
+		valid   bool
 	}{
 		{"1.2.0", "1.3.0", "1.2.0", true},
 		{"20261201120000-beta", "20261202120000-beta", "20261201120000-beta", true},

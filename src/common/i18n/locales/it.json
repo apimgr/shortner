@@ -9,7 +9,7 @@
   "format": {
     "date": "02/01/2006",
     "time": "15:04",
-    "datetime": "02/01/2006 15:04",
+    "datetime": "02/01/2006 15:04:05 MST",
     "am": "AM",
     "pm": "PM",
     "digits": "0123456789"
@@ -77,6 +77,16 @@
     "skip_to_content": "Passa al contenuto principale",
     "skip_to_navigation": "Passa alla navigazione"
   },
+  "homepage": {
+    "title": "{project_name}",
+    "description": "Crea un link breve da qualsiasi URL.",
+    "sections": {
+      "create-link": {
+        "title": "Crea un link breve",
+        "description": "Inserisci l’URL di destinazione e, facoltativamente, scegli uno slug personalizzato."
+      }
+    }
+  },
   "home": {
     "title": "Accorcia un URL",
     "url_label": "URL da abbreviare",
@@ -137,7 +147,6 @@
     "clicks_by_day": "Clic per giorno",
     "column_date": "Data",
     "column_clicks": "Clic",
-    "column_ip": "IP (anonimo)",
     "column_location": "Posizione",
     "no_referrers": "Nessun dato di riferimento ancora.",
     "title_short": "Statistiche: {code}"
@@ -203,7 +212,7 @@
     "geoip_attribution_link": "il progetto ip-location-db",
     "geoip_attribution_after": "I dati sulle città sono con licenza CC BY 4.0; i dati ASN e nazionali con PDDL.",
     "title_named": "Informazioni su {site}",
-    "intro": "Un servizio di abbreviazione URL self-hosted con API e interfaccia web. Chiunque può abbreviare un URL in modo anonimo (velocità limitata); ogni collegamento creato riceve un token del proprietario della risorsa per la gestione successiva. Ogni collegamento ha una pagina completa di analisi dei clic, con IP anonimizzati, in modo che i proprietari dei collegamenti possano visualizzare il traffico senza rivelare l'identità del visitatore.",
+    "intro": "Un servizio di abbreviazione URL self-hosted con API e interfaccia web. Chiunque può abbreviare un URL in modo anonimo (con limitazione della frequenza); ogni collegamento creato riceve un token proprietario per la gestione successiva. Gli IP clearnet completi sono conservati nei record dei clic sul server per le indagini dell'operatore e non compaiono nelle statistiche pubbliche.",
     "who_title": "Per chi è",
     "who_individuals": "Individui e piccoli team che desiderano un abbreviatore URL self-hosted",
     "who_developers": "Sviluppatori che integrano l'accorciamento dei collegamenti tramite API + token Bearer",
@@ -213,7 +222,7 @@
     "feature_redirect": "Reindirizzamento",
     "feature_redirect_desc": "risolvendo un collegamento breve 302-reindirizza all'URL di destinazione",
     "feature_analytics": "Analitica",
-    "feature_analytics_desc": "statistiche sui clic per collegamento: clic totali, referrer, serie temporali e posizione approssimativa, con l'IP del visitatore reso anonimo prima della memorizzazione",
+    "feature_analytics_desc": "statistiche dei clic per collegamento: clic totali, referrer, serie temporali e posizione approssimativa; gli IP clearnet completi sono conservati nei record del server ma non compaiono nelle statistiche pubbliche",
     "feature_management": "Gestione",
     "feature_management_desc": "aggiornare la destinazione, impostare o cancellare una scadenza o eliminare un collegamento utilizzando il token proprietario emesso al momento della creazione",
     "feature_no_accounts": "Nessun account",
@@ -315,7 +324,7 @@
     "managing_intro": "Aggiorna o elimina un collegamento utilizzando l'owner_token ricevuto al momento della creazione:",
     "click_analytics": "Fare clic su Analisi",
     "analytics_intro": "Ogni collegamento ha una pagina delle statistiche: visitala in un browser o recuperala come JSON:",
-    "analytics_note": "Gli indirizzi IP dei visitatori vengono resi anonimi prima di essere archiviati, quindi le statistiche mostrano il traffico aggregato senza esporre i singoli visitatori.",
+    "analytics_note": "Gli IP clearnet completi sono conservati nei record dei clic sul server per le indagini dell'operatore e non compaiono nelle statistiche pubbliche.",
     "api_docs_body": "Questa applicazione fornisce un'API REST completa. Consulta il riferimento API per l'elenco completo degli endpoint e i formati di richiesta/risposta.",
     "tor_intro": "Questa applicazione è disponibile come servizio nascosto Tor per una maggiore privacy.",
     "faq_account_q": "Ho bisogno di un account?",
@@ -355,7 +364,7 @@
     "when_shared": "Quando i dati possono essere condivisi",
     "data_retention": "Conservazione dei dati",
     "retention": {
-      "period": "Le risorse create vengono conservate fino alla scadenza o finché non le elimini con il tuo token proprietario. Le preferenze sono salvate solo nei cookie del browser. I log operativi sono conservati per un massimo di 30 giorni. I dati analitici anonimizzati possono essere conservati fino a 12 mesi."
+      "period": "Le risorse create restano disponibili fino alla scadenza o all'eliminazione con il token proprietario. Le preferenze sono salvate solo nei cookie del browser. I log operativi e i record dei clic contenenti IP seguono il periodo di conservazione configurato dall'operatore."
     },
     "operator_extension": "Informazioni aggiuntive sulla privacy",
     "your_rights": "I tuoi diritti",
@@ -391,7 +400,8 @@
       "accept": "Sono d'accordo",
       "decline": "Declino",
       "preferences": "Gestisci le preferenze"
-    }
+    },
+    "analytics_note": "Gli IP clearnet completi sono conservati nei record dei clic sul server per le indagini dell'operatore e non compaiono nelle statistiche pubbliche."
   },
   "ccpa": {
     "title": "Diritti sulla privacy della California (CCPA)",
@@ -643,6 +653,14 @@
     }
   },
   "cli": {
+    "running_in_mode_label": "In esecuzione in modalità",
+    "banner_onion_label": "Tor",
+    "banner_i2p_label": "I2P",
+    "banner_smtp_label": "SMTP",
+    "banner_listening_label": "In ascolto su",
+    "banner_started_label": "Server avviato il",
+    "banner_admin_token_label": "Token amministratore (mostrato una volta)",
+    "banner_server_label": "Server",
     "description": "{project_name} {project_version} - {project_description}",
     "usage": "Utilizzo:",
     "information": "Informazioni:",
@@ -815,7 +833,9 @@
       "new_token": "Nuovo token operatore (mostrato una sola volta): {token}",
       "start_service": "Avviare il servizio ripristinato con: {binary_name} --service start",
       "no_service_manager": "Non è stato rilevato alcun servizio installato per l’avvio automatico; avvia manualmente il server ripristinato.",
-      "restore_cancelled": "Ripristino annullato."
+      "restore_cancelled": "Ripristino annullato.",
+      "new_password_prompt": "Inserisci la nuova password per i backup pianificati: ",
+      "confirm_new_password_prompt": "Conferma la nuova password per i backup pianificati: "
     },
     "prompt": {
       "operator_token": "Inserisci il token operatore: ",
@@ -913,7 +933,7 @@
       "compliance_events": "Eventi di conformità (ultimi 30 giorni): {count}"
     },
     "update": {
-      "help": "Gestione aggiornamenti:\n\ncheck - Cerca aggiornamenti disponibili\n       Confronta la versione attuale con l’ultima versione\nyes - Scarica e installa un aggiornamento\n      Scarica l’ultima versione, sostituisce il binario e riavvia\nrollback - Ripristina la versione verificata precedente\nbranch <name> - Cambia il ramo degli aggiornamenti\n  stable - Versioni stabili (predefinito)\n  beta   - Versioni beta/anteprima\n  devel  - Build di sviluppo\n\nEsempi:\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\nAttuale:",
+      "help": "Gestione aggiornamenti:\n\ncheck - Cerca aggiornamenti disponibili\n       Confronta la versione attuale con l’ultima versione\nyes - Scarica e installa un aggiornamento\n      Scarica l’ultima versione, sostituisce il binario e riavvia\nbranch <name> - Cambia il ramo degli aggiornamenti\n  stable - Versioni stabili (predefinito)\n  beta   - Versioni beta/anteprima\n  devel  - Build di sviluppo\n\nEsempi:\n  {binary_name} --update check\n  {binary_name} --update yes\n  {binary_name} --update branch beta\n\nAttuale:",
       "unknown": "{binary_name}: comando --update sconosciuto \"{command}\" (eseguire --update --help)",
       "current": "  Versione: {version}\n  Ramo:     {branch}",
       "latest": "  Ultima:   {version}",
@@ -1106,6 +1126,7 @@
     "config_saved": "Configurazione salvata in {path}",
     "confirm_delete": "Eliminare {slug} definitivamente? [y/N]",
     "server_required": "È richiesto un URL del server",
+    "not_project_server": "Questo URL non identifica un server Shortner.",
     "no_server_configured": "Nessun server configurato",
     "api_client_required": "L’interfaccia grafica richiede un client API configurato",
     "config_path_missing": "il percorso di configurazione non è impostato",
@@ -1140,6 +1161,7 @@
       "expires": "Scade",
       "owner_token": "Token proprietario: {token}",
       "owner_token_warning": "Salvalo ora: viene mostrato una sola volta e non può essere recuperato.",
+      "owner_token_saved": "Token proprietario salvato: {token}",
       "no_stats": "Nessuna statistica caricata.",
       "stats_title": "Statistiche per {slug}",
       "total_clicks": "Clic totali: {count}",
@@ -1178,6 +1200,7 @@
       "expires": "Scadenza",
       "owner_token": "Token proprietario",
       "owner_token_once": "Salva ora il token proprietario: viene mostrato una sola volta e non può essere recuperato.",
+      "owner_token_saved": "Token proprietario salvato",
       "no_links": "Nessun link trovato.",
       "pagination": "Pagina %d di %d (%d link totali)",
       "total_clicks": "Clic totali",
@@ -1309,7 +1332,11 @@
     "error_405_problem": "L'endpoint ha ricevuto un metodo diverso da POST.",
     "error_405_fix": "Invia richieste JSON-RPC con POST."
   },
-  "update": { "available": "Una nuova versione dell'app è pronta.", "now": "Aggiorna ora", "later": "Più tardi" },
+  "update": {
+    "available": "Una nuova versione dell'app è pronta.",
+    "now": "Aggiorna ora",
+    "later": "Più tardi"
+  },
   "pwa": {
     "install_how": "Come installare",
     "offline": "Sei offline. Le pagine e le risorse salvate potrebbero essere ancora disponibili.",
@@ -1551,6 +1578,10 @@
     "security_report_ack": {
       "subject": "Segnalazione di sicurezza ricevuta - {tracking_id}",
       "body": "ID di tracciamento: {tracking_id}\nURL di stato: {status_url}"
+    },
+    "database_recovered": {
+      "subject": "Database ripristinato - {app_name}",
+      "body": "Il database remoto è di nuovo disponibile e la replica locale è sincronizzata.\n\nInizio dell’interruzione: {since}\nDurata in modalità degradata: {duration}\nScritture riprodotte: {replayed}\nConflitti che hanno mantenuto il valore remoto: {conflicts}\nOra: {timestamp}"
     }
   }
 }

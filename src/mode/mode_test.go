@@ -102,16 +102,17 @@ func TestGetAppModeString(t *testing.T) {
 }
 
 func TestBanner(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
 	resetModeState()
 	SetAppMode("production")
-	if got := Banner(""); !strings.Contains(got, "🔒") || !strings.Contains(got, "production") {
-		t.Errorf("Banner() = %q, want lock icon + production", got)
+	if got := Banner(""); strings.Contains(got, "🔒") || !strings.Contains(got, "production") {
+		t.Errorf("Banner() = %q, want plain production text under NO_COLOR", got)
 	}
 
 	resetModeState()
 	SetAppMode("development")
-	if got := Banner(""); !strings.Contains(got, "🔧") || !strings.Contains(got, "development") {
-		t.Errorf("Banner() = %q, want wrench icon + development", got)
+	if got := Banner(""); strings.Contains(got, "🔧") || !strings.Contains(got, "development") {
+		t.Errorf("Banner() = %q, want plain development text under NO_COLOR", got)
 	}
 }
 

@@ -1,6 +1,10 @@
 package color
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/apimgr/shortner/src/common/display"
+)
 
 func TestParseFlag(t *testing.T) {
 	tests := []struct {
@@ -13,8 +17,10 @@ func TestParseFlag(t *testing.T) {
 		{"auto explicit", "auto", nil, false},
 		{"auto uppercase", "AUTO", nil, false},
 		{"whitespace auto", "  auto  ", nil, false},
-		{"yes forces on", "yes", boolPtr(true), false},
-		{"no forces off", "no", boolPtr(false), false},
+		{"on forces on", "on", boolPtr(true), false},
+		{"off forces off", "off", boolPtr(false), false},
+		{"truthy alias forces on", "affirmative", boolPtr(true), false},
+		{"falsey alias forces off", "never", boolPtr(false), false},
 		{"invalid value errors", "maybe", nil, true},
 	}
 	for _, tt := range tests {
@@ -46,12 +52,12 @@ func TestEnabledForceColorWins(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 
 	forceOn := true
-	if !Enabled(&forceOn) {
-		t.Error("Enabled(true) = false, want true even with NO_COLOR set")
+	if enabledFor(display.DisplayEnv{IsTerminal: true, TerminalType: "xterm"}, &forceOn) {
+		t.Error("explicit color overrode NO_COLOR")
 	}
 
 	forceOff := false
-	if Enabled(&forceOff) {
+	if enabledFor(display.DisplayEnv{IsTerminal: true, TerminalType: "xterm"}, &forceOff) {
 		t.Error("Enabled(false) = true, want false")
 	}
 }
@@ -73,6 +79,21 @@ func TestEnabledAutoDetectFallsThroughToDisplay(t *testing.T) {
 	}
 }
 
+func TestDumbTerminalOnlyExplicitOnEnablesColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "dumb")
+	if _, err := ParseFlag("yes"); err != nil {
+		t.Fatal(err)
+	}
+	env := display.DisplayEnv{IsTerminal: true, TerminalType: "dumb"}
+	if !enabledFor(env, boolPtr(true)) {
+		t.Fatal("explicit on did not enable color under TERM=dumb")
+	}
+	if _, err := ParseFlag("auto"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEmojiEnabled(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -89,9 +110,19 @@ func TestEmojiEnabled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("NO_COLOR", tt.noColor)
 			t.Setenv("TERM", tt.term)
-			if got := EmojiEnabled(); got != tt.want {
+			if got := emojiEnabledFor(display.DisplayEnv{IsTerminal: true, TerminalType: tt.term}); got != tt.want {
 				t.Errorf("EmojiEnabled() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestNoColorCannotBeOverriddenForEmoji(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("SHORTNER_OUTPUT_EMOJI", "yes")
+	SetEmojiOverride(boolPtr(true))
+	t.Cleanup(func() { SetEmojiOverride(nil) })
+	if emojiEnabledFor(display.DisplayEnv{IsTerminal: true, TerminalType: "xterm"}) {
+		t.Fatal("NO_COLOR was overridden for emoji output")
 	}
 }

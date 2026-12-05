@@ -127,6 +127,9 @@ type RecoveryStatus struct {
 	Attempts      uint64
 	LastAttempt   time.Time
 	RetryInterval time.Duration
+	Replayed      uint64
+	Conflicts     uint64
+	LastError     string
 }
 
 // RecoveryStatus reports remote database availability and retry progress.
@@ -137,12 +140,17 @@ func (s *Store) RecoveryStatus() RecoveryStatus {
 	}
 	status := RecoveryStatus{
 		Offline:     s.anomalous.Load() || s.cache != nil && s.cache.remoteUnavailable.Load(),
-		CacheUsable: s.cache != nil && s.cache.offlineMode && s.cache.usable.Load(),
+		CacheUsable: s.cache != nil && s.cache.usable.Load(),
 		Enabled:     s.cache == nil || !s.cache.recoveryExhausted.Load(),
 		Exhausted:   s.cache != nil && s.cache.recoveryExhausted.Load(),
 	}
 	if s.cache != nil {
+		status.Replayed = s.cache.outageReplayed.Load()
+		status.Conflicts = s.cache.outageConflicts.Load()
 		status.Attempts = s.cache.retryAttempts.Load()
+		s.cache.recoveryMu.RLock()
+		status.LastError = s.cache.lastError
+		s.cache.recoveryMu.RUnlock()
 		if seconds := s.cache.offlineSince.Load(); seconds > 0 {
 			status.Since = time.Unix(seconds, 0).UTC()
 		}
@@ -152,6 +160,17 @@ func (s *Store) RecoveryStatus() RecoveryStatus {
 		status.RetryInterval = s.cache.retryInterval
 	}
 	return status
+}
+
+// SetMirrorConflictHook installs a callback for remote-wins journal conflicts.
+func (s *Store) SetMirrorConflictHook(hook func(table, rowKey, localStamp, remoteStamp string)) {
+	s = s.current()
+	if s == nil || s.cache == nil {
+		return
+	}
+	s.cache.recoveryMu.Lock()
+	s.cache.conflictHook = hook
+	s.cache.recoveryMu.Unlock()
 }
 
 func (s *Store) enterAnomaly() {
@@ -220,11 +239,28 @@ func (s *Store) CheckIntegrity(ctx context.Context) error {
 	return nil
 }
 
-// CacheUsable reports whether the local read replica has a successful
-// snapshot and offline reads are enabled for it.
+// CacheUsable reports whether the local mirror has a successful snapshot.
 func (s *Store) CacheUsable() bool {
 	s = s.current()
-	return s != nil && s.cache != nil && s.cache.offlineMode && s.cache.usable.Load()
+	return s != nil && s.cache != nil && s.cache.usable.Load()
+}
+
+// Syncing reports whether a reconnect full synchronization is in progress.
+func (s *Store) Syncing() bool {
+	s = s.current()
+	return s != nil && s.cache != nil && s.cache.syncing.Load()
+}
+
+// HasLocalMirror reports whether this store has a configured local mirror.
+func (s *Store) HasLocalMirror() bool {
+	s = s.current()
+	return s != nil && s.cache != nil
+}
+
+// MirrorFallback reports whether a usable mirror currently serves an outage.
+func (s *Store) MirrorFallback() bool {
+	s = s.current()
+	return s != nil && s.cache != nil && s.cache.remoteUnavailable.Load() && s.cache.usable.Load()
 }
 
 // SetRecoveryHook installs the initialization that must finish before a
@@ -288,6 +324,9 @@ func (s *Store) Probe(ctx context.Context) error {
 	err := s.w.QueryRowContext(writeCtx, `SELECT 1`).Scan(&writeValue)
 	cancelWrite()
 	if err != nil {
+		if s.cache != nil {
+			s.cache.setOffline(err)
+		}
 		return fmt.Errorf("write handle probe failed: %w", err)
 	}
 	readCtx, cancelRead := context.WithTimeout(ctx, 5*time.Second)
@@ -513,6 +552,29 @@ func (s *Store) Write(parent context.Context, fn func(*sql.Tx) error) error {
 	if target := s.current(); target != s {
 		return target.Write(parent, fn)
 	}
+	if s.cache != nil && s.cache.root != nil {
+		if target := s.cache.root.current(); target != s {
+			return target.Write(parent, fn)
+		}
+	}
+	if s.cache != nil && s.cache.syncing.Load() {
+		return errors.New("db: writes are temporarily unavailable during mirror synchronization")
+	}
+	if s.cache != nil && s.cache.remoteUnavailable.Load() {
+		s.cache.journalMu.Lock()
+		if s.cache.syncing.Load() {
+			s.cache.journalMu.Unlock()
+			return errors.New("db: writes are temporarily unavailable during mirror synchronization")
+		}
+		if s.cache.root != nil {
+			target := s.cache.root.current()
+			if target != s {
+				s.cache.journalMu.Unlock()
+				return target.Write(parent, fn)
+			}
+		}
+		defer s.cache.journalMu.Unlock()
+	}
 	if s.readOnly {
 		return errors.New("db: write attempted on read-only store")
 	}
@@ -550,7 +612,14 @@ func (s *Store) Write(parent context.Context, fn func(*sql.Tx) error) error {
 				pingErr := s.r.PingContext(pingCtx)
 				pingCancel()
 				if pingErr != nil {
-					s.cache.setOffline()
+					s.cache.setOffline(pingErr)
+					if s.cache.usable.Load() {
+						if s.cache.syncing.Load() {
+							return errors.New("db: writes are temporarily unavailable during mirror synchronization")
+						}
+						local := &Store{w: s.cache.writer, r: s.cache.db, cache: s.cache}
+						return local.Write(ctx, fn)
+					}
 				}
 			}
 			return err
@@ -589,16 +658,23 @@ func writeCaller() string {
 	return "unknown"
 }
 
-func (s *Store) writeOnce(ctx context.Context, fn func(*sql.Tx) error) error {
+func (s *Store) writeOnce(ctx context.Context, fn func(*sql.Tx) error) (writeErr error) {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			writeErr = errors.Join(writeErr, fmt.Errorf("db: rollback write transaction: %w", rollbackErr))
+		}
+	}()
 	if err = fn(tx); err != nil {
-		_ = tx.Rollback()
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("db: commit write transaction: %w", err)
+	}
+	return nil
 }
 
 // Checkpoint truncates the WAL after request draining.

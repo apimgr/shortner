@@ -69,7 +69,7 @@ func TestRemovedPreferenceImportAndExportRoutesAreNotRegistered(t *testing.T) {
 func TestPreferencePostWithoutValuesRedirectsOnlyAfterCSRFValidation(t *testing.T) {
 	fd, _ := testFrontendDeps(t)
 	d := testDeps(t)
-	d.csrf = config.CSRF{Enabled: true, CookieName: "csrf_token", HeaderName: "X-CSRF-Token"}
+	d.csrf = config.CSRF{Enabled: true}
 	current, _ := d.secretKeys.CSRFKeys()
 	token := signCSRFCookie(current, "", make([]byte, 32))
 	handler := d.csrfMiddleware(http.HandlerFunc(fd.preferencesHandler))
@@ -298,7 +298,7 @@ func TestApplyPreferencesRequiresConsent(t *testing.T) {
 }
 
 func addPreferenceConsent(r *http.Request) {
-	r.AddCookie(&http.Cookie{Name: consentCookieName, Value: base64.RawURLEncoding.EncodeToString([]byte(`{"essential":true,"preferences":true,"analytics":false,"timestamp":1}`))})
+	r.AddCookie(&http.Cookie{Name: consentCookieName, Value: url.QueryEscape(`{"essential":true,"preferences":true,"analytics":false,"timestamp":1}`)})
 }
 
 func TestLanguageQueryRequiresConsentAndLanguageCookieIsReadable(t *testing.T) {

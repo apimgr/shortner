@@ -1,21 +1,21 @@
-{{define "cookie-consent"}}{{if and (not .Base.HasConsentCookie) (ne .Base.CurrentPath "/server/preferences")}}<div id="cookie-consent" class="cookie-banner" role="region" aria-label="{{t .Base.Lang "cookie_consent.label"}}" data-sold="{{.Base.CCPAEnabled}}">
+{{define "public/cookie-consent"}}{{if and (not .Base.HasConsentCookie) (ne .Base.CurrentPath "/server/preferences")}}<div id="cookie-consent" class="cookie-banner" role="region" aria-label="{{t .Base.Lang "cookie_consent.label"}}" data-sold="{{.Base.CCPAEnabled}}">
 <div class="cookie-banner-content">
 <span class="cookie-message">
 {{.Base.ConsentMessage}}
-{{if .Base.ConsentPolicyURL}}- {{if and .Base.IsOverlayRequest .Base.ConsentPolicyExternal}}{{.Base.ConsentPolicyText}}{{else}}<a href="{{.Base.ConsentPolicyURL}}" class="policy-link">{{.Base.ConsentPolicyText}}</a>{{end}}{{end}}
-{{if .Base.CCPAEnabled}}- <a href="{{path "/server/ccpa"}}" class="policy-link">{{t .Base.Lang "ccpa.do_not_sell"}}</a>{{end}}
+{{if .Base.ConsentPolicyURL}} {{if and .Base.IsOverlayRequest .Base.ConsentPolicyExternal}}{{.Base.ConsentPolicyText}}{{else}}<a href="{{.Base.ConsentPolicyURL}}" class="policy-link">{{.Base.ConsentPolicyText}}</a>{{end}}{{end}}
+{{if .Base.ConsentShowPreferences}} · <a href="{{path "/server/privacy#cookie-preferences"}}" class="policy-link" data-js-cookie-preferences>{{.Base.ConsentPreferencesText}}</a>{{end}}
+{{if .Base.CCPAEnabled}} · <a href="{{path "/server/ccpa"}}" class="policy-link">{{t .Base.Lang "ccpa.do_not_sell"}}</a>{{end}}
 </span>
 <div class="cookie-buttons">
-{{if .Base.ConsentShowPreferences}}<a href="{{path "/server/preferences"}}" class="btn-preferences" data-action="open-consent-preferences">{{.Base.ConsentPreferencesText}}</a>{{end}}
 <form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
-<input type="hidden" name="decision" value="decline">
-<button type="submit" class="btn-decline">{{.Base.ConsentDeclineLabel}}</button>
+<input type="hidden" name="choice" value="decline">
+<button type="submit" class="btn btn-secondary btn-sm">{{.Base.ConsentDeclineLabel}}</button>
 </form>
 <form method="POST" action="{{path "/server/consent"}}">
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
-<input type="hidden" name="decision" value="accept">
-<button type="submit" class="btn-accept">{{.Base.ConsentAcceptLabel}}</button>
+<input type="hidden" name="choice" value="accept">
+<button type="submit" class="btn btn-primary btn-sm">{{.Base.ConsentAcceptLabel}}</button>
 </form>
 </div>
 </div>

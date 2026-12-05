@@ -1,158 +1,79 @@
 package banner
 
 import (
-	"bytes"
-	"io"
-	"os"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/apimgr/shortner/src/common/terminal"
 )
 
-// captureStdout redirects os.Stdout for the duration of fn and returns
-// everything written to it. The banner package prints directly to
-// os.Stdout (via fmt.Println/Printf), so this is the only way to assert
-// on its output without changing the production code.
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe: %v", err)
+func sampleBanner() Banner {
+	return Banner{
+		Groups: [][]Line{
+			{{Plain: "Shortner · 1.2.3", Fancy: "🚀 Shortner · 📦 1.2.3"}},
+			{{Icon: "🔒", Plain: "Running in mode: production"}},
+			{{Icon: "📡", Plain: "Listening on https://short.example"}},
+		},
+		Micro: "Shortner https://short.example",
+		After: []string{"Admin token (shown once): adm_value"},
 	}
-	os.Stdout = w
-	defer func() { os.Stdout = old }()
-
-	fn()
-
-	if err := w.Close(); err != nil {
-		t.Fatalf("closing stdout pipe: %v", err)
-	}
-	var buf bytes.Buffer
-	if _, err := io.Copy(&buf, r); err != nil {
-		t.Fatalf("io.Copy: %v", err)
-	}
-	return buf.String()
 }
 
-func TestModeLabel(t *testing.T) {
+func TestRenderLayouts(t *testing.T) {
 	tests := []struct {
-		name string
-		cfg  BannerConfig
-		want string
+		name       string
+		width      int
+		plain      bool
+		contains   []string
+		notContain []string
 	}{
-		{"no debug", BannerConfig{AppMode: "production"}, "production"},
-		{"debug suffix", BannerConfig{AppMode: "development", Debug: true}, "development [debug]"},
+		{"plain ignores width and decoration", 120, true, []string{"Shortner · 1.2.3", "Running in mode: production", "Admin token (shown once): adm_value"}, []string{"🚀", "╭", "Micro"}},
+		{"small uses micro", 39, false, []string{"Shortner https://short.example", "Admin token (shown once): adm_value"}, []string{"Running in mode", "🚀"}},
+		{"medium is plain lines", 59, false, []string{"Shortner · 1.2.3", "Running in mode: production"}, []string{"🚀", "╭"}},
+		{"large uses icons", 60, false, []string{"🚀 Shortner", "🔒 Running in mode", "📡 Listening on"}, []string{"╭"}},
+		{"xlarge uses grouped box", 100, false, []string{"╭", "├", "🚀 Shortner", "📡 Listening on", "╰", "Admin token (shown once): adm_value"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := modeLabel(tt.cfg); got != tt.want {
-				t.Errorf("modeLabel() = %q, want %q", got, tt.want)
+			got := render(sampleBanner(), tt.width, tt.plain)
+			for _, want := range tt.contains {
+				if !strings.Contains(got, want) {
+					t.Errorf("output %q missing %q", got, want)
+				}
+			}
+			for _, unwanted := range tt.notContain {
+				if strings.Contains(got, unwanted) {
+					t.Errorf("output %q unexpectedly contains %q", got, unwanted)
+				}
 			}
 		})
 	}
 }
 
-func TestFormatStartupDateTimeUsesConfiguredOrDefaultTimezone(t *testing.T) {
-	instant := time.Date(2026, time.January, 5, 19, 3, 7, 0, time.UTC)
-	tests := []struct {
-		name     string
-		timezone string
-		want     string
-	}{
-		{name: "default", want: "January 05, 2026 at 14:03:07 EST"},
-		{name: "configured", timezone: "UTC", want: "January 05, 2026 at 19:03:07 UTC"},
-		{name: "invalid falls back", timezone: "not/a-zone", want: "January 05, 2026 at 14:03:07 EST"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("TZ", tt.timezone)
-			if got := FormatStartupDateTime(instant); got != tt.want {
-				t.Errorf("FormatStartupDateTime() = %q, want %q", got, tt.want)
-			}
-		})
+func TestRenderBoxFallsBackWhenContentDoesNotFit(t *testing.T) {
+	long := Banner{Groups: [][]Line{{{Icon: "📡", Plain: "Listening on https://example.invalid/a/very/long/path/that/exceeds/the/available/banner/width"}}}}
+	got := render(long, 80, false)
+	if strings.Contains(got, "╭") || !strings.Contains(got, "📡 Listening on") {
+		t.Fatalf("render() = %q, want undecorated large layout", got)
 	}
 }
 
-func TestPrintStartupBannerFull(t *testing.T) {
-	cfg := BannerConfig{
-		AppName:         "shortner",
-		Version:         "1.0.0",
-		AppMode:         "production",
-		URLs:            []string{"http://localhost:8090/"},
-		StartupDateTime: "January 05, 2026 at 14:03:07 EST",
-	}
-	out := captureStdout(t, func() {
-		printStartupBannerFull(cfg, terminal.TerminalSize{Cols: 80, Rows: 24, Mode: terminal.SizeModeStandard})
-	})
-	for _, want := range []string{"shortner", "1.0.0", "production", "http://localhost:8090/", "Server started on January 05, 2026 at 14:03:07 EST"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("full banner output = %q, want to contain %q", out, want)
-		}
+func TestRenderBoxUsesDisplayWidth(t *testing.T) {
+	box, ok := renderBox([][]Line{{{Fancy: "🚀 Ready"}}}, 20)
+	if !ok || !strings.Contains(box, "│  🚀 Ready  │") {
+		t.Fatalf("renderBox() = (%q, %v), want padded emoji line", box, ok)
 	}
 }
 
-func TestPrintStartupBannerCompact(t *testing.T) {
-	cfg := BannerConfig{AppName: "shortner", Version: "1.0.0", AppMode: "production", URLs: []string{"http://x/"}, StartupDateTime: "January 05, 2026 at 14:03:07 EST"}
-	out := captureStdout(t, func() { printStartupBannerCompact(cfg) })
-	if !strings.Contains(out, "shortner") || !strings.Contains(out, "http://x/") || !strings.Contains(out, "Started: January 05, 2026 at 14:03:07 EST") {
-		t.Errorf("compact banner output = %q, missing expected content", out)
+func TestRenderWithColorStylesLinesAndBoxWithoutChangingLayout(t *testing.T) {
+	boxed := renderWithColor(sampleBanner(), 100, false, true)
+	if !strings.Contains(boxed, "\x1b[38;5;") || !strings.Contains(boxed, "╭") || !strings.Contains(boxed, "🚀 Shortner") {
+		t.Fatalf("colored box = %q, want ANSI styling and the existing boxed layout", boxed)
 	}
-}
-
-func TestPrintStartupBannerMinimal(t *testing.T) {
-	cfg := BannerConfig{AppName: "shortner", Version: "1.0.0", AppMode: "production", URLs: []string{"http://x/"}}
-	out := captureStdout(t, func() { printStartupBannerMinimal(cfg) })
-	if !strings.Contains(out, "shortner") || !strings.Contains(out, "Mode: production") {
-		t.Errorf("minimal banner output = %q, missing expected content", out)
+	plain := renderWithColor(sampleBanner(), 59, true, true)
+	if !strings.Contains(plain, "\x1b[38;5;") || strings.Contains(plain, "🚀") || strings.Contains(plain, "╭") {
+		t.Fatalf("colored plain layout = %q, want ANSI color without icons or box", plain)
 	}
-}
-
-func TestPrintStartupBannerMicro(t *testing.T) {
-	t.Run("with URL", func(t *testing.T) {
-		cfg := BannerConfig{AppName: "shortner", Version: "1.0.0", URLs: []string{"http://x/"}}
-		out := captureStdout(t, func() { printStartupBannerMicro(cfg) })
-		if !strings.Contains(out, "shortner · 1.0.0 http://x/") {
-			t.Errorf("micro banner output = %q, want to contain URL", out)
-		}
-	})
-	t.Run("without URL", func(t *testing.T) {
-		cfg := BannerConfig{AppName: "shortner", Version: "1.0.0"}
-		out := captureStdout(t, func() { printStartupBannerMicro(cfg) })
-		if strings.TrimSpace(out) != "shortner · 1.0.0" {
-			t.Errorf("micro banner output = %q, want %q", strings.TrimSpace(out), "shortner · 1.0.0")
-		}
-	})
-}
-
-func TestPrintStartupBannerDispatchesBySize(t *testing.T) {
-	// PrintStartupBanner itself calls terminal.GetTerminalSize(), which
-	// falls back to 80x24 (SizeModeStandard) in the non-TTY test process.
-	// This exercises the >= SizeModeStandard branch end-to-end.
-	cfg := BannerConfig{AppName: "shortner", Version: "1.0.0", AppMode: "production", URLs: []string{"http://x/"}}
-	out := captureStdout(t, func() { PrintStartupBanner(cfg) })
-	if !strings.Contains(out, "shortner") {
-		t.Errorf("PrintStartupBanner() output = %q, want to contain app name", out)
+	withoutColor := renderWithColor(sampleBanner(), 59, false, false)
+	if strings.Contains(withoutColor, "\x1b[") {
+		t.Fatalf("uncolored layout = %q, must not contain ANSI escapes", withoutColor)
 	}
-}
-
-func TestPrintBoxLineTruncatesLongText(t *testing.T) {
-	out := captureStdout(t, func() { printBoxLine(10, "this text is way too long for the box") })
-	if strings.Contains(out, "way too long for the box") {
-		t.Errorf("printBoxLine() did not truncate: %q", out)
-	}
-}
-
-func TestUseBoxDrawing(t *testing.T) {
-	t.Setenv("TERM", "dumb")
-	if useBoxDrawing() {
-		t.Error("useBoxDrawing() = true with TERM=dumb, want false")
-	}
-	t.Setenv("TERM", "xterm-256color")
-	// Result depends on terminal detection in the test process, but must
-	// not panic and must be a valid bool either way; re-run for TERM=dumb
-	// is the only branch we can assert deterministically.
-	_ = useBoxDrawing()
 }

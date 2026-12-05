@@ -15,7 +15,7 @@ import (
 )
 
 func TestDatabaseMaintenanceKeepsHealthAvailableAndRejectsWrites(t *testing.T) {
-	store, err := db.OpenWithCache("libsql://127.0.0.1:1", db.DefaultPool(), nil, filepath.Join(t.TempDir(), "cache.db"), time.Hour, time.Hour, true)
+	store, err := db.OpenWithCache("libsql://127.0.0.1:1", db.DefaultPool(), nil, filepath.Join(t.TempDir(), "cache.db"), time.Hour, time.Hour)
 	if err != nil {
 		t.Fatalf("OpenWithCache() error = %v", err)
 	}
@@ -51,7 +51,7 @@ func TestDatabaseMaintenanceKeepsHealthAvailableAndRejectsWrites(t *testing.T) {
 }
 
 func TestDatabaseMaintenanceRequiresCacheForReads(t *testing.T) {
-	store, err := db.OpenWithCache("libsql://127.0.0.1:1", db.DefaultPool(), nil, filepath.Join(t.TempDir(), "cache.db"), time.Hour, time.Hour, false)
+	store, err := db.OpenWithCache("libsql://127.0.0.1:1", db.DefaultPool(), nil, filepath.Join(t.TempDir(), "cache.db"), time.Hour, time.Hour)
 	if err != nil {
 		t.Fatalf("OpenWithCache() error = %v", err)
 	}

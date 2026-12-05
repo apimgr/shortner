@@ -640,6 +640,9 @@ func TestStatsHandler(t *testing.T) {
 	if statsRec.Code != http.StatusOK {
 		t.Fatalf("stats status = %d, want 200; body=%s", statsRec.Code, statsRec.Body.String())
 	}
+	if strings.Contains(statsRec.Body.String(), `"ip"`) {
+		t.Fatalf("public click statistics exposed a client IP: %s", statsRec.Body.String())
+	}
 	var envelope struct {
 		OK   bool          `json:"ok"`
 		Data StatsResponse `json:"data"`

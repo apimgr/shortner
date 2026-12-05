@@ -91,6 +91,10 @@ func runMaintenance(binaryName, command string, opts maintenanceOptions) int {
 	return 1
 }
 
+func maintenanceStartedElevated() bool {
+	return svcmgr.IsElevated() || paths.StartedElevated()
+}
+
 func runModeMaintenance(binaryName string, p paths.Paths, value string) int {
 	if value != "production" && value != "development" && value != "debug" {
 		fmt.Fprintln(os.Stderr, cliTF("cli.maintenance.mode_invalid", map[string]string{"binary_name": binaryName}))
@@ -116,7 +120,7 @@ func runModeMaintenance(binaryName string, p paths.Paths, value string) int {
 }
 
 func authorizeModeMaintenance(operatorToken string) error {
-	if svcmgr.IsElevated() {
+	if maintenanceStartedElevated() {
 		return nil
 	}
 	current, err := user.Current()
@@ -151,11 +155,11 @@ func runSetupMaintenance(binaryName string, p paths.Paths) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	if resources > 0 && !svcmgr.IsElevated() {
+	if resources > 0 && !maintenanceStartedElevated() {
 		fmt.Fprintln(os.Stderr, cliT("cli.maintenance.setup_done"))
 		return 1
 	}
-	if svcmgr.IsElevated() {
+	if maintenanceStartedElevated() {
 		answer, promptErr := promptLine(cliT("cli.prompt.reset_config"))
 		if promptErr != nil || !isAffirmative(answer) {
 			fmt.Fprintln(os.Stderr, cliT("cli.maintenance.setup_cancelled"))
@@ -184,7 +188,7 @@ func runSetupMaintenance(binaryName string, p paths.Paths) int {
 }
 
 func authorizeMaintenance(binaryName, operatorToken string) error {
-	if svcmgr.IsElevated() {
+	if maintenanceStartedElevated() {
 		return nil
 	}
 	entered, err := promptPassword(cliT("cli.prompt.operator_token"))

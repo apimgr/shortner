@@ -19,10 +19,10 @@ var (
 // baseTemplateFiles are parsed into every page's *template.Template — the
 // shared layout, all partials, and all components.
 var baseTemplateFiles = []string{
-	"template/layout/*.tmpl",
+	"template/layout/base.tmpl",
+	"template/layout/public.tmpl",
 	"template/partial/*.tmpl",
 	"template/partial/public/*.tmpl",
-	"template/component/*.tmpl",
 }
 
 // pageTemplate returns the cached *template.Template for page name
@@ -83,11 +83,17 @@ func renderPage(w http.ResponseWriter, status int, name string, data any) error 
 		return err
 	}
 	tmpl = tmpl.Funcs(template.FuncMap{
-		"path":  func(value string) string { return basePath(baseURL, value) },
+		"path": func(value string) string { return basePath(baseURL, value) },
+		"href": func(value string) string {
+			if strings.HasPrefix(value, "/") {
+				return basePath(baseURL, value)
+			}
+			return value
+		},
 		"asset": func(value, stamp string) string { return assetWithBaseURL(baseURL, value, stamp) },
 	})
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
+	if err := tmpl.ExecuteTemplate(&buf, "base", data); err != nil {
 		renderStatus := status
 		if renderStatus < http.StatusBadRequest {
 			renderStatus = http.StatusInternalServerError

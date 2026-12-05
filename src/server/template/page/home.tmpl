@@ -1,58 +1,51 @@
-{{define "content"}}<div>
-<header class="page-header">
-<img src="{{if .Base.LogoURL}}{{.Base.LogoURL}}{{else if .Base.FaviconURL}}{{.Base.FaviconURL}}{{else}}/favicon.ico{{end}}"{{if .Base.LogoURL}} srcset="{{.Base.LogoURL}}?width=50 50w, {{.Base.LogoURL}}?width=200 200w" sizes="96px"{{end}} alt="{{.Base.SiteName}}" class="home-logo" width="96" height="96">
-<h1 class="page-title">{{t .Base.Lang "home.title"}}</h1>
+{{define "content"}}
+<header class="page-header text-center">
+<h1 class="page-title">{{.HomeTitle}}</h1>
+<p class="page-lead">{{.HomeDescription}}</p>
+{{if .Actions}}
+<div class="cluster">
+{{range .Actions}}<a class="btn {{if .Primary}}btn-primary{{else}}btn-secondary{{end}} btn-lg" href="{{href .URL}}">{{.Label}}</a>{{end}}
+</div>
+{{end}}
 </header>
-<p class="page-lead">{{if .Base.Tagline}}{{.Base.Tagline}}{{else}}{{.Base.Description}}{{end}}</p>
-
-{{if .Link}}
-{{if .Link.OwnerToken}}
-<section class="section-card" aria-labelledby="home-token-title">
-<h2 class="section-card-title" id="home-token-title">{{t .Base.Lang "home.your_token"}}</h2>
-<div class="long-string monospace-data api-token"><code class="copy-value">{{.Link.OwnerToken}}</code><button type="button" class="copy-btn" data-copy-visible-token hidden aria-label="{{t .Base.Lang "home.copy_owner_token"}}">{{t .Base.Lang "common.copy"}}</button></div>
-<p>{{t .Base.Lang "home.token_shown_once"}}</p>
-<a href="{{path "/server/preferences/tokens"}}">{{t .Base.Lang "header.manage_tokens"}}</a>
+{{range .Sections}}
+{{$section := .}}
+<section class="section-card stack" id="homepage-section-{{.ID}}" aria-labelledby="homepage-section-title-{{.ID}}">
+<h2 id="homepage-section-title-{{.ID}}">{{.Title}}</h2>
+<p class="text-muted">{{.Description}}</p>
+{{if eq .Component "Short link creation"}}
+{{if $.Link}}
+{{if $.Link.OwnerToken}}
+<div class="stack" aria-labelledby="home-token-title">
+<h3 id="home-token-title">{{t $.Base.Lang "home.your_token"}}</h3>
+<div class="long-string monospace-data api-token"><code class="copy-value">{{$.Link.OwnerToken}}</code><button type="button" class="copy-btn" data-js-copy-visible-token hidden aria-label="{{t $.Base.Lang "home.copy_owner_token"}}">{{t $.Base.Lang "common.copy"}}</button></div>
+<p>{{t $.Base.Lang "home.token_shown_once"}}</p>
+<a href="{{path "/server/preferences/tokens"}}">{{t $.Base.Lang "header.manage_tokens"}}</a>
+</div>
+{{end}}
+<div class="stack" aria-labelledby="home-success-title">
+<h3 id="home-success-title">{{t $.Base.Lang "home.success"}}</h3>
+<p>{{t $.Base.Lang "home.your_short_url"}}</p>
+<div class="long-string monospace-data"><a href="{{$.Link.ShortURL}}">{{$.Link.ShortURL}}</a><button type="button" class="copy-btn" data-js-copy data-copy="{{$.Link.ShortURL}}" aria-label="{{t $.Base.Lang "home.copy_short_url"}}">{{t $.Base.Lang "common.copy"}}</button></div>
+<a href="{{path "/"}}" class="btn btn-secondary">{{t $.Base.Lang "home.create_another"}}</a>
+</div>
+{{else}}
+<form method="POST" action="{{path "/"}}">
+<input type="hidden" name="csrf_token" value="{{$.Base.CSRFToken}}">
+{{if $.Error}}<p class="form-group-error" role="alert">{{$.Error}}</p>{{end}}
+{{if $.OwnerTokenMasked}}
+<div class="form-group"><span class="form-group-label">{{t $.Base.Lang "home.owner_token_label"}}</span><span class="copy-value api-token">{{$.OwnerTokenMasked}}</span><span class="status status-ok">{{t $.Base.Lang "token_page.saved_in_browser"}}</span><a href="{{path "/server/preferences/tokens"}}">{{t $.Base.Lang "header.manage_tokens"}}</a></div>
+{{else}}<p class="form-group-help">{{t $.Base.Lang "home.token_created_note"}}</p>{{end}}
+<div class="form-group"><label for="url">{{t $.Base.Lang "home.url_label"}} <span class="text-muted">{{t $.Base.Lang "form.required_field"}}</span></label><input type="url" id="url" name="url" required aria-required="true" placeholder="{{t $.Base.Lang "home.url_placeholder"}}" value="{{$.Destination}}" class="input" aria-describedby="url-help"><p id="url-help" class="form-group-help">{{t $.Base.Lang "home.url_hint"}}</p></div>
+<div class="form-group"><label for="slug">{{t $.Base.Lang "home.slug_label"}}</label><input type="text" id="slug" name="slug" pattern="[A-Za-z0-9-]{3,20}" minlength="3" maxlength="20" placeholder="{{t $.Base.Lang "home.slug_placeholder"}}" value="{{$.CustomSlug}}" class="input" aria-describedby="slug-help"><p id="slug-help" class="form-group-help">{{t $.Base.Lang "home.slug_hint"}}</p></div>
+<button type="submit" class="btn btn-primary">{{t $.Base.Lang "home.submit"}}</button>
+</form>
+{{end}}
+{{else if .Items}}
+<ul class="hub-list grid">
+{{range .Items}}<li class="hub-item"><a class="hub-link" id="homepage-item-{{$section.ID}}-{{.ID}}" href="{{href .URL}}"><span class="hub-title">{{.Label}}</span><span class="hub-desc">{{.Description}}</span></a></li>{{end}}
+</ul>
+{{end}}
 </section>
 {{end}}
-<section class="section-card" aria-labelledby="home-success-title">
-<h2 class="section-card-title" id="home-success-title">{{t .Base.Lang "home.success"}}</h2>
-<div class="result-row">
-<span class="result-label">{{t .Base.Lang "home.your_short_url"}}</span>
-<div class="long-string monospace-data">
-<a href="{{.Link.ShortURL}}">{{.Link.ShortURL}}</a>
-<button type="button" class="copy-btn" data-copy="{{.Link.ShortURL}}" aria-label="{{t .Base.Lang "home.copy_short_url"}}">
-<span aria-hidden="true">&#128203;</span>
-</button>
-</div>
-</div>
-<a href="{{path "/"}}" class="btn btn-secondary">{{t .Base.Lang "home.create_another"}}</a>
- </section>
-{{else}}
-<section class="section-card" aria-labelledby="home-create-title"><h2 class="section-card-title" id="home-create-title">{{t .Base.Lang "home.submit"}}</h2><form method="POST" action="{{path "/"}}" data-action="create-link-form" novalidate>
-<input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
-{{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
-{{if .OwnerTokenMasked}}
-<div class="form-group token-field-state">
-<span class="form-label">{{t .Base.Lang "home.owner_token_label"}}</span>
-<span class="copy-value api-token">{{.OwnerTokenMasked}}</span>
-<span class="status status-ok">{{t .Base.Lang "token_page.saved_in_browser"}}</span>
-<a href="{{path "/server/preferences/tokens"}}">{{t .Base.Lang "header.manage_tokens"}}</a>
-</div>
-{{else}}
-<p class="field-help">{{t .Base.Lang "home.token_created_note"}}</p>
-{{end}}
-<div class="form-group">
-<label for="url">{{t .Base.Lang "home.url_label"}} <span class="form-required">{{t .Base.Lang "form.required_field"}}</span></label>
-<input type="url" id="url" name="url" required aria-required="true" placeholder="{{t .Base.Lang "home.url_placeholder"}}" value="{{.Destination}}" class="input-field" aria-describedby="url-help">
-<p id="url-help" class="field-help">{{t .Base.Lang "home.url_hint"}}</p>
-</div>
-<div class="form-group">
-<label for="slug">{{t .Base.Lang "home.slug_label"}}</label>
-<input type="text" id="slug" name="slug" pattern="[A-Za-z0-9-]{3,20}" minlength="3" maxlength="20" placeholder="{{t .Base.Lang "home.slug_placeholder"}}" value="{{.CustomSlug}}" class="input-field" aria-describedby="slug-help">
-<p id="slug-help" class="field-help">{{t .Base.Lang "home.slug_hint"}}</p>
-</div>
-<button type="submit" class="btn btn-primary">{{t .Base.Lang "home.submit"}}</button>
-</form></section>
-{{end}}
-</div>
 {{end}}

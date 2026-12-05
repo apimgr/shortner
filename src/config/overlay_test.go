@@ -19,8 +19,8 @@ func TestTorStartupTimeoutDefaultsAndValidation(t *testing.T) {
 	}
 }
 
-func TestApplyI2PEnvHasPriorityOverConfig(t *testing.T) {
-	t.Run("environment true overrides explicit config false", func(t *testing.T) {
+func TestApplyI2PEnvSeedsOnlyFirstRun(t *testing.T) {
+	t.Run("existing explicit config wins", func(t *testing.T) {
 		t.Setenv("I2P_ENABLED", "true")
 		cfg := Default("")
 		cfg.Server.I2P.Enabled = false
@@ -28,23 +28,25 @@ func TestApplyI2PEnvHasPriorityOverConfig(t *testing.T) {
 		if warnings := ApplyI2PEnv(cfg); len(warnings) != 0 {
 			t.Fatalf("ApplyI2PEnv() warnings = %v", warnings)
 		}
-		if !cfg.Server.I2P.Enabled {
-			t.Fatal("I2P_ENABLED=true did not override explicit config false")
+		if cfg.Server.I2P.Enabled {
+			t.Fatal("first-run environment seed overrode explicit configuration")
 		}
 	})
-	t.Run("runtime false disables config true", func(t *testing.T) {
+	t.Run("environment does not rewrite existing config true", func(t *testing.T) {
 		t.Setenv("I2P_ENABLED", "false")
 		cfg := Default("")
 		cfg.Server.I2P.Enabled = true
 		cfg.Server.I2P.EnabledExplicit = true
 		ApplyI2PEnv(cfg)
-		if cfg.Server.I2P.Enabled {
-			t.Fatal("I2P_ENABLED=false did not disable I2P")
+		if !cfg.Server.I2P.Enabled {
+			t.Fatal("init-only environment variable rewrote existing configuration")
 		}
 	})
 	t.Run("environment enables when config is not explicit", func(t *testing.T) {
 		t.Setenv("I2P_ENABLED", "true")
 		cfg := Default("")
+		cfg.firstRun = true
+		cfg.firstRun = true
 		ApplyI2PEnv(cfg)
 		if !cfg.Server.I2P.Enabled {
 			t.Fatal("I2P_ENABLED=true did not enable I2P")

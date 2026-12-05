@@ -1,10 +1,13 @@
-{{define "announcements"}}{{range .Base.Announcements}}<section class="site-banner site-banner-{{.Type}}" role="{{if or (eq .Type "warning") (eq .Type "error")}}alert{{else}}status{{end}}" data-announcement-id="{{.ID}}">
+{{define "public/announcements"}}{{if or .Base.OperatorHeader .Base.Announcements}}<section class="site-banner site-banner-info" role="status" aria-live="polite">
+{{if .Base.OperatorHeader}}<div class="site-banner-text">{{.Base.OperatorHeader}}</div>{{end}}
+{{range .Base.Announcements}}<div class="site-banner-text" data-announcement-id="{{.ID}}">
 {{if .Title}}<strong class="site-banner-title">{{.Title}}</strong>{{end}}
-<span class="site-banner-text">{{.Message}}</span>
+<span>{{.Message}}</span>
 {{if .Dismissible}}<form method="post" action="{{path "/announcements/dismiss"}}" class="site-banner-dismiss">
 <input type="hidden" name="csrf_token" value="{{$.Base.CSRFToken}}">
 <input type="hidden" name="id" value="{{.ID}}">
 <input type="hidden" name="return_to" value="{{$.Base.CurrentPath}}">
 <button type="submit" class="site-banner-close" aria-label="{{t $.Base.Lang "common.close"}}">&times;</button>
 </form>{{end}}
+</div>{{end}}
 </section>{{end}}{{end}}

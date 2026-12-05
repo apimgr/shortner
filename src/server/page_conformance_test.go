@@ -197,7 +197,7 @@ func assertPageCSSConformance(t *testing.T) {
 			t.Errorf("shared stylesheet is missing required layout or drawer selector %q", rule)
 		}
 	}
-	honeypotRule := regexp.MustCompile(`(?s)\.contact-honeypot\s*\{[^}]*position:\s*absolute;[^}]*left:\s*-10000px;[^}]*\}`)
+	honeypotRule := regexp.MustCompile(`(?s)\.contact-honeypot\s*\{[^}]*position:\s*absolute;[^}]*inset-inline-start:\s*-10000px;[^}]*\}`)
 	if !honeypotRule.MatchString(styles) {
 		t.Error("contact honeypot must remain off-screen with absolute positioning")
 	}
@@ -291,7 +291,7 @@ func TestRenderPageFailureWritesFallbackResponse(t *testing.T) {
 	}
 }
 
-func TestOperatorHeaderFragmentIsLastAndLeavesSharedHeaderAlone(t *testing.T) {
+func TestOperatorHeaderFragmentIsRenderedInAnnouncementRegion(t *testing.T) {
 	plain := httptest.NewRecorder()
 	if err := renderPage(plain, http.StatusOK, "home", homePageData{Base: PageData{SiteName: "Shortner", Lang: "en", Dir: "ltr", Theme: "dark", CurrentPath: "/", Title: "Shortner", TitleSeparator: " | ", Robots: "index,follow"}}); err != nil {
 		t.Fatal(err)
@@ -305,17 +305,30 @@ func TestOperatorHeaderFragmentIsLastAndLeavesSharedHeaderAlone(t *testing.T) {
 	fragmentHeader := siteHeaderNode(t, withFragment.Body.String())
 	plainChildren := elementChildren(plainHeader)
 	fragmentChildren := elementChildren(fragmentHeader)
-	if len(fragmentChildren) != len(plainChildren)+1 || !nodeHasClass(fragmentChildren[len(fragmentChildren)-1], "operator-header-content") {
-		t.Fatalf("operator header is not the final header child")
+	if len(fragmentChildren) != len(plainChildren) {
+		t.Fatalf("operator header changed the shared header child count")
 	}
-	fragmentElements := elementChildren(fragmentChildren[len(fragmentChildren)-1])
-	if len(fragmentElements) != 1 || attrValue(fragmentElements[0], "id") != "operator-fragment" {
-		t.Fatal("operator header fragment was not preserved in its final wrapper")
+	fragmentRoot, err := html.Parse(strings.NewReader(withFragment.Body.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []*html.Node
+	collectHTMLNodes(fragmentRoot, &all)
+	fragment := findByID(all, "operator-fragment")
+	if fragment == nil || !hasClassAncestor(fragment, "site-banner") {
+		t.Fatal("operator header fragment was not preserved in the announcement region")
 	}
 	for i := range plainChildren {
 		if plainChildren[i].Data != fragmentChildren[i].Data || attrValue(plainChildren[i], "class") != attrValue(fragmentChildren[i], "class") || attrValue(plainChildren[i], "href") != attrValue(fragmentChildren[i], "href") {
 			t.Fatalf("operator fragment changed shared header child %d", i)
 		}
+	}
+}
+
+func collectHTMLNodes(node *html.Node, nodes *[]*html.Node) {
+	*nodes = append(*nodes, node)
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		collectHTMLNodes(child, nodes)
 	}
 }
 
@@ -568,7 +581,7 @@ func assertHeaderConformance(t *testing.T, nodes []*html.Node, path string) {
 		if child.Type == html.ElementNode && (child.Data != "a" || (attrValue(child, "href") != "/" && attrValue(child, "href") != "/list")) {
 			t.Errorf("%s navigation includes non-section item <%s href=%q>", path, child.Data, attrValue(child, "href"))
 		}
-		if child.Type == html.ElementNode && child.Data == "a" && attrValue(child, "href") == path && attrValue(child, "aria-current") == "page" && nodeHasClass(child, "active") {
+		if child.Type == html.ElementNode && child.Data == "a" && attrValue(child, "href") == path && attrValue(child, "aria-current") == "page" && nodeHasClass(child, "nav-link") {
 			activeFound = true
 		}
 	}
@@ -576,14 +589,21 @@ func assertHeaderConformance(t *testing.T, nodes []*html.Node, path string) {
 		t.Errorf("%s navigation has no active current-page link", path)
 	}
 	themeForm := findDescendantByClass(header, "theme-toggle-form")
-	if !hasDescendantInput(header, "csrf_token") || !hasDescendantInput(header, "theme") || themeForm == nil || attrValue(themeForm, "action") != "/server/preferences" || !strings.EqualFold(attrValue(themeForm, "method"), http.MethodPost) {
+	if path == "/server/preferences" {
+		if themeForm != nil || hasDescendantInput(header, "csrf_token") || hasDescendantInput(header, "theme") {
+			t.Errorf("%s header duplicates the theme form carried by the preferences page", path)
+		}
+	} else if !hasDescendantInput(header, "csrf_token") || !hasDescendantInput(header, "theme") || themeForm == nil || attrValue(themeForm, "action") != "/server/preferences" || !strings.EqualFold(attrValue(themeForm, "method"), http.MethodPost) {
 		t.Errorf("%s header theme switch is not a CSRF-protected POST form", path)
 	}
-	if !nodeHasClass(children[3], "site-header-actions") || findDescendantByClass(header, "theme-button") == nil || findDescendantByClass(header, "site-header-link") == nil {
+	if !nodeHasClass(children[3], "site-header-actions") || (path != "/server/preferences" && findDescendantByClass(header, "theme-button") == nil) || findDescendantByClass(header, "site-header-link") == nil {
 		t.Errorf("%s shared header is missing a required header vocabulary class", path)
 	}
 	if attrValue(findByID(nodes, "nav-toggle"), "type") != "checkbox" || !hasLabelFor(nodes, "nav-toggle") {
 		t.Errorf("%s mobile navigation toggle is not a labeled checkbox", path)
+	}
+	if attrValue(findByID(nodes, "nav-toggle"), "aria-label") == "" || attrValue(findDescendantByClass(header, "nav-toggle"), "aria-label") == "" {
+		t.Errorf("%s navigation checkbox or hamburger label has no accessible name", path)
 	}
 	checkbox := findByID(nodes, "nav-toggle")
 	if checkbox != nil {

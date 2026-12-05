@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -65,8 +67,18 @@ func escapeDSNPath(path string) string {
 // disabled), in which case the plain "sqlite" driver is used with no
 // instrumentation.
 func Open(path string, pool Pool, m *metrics.Metrics, authTokens ...string) (*Store, error) {
+	return OpenAt(path, "", pool, m, authTokens...)
+}
+
+// OpenAt resolves configured SQLite locations against dbDir before opening
+// the file. Remote database URLs are passed through without modification.
+func OpenAt(path, dbDir string, pool Pool, m *metrics.Metrics, authTokens ...string) (*Store, error) {
 	if isWindowsDrivePath(path) {
-		return openAndMigrateSQLite(path, pool, m)
+		resolved, err := resolveSQLiteLocation(path, dbDir)
+		if err != nil {
+			return nil, err
+		}
+		return openAndMigrateSQLite(resolved, pool, m)
 	}
 	u, parseErr := url.Parse(strings.TrimSpace(path))
 	if parseErr != nil {
@@ -74,13 +86,24 @@ func Open(path string, pool Pool, m *metrics.Metrics, authTokens ...string) (*St
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "":
-		return openAndMigrateSQLite(path, pool, m)
+		if u.RawQuery != "" || u.ForceQuery {
+			return nil, errors.New("config: invalid server.database.url: SQLite URL query parameters are not supported")
+		}
+		resolved, err := resolveSQLiteLocation(path, dbDir)
+		if err != nil {
+			return nil, err
+		}
+		return openAndMigrateSQLite(resolved, pool, m)
 	case "sqlite", "sqlite2", "sqlite3", "file":
 		filePath, err := sqlitePath(u)
 		if err != nil {
 			return nil, err
 		}
-		return openAndMigrateSQLite(filePath, pool, m)
+		resolved, err := resolveSQLiteLocation(filePath, dbDir)
+		if err != nil {
+			return nil, err
+		}
+		return openAndMigrateSQLite(resolved, pool, m)
 	case "libsql", "https", "http":
 		var authToken string
 		if len(authTokens) > 0 {
@@ -102,14 +125,53 @@ func Open(path string, pool Pool, m *metrics.Metrics, authTokens ...string) (*St
 	}
 }
 
-// OpenWithCache opens the configured database and attaches an optional local
-// read replica. Cache errors never change the remote database contract.
-func OpenWithCache(path string, pool Pool, m *metrics.Metrics, cachePath string, syncInterval, maxAge time.Duration, offlineMode bool, authTokens ...string) (*Store, error) {
-	return OpenWithCacheRecovery(path, pool, m, cachePath, syncInterval, maxAge, syncInterval, 0, offlineMode, authTokens...)
+// ResolveSQLiteLocation converts a configured SQLite path or file URL to one
+// absolute file path. Relative paths are rooted at dbDir and query options are
+// rejected so the open helper remains the sole owner of SQLite pragmas.
+func ResolveSQLiteLocation(path, dbDir string) (string, error) {
+	if isWindowsDrivePath(path) {
+		return resolveSQLiteLocation(path, dbDir)
+	}
+	u, err := url.Parse(strings.TrimSpace(path))
+	if err != nil {
+		return "", errors.New("config: invalid server.database.url")
+	}
+	if u.Scheme == "" {
+		if u.RawQuery != "" || u.ForceQuery {
+			return "", errors.New("config: invalid server.database.url: SQLite URL query parameters are not supported")
+		}
+		return resolveSQLiteLocation(path, dbDir)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "file", "sqlite", "sqlite2", "sqlite3":
+		filePath, err := sqlitePath(u)
+		if err != nil {
+			return "", err
+		}
+		return resolveSQLiteLocation(filePath, dbDir)
+	default:
+		return "", errors.New("config: invalid server.database.url: unsupported SQLite URL")
+	}
+}
+
+// OpenWithCache opens the configured remote database and attaches its local
+// SQLite mirror. Cache errors never change the remote database contract.
+func OpenWithCache(path string, pool Pool, m *metrics.Metrics, cachePath string, syncInterval, maxAge time.Duration, authTokens ...string) (*Store, error) {
+	return OpenWithCacheRecovery(path, pool, m, cachePath, syncInterval, maxAge, syncInterval, 0, authTokens...)
 }
 
 // OpenWithCacheRecovery also configures maintenance recovery cadence and cap.
-func OpenWithCacheRecovery(path string, pool Pool, m *metrics.Metrics, cachePath string, syncInterval, maxAge, retryInterval time.Duration, maxAttempts int, offlineMode bool, authTokens ...string) (*Store, error) {
+func OpenWithCacheRecovery(path string, pool Pool, m *metrics.Metrics, cachePath string, syncInterval, maxAge, retryInterval time.Duration, maxAttempts int, authTokens ...string) (*Store, error) {
+	return openWithCacheRecovery(path, pool, m, cachePath, syncInterval, maxAge, retryInterval, maxAttempts, nil, authTokens...)
+}
+
+// OpenWithCacheRecoveryKey configures an encrypted local mirror for remote
+// libSQL, including the key used to protect mirrored app_secrets rows.
+func OpenWithCacheRecoveryKey(path string, pool Pool, m *metrics.Metrics, cachePath string, syncInterval, maxAge, retryInterval time.Duration, maxAttempts int, mirrorKey []byte, authTokens ...string) (*Store, error) {
+	return openWithCacheRecovery(path, pool, m, cachePath, syncInterval, maxAge, retryInterval, maxAttempts, mirrorKey, authTokens...)
+}
+
+func openWithCacheRecovery(path string, pool Pool, m *metrics.Metrics, cachePath string, syncInterval, maxAge, retryInterval time.Duration, maxAttempts int, mirrorKey []byte, authTokens ...string) (*Store, error) {
 	u, err := url.Parse(strings.TrimSpace(path))
 	if err != nil {
 		return nil, errors.New("db: invalid database connection string")
@@ -138,6 +200,9 @@ func OpenWithCacheRecovery(path string, pool Pool, m *metrics.Metrics, cachePath
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		cacheErr = prepareCache(ctx, local)
+		if cacheErr == nil {
+			cacheErr = prepareMirrorJournal(ctx, local)
+		}
 		cancel()
 		if cacheErr != nil {
 			_ = local.Close()
@@ -151,8 +216,8 @@ func OpenWithCacheRecovery(path string, pool Pool, m *metrics.Metrics, cachePath
 		var tableCount int
 		var oldestSync int64
 		cacheErr = local.r.QueryRow(`SELECT COUNT(*), COALESCE(MIN(synced_at),0) FROM cache_meta WHERE table_name IN (`+placeholders+`)`, args...).Scan(&tableCount, &oldestSync)
-		usable := cacheErr == nil && tableCount == len(cacheTables) && oldestSync > 0 && offlineMode
-		c := &readCache{db: local.r, writer: local.w, maxAge: maxAge, retryInterval: retryInterval, maxAttempts: uint64(maxAttempts), stop: make(chan struct{}), done: make(chan struct{}), openRemote: openRemote, offlineMode: offlineMode}
+		usable := cacheErr == nil && tableCount == len(cacheTables) && oldestSync > 0
+		c := &readCache{db: local.r, writer: local.w, maxAge: maxAge, retryInterval: retryInterval, maxAttempts: uint64(maxAttempts), stop: make(chan struct{}), done: make(chan struct{}), openRemote: openRemote, mirrorKey: append([]byte(nil), mirrorKey...)}
 		if cacheErr == nil && tableCount == len(cacheTables) && oldestSync > 0 {
 			c.lastSync.Store(time.Unix(oldestSync, 0).UnixNano())
 		}
@@ -161,12 +226,12 @@ func OpenWithCacheRecovery(path string, pool Pool, m *metrics.Metrics, cachePath
 		c.remoteUnavailable.Store(true)
 		c.offlineSince.Store(time.Now().UTC().Unix())
 		c.recoveryPending.Store(true)
-		store = &Store{w: local.w, r: local.r, readOnly: true, cache: c}
+		store = &Store{w: local.w, r: local.r, readOnly: !usable, cache: c}
 		c.root = store
 		go c.loop(nil, syncInterval)
 		return store, nil
 	}
-	if err := attachReadCache(store, cachePath, syncInterval, maxAge, retryInterval, maxAttempts, offlineMode, openRemote); err != nil {
+	if err := attachReadCache(store, cachePath, syncInterval, maxAge, retryInterval, maxAttempts, mirrorKey, openRemote); err != nil {
 		_ = store.Close()
 		return nil, errors.New("db: local SQLite cache initialization failed")
 	}
@@ -234,6 +299,9 @@ func openAndMigrateSQLite(path string, pool Pool, m *metrics.Metrics) (*Store, e
 }
 
 func sqlitePath(u *url.URL) (string, error) {
+	if u.RawQuery != "" || u.ForceQuery {
+		return "", errors.New("config: invalid server.database.url: SQLite URL query parameters are not supported")
+	}
 	value := u.Path
 	if value == "" {
 		value = u.Opaque
@@ -255,6 +323,27 @@ func sqlitePath(u *url.URL) (string, error) {
 		return "", errors.New("db: invalid SQLite file URL")
 	}
 	return decoded, nil
+}
+
+func resolveSQLiteLocation(path, dbDir string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("config: invalid server.database.url: SQLite path is empty")
+	}
+	if !filepath.IsAbs(path) {
+		if dbDir == "" {
+			var err error
+			dbDir, err = os.Getwd()
+			if err != nil {
+				return "", errors.New("config: resolve server.database.url: working directory is unavailable")
+			}
+		}
+		path = filepath.Join(dbDir, path)
+	}
+	resolved, err := filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return "", errors.New("config: resolve server.database.url: invalid SQLite path")
+	}
+	return resolved, nil
 }
 
 func isWindowsDrivePath(path string) bool {

@@ -88,6 +88,9 @@ type deps struct {
 	i18n config.I18N
 }
 
+const csrfCookieName = "csrf_token"
+const csrfHeaderName = "X-CSRF-Token"
+
 func (d *deps) currentConfig() *config.Config {
 	if d.runtimeConfig != nil {
 		if current := d.runtimeConfig.load(nil); current != nil && current.Config != nil {
@@ -162,6 +165,20 @@ func databaseMaintenanceMiddleware(store *db.Store) func(http.Handler) http.Hand
 			offline := store != nil && store.Offline()
 			if (!schemaFailed && !offline) || maintenanceHealthPath(r.URL.Path) || maintenanceStaticPath(r.URL.Path) {
 				next.ServeHTTP(w, r)
+				return
+			}
+			if store != nil && store.Syncing() && r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Retry-After", "5")
+				w.Header().Set("X-Maintenance-Mode", "true")
+				w.Header().Set("X-Maintenance-Reason", "database_sync")
+				if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+					w.Header().Set("Content-Type", "application/json")
+					apperr.SendError(w, apperr.New(apperr.CodeMaintenance).WithDetails(map[string]any{"reason": "database_sync"}))
+					return
+				}
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte("Server is synchronizing the database mirror. Retry shortly.\n"))
 				return
 			}
 			if !schemaFailed && store.CacheUsable() && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !maintenanceSecretPath(r.URL.Path) {
@@ -313,23 +330,14 @@ func (d *deps) csrfMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
-		cookieName := d.csrf.CookieName
-		if cookieName == "" {
-			cookieName = "csrf_token"
-		}
-		headerName := d.csrf.HeaderName
-		if headerName == "" {
-			headerName = "X-CSRF-Token"
-		}
-
-		cookie, err := r.Cookie(cookieName)
+		cookie, err := r.Cookie(csrfCookieName)
 		if err != nil || cookie.Value == "" {
 			d.logCSRFFailure(r, "missing cookie")
 			sendError(w, r, apperr.New(apperr.CodeCSRFFailed))
 			return
 		}
 
-		submitted := r.Header.Get(headerName)
+		submitted := r.Header.Get(csrfHeaderName)
 		if submitted == "" {
 			submitted = r.FormValue("csrf_token")
 		}
@@ -359,12 +367,8 @@ func ensureCSRFCookie(w http.ResponseWriter, r *http.Request, csrf config.CSRF, 
 	if requestWasHEAD(r) {
 		return
 	}
-	cookieName := csrf.CookieName
-	if cookieName == "" {
-		cookieName = "csrf_token"
-	}
 	current, _ := keys.CSRFKeys()
-	if cookie, err := r.Cookie(cookieName); err == nil && validCSRFCookie(cookie.Value, ownerCookieValue(r), keys) {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil && validCSRFCookie(cookie.Value, ownerCookieValue(r), keys) {
 		return
 	}
 	if len(current) == 0 {
@@ -382,7 +386,7 @@ func ensureCSRFCookie(w http.ResponseWriter, r *http.Request, csrf config.CSRF, 
 	// request itself is plain http://.
 	secure := csrf.Secure == "true" || (csrf.Secure == "auto" && (r.TLS != nil || resolver.IsOverlay(r)))
 	issued := &http.Cookie{
-		Name:     cookieName,
+		Name:     csrfCookieName,
 		Value:    token,
 		Path:     "/",
 		SameSite: http.SameSiteStrictMode,
@@ -393,7 +397,7 @@ func ensureCSRFCookie(w http.ResponseWriter, r *http.Request, csrf config.CSRF, 
 	cookies := r.Cookies()
 	r.Header.Del("Cookie")
 	for _, cookie := range cookies {
-		if cookie.Name != cookieName {
+		if cookie.Name != csrfCookieName {
 			r.AddCookie(cookie)
 		}
 	}
@@ -765,13 +769,13 @@ func (d *deps) authMiddleware(next http.Handler) http.Handler {
 }
 
 type authResponseBuffer struct {
-	destination http.ResponseWriter
-	header      http.Header
-	status      int
-	body        bytes.Buffer
-	started     time.Time
-	maxBytes    int
-	passthrough bool
+	destination         http.ResponseWriter
+	header              http.Header
+	status              int
+	body                bytes.Buffer
+	started             time.Time
+	maxBytes            int
+	passthrough         bool
 	padUnauthorizedOnly bool
 }
 

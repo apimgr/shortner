@@ -22,7 +22,9 @@ if ! __have_cmd docker; then
 fi
 
 docs_image="${SHORTNER_MKDOCS_IMAGE:-squidfunk/mkdocs-material:latest}"
-container_name="$project_name-docs-$(__random_suffix)"
+container_name="$project_name-$(__random_suffix)"
+network_name="$project_name-docs-$(__random_suffix)"
+network_created=0
 test_dir=""
 
 __cleanup() {
@@ -35,6 +37,12 @@ __cleanup() {
       cleanup_failed=1
     elif docker container inspect "$container_name" >/dev/null 2>&1 && ! docker rm "$container_name" >/dev/null; then
       printf 'ERROR: could not remove documentation container %s\n' "$container_name" >&2
+      cleanup_failed=1
+    fi
+  fi
+  if [ "$network_created" -eq 1 ] && docker network inspect "$network_name" >/dev/null 2>&1; then
+    if ! docker network rm "$network_name" >/dev/null; then
+      printf 'ERROR: could not remove documentation network %s\n' "$network_name" >&2
       cleanup_failed=1
     fi
   fi
@@ -52,9 +60,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 test_dir="$(__make_temp_dir)"
+__docker network create --driver bridge "$network_name" >/dev/null
+network_created=1
 printf 'Building documentation strictly with %s.\n' "$docs_image"
 __docker run --rm --no-healthcheck \
   --name "$container_name" \
+  --network "$network_name" \
+  --memory="${DOCKER_MEM:-8g}" --cpus="${DOCKER_CPUS:-2}" --cpu-shares="${DOCKER_CPU_SHARES:-256}" \
   -v "$project_dir:/docs:ro" \
   -v "$test_dir:/build" \
   -w /docs \

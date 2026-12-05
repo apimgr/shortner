@@ -300,95 +300,126 @@ func redisOptions(cfg RedisOptions) (*redis.Options, error) {
 	var opts *redis.Options
 	if strings.TrimSpace(cfg.URL) != "" {
 		u, err := url.Parse(strings.TrimSpace(cfg.URL))
-		if err != nil || u.Host == "" || u.User == nil && strings.Contains(u.String(), "@") {
-			return nil, errors.New("cache: invalid connection URL")
-		}
-		scheme := strings.ToLower(u.Scheme)
-		switch scheme {
-		case "valkey":
-			u.Scheme = "redis"
-		case "valkeys":
-			u.Scheme = "rediss"
-		case "redis", "rediss":
-		default:
-			return nil, errors.New("cache: unsupported connection URL scheme")
-		}
-		query := u.Query()
-		var queryPassword string
-		for key, values := range query {
-			if len(values) == 0 {
-				continue
-			}
-			switch strings.ToLower(key) {
-			case "password", "pwd", "token", "authtoken":
-				queryPassword = values[0]
-				query.Del(key)
-			}
-		}
-		if value := query.Get("tls"); value != "" {
-			parsed, err := config.ParseBool(value, false)
-			if err != nil {
-				return nil, errors.New("cache: invalid TLS option")
-			}
-			cfg.TLS = parsed
-			query.Del("tls")
-		}
-		if value := query.Get("tls_skip_verify"); value != "" {
-			parsed, err := config.ParseBool(value, false)
-			if err != nil {
-				return nil, errors.New("cache: invalid TLS verification option")
-			}
-			cfg.TLSSkipVerify = parsed
-			query.Del("tls_skip_verify")
-		}
-		if value := query.Get("sslmode"); value != "" {
-			switch strings.ToLower(value) {
-			case "disable":
-				cfg.TLS = false
-			case "require":
-				cfg.TLS = true
-				cfg.TLSSkipVerify = true
-			case "verify-full":
-				cfg.TLS = true
-				cfg.TLSSkipVerify = false
-			default:
-				return nil, errors.New("cache: invalid TLS mode")
-			}
-			query.Del("sslmode")
-		}
-		if value := query.Get("encrypt"); value != "" {
-			parsed, err := config.ParseBool(value, false)
-			if err != nil {
-				return nil, errors.New("cache: invalid TLS option")
-			}
-			cfg.TLS = parsed
-			query.Del("encrypt")
-		}
-		u.RawQuery = query.Encode()
-		urlUsername, urlPassword := "", ""
-		if u.User != nil {
-			urlUsername = u.User.Username()
-			password, hasPassword := u.User.Password()
-			if !hasPassword {
-				password, urlUsername = urlUsername, ""
-			}
-			urlPassword = password
-		}
-		if queryPassword != "" {
-			urlPassword = queryPassword
-		}
-		if urlUsername != "" || urlPassword != "" {
-			u.User = url.UserPassword(urlUsername, urlPassword)
-		} else {
-			u.User = nil
-		}
-		parsed, err := redis.ParseURL(u.String())
 		if err != nil {
 			return nil, errors.New("cache: invalid connection URL")
 		}
-		opts = parsed
-		if scheme == "rediss" || scheme == "valkeys" {
-			cfg.TLS = true
+		scheme := strings.ToLower(u.Scheme)
+		if scheme == "unix" {
+			if !config.ValidUnixCacheURL(cfg.URL) || cfg.TLS || cfg.TLSCA != "" || cfg.TLSCert != "" || cfg.TLSKey != "" {
+				return nil, errors.New("cache: invalid Unix socket URL")
+			}
+			query := u.Query()
+			database := 0
+			if value := query.Get("db"); value != "" {
+				database, err = strconv.Atoi(value)
+				if err != nil || database < 0 {
+					return nil, errors.New("cache: invalid Unix socket database")
+				}
+			}
+			password := ""
+			if u.User != nil {
+				password, _ = u.User.Password()
+			}
+			for key, values := range query {
+				if len(values) == 0 {
+					continue
+				}
+				switch strings.ToLower(key) {
+				case "password", "pwd", "token", "authtoken":
+					password = values[0]
+				}
+			}
+			opts = &redis.Options{Network: "unix", Addr: u.Path, Password: password, DB: database}
+		} else {
+			if u.Host == "" || u.User == nil && strings.Contains(u.String(), "@") {
+				return nil, errors.New("cache: invalid connection URL")
+			}
+			switch scheme {
+			case "valkey":
+				u.Scheme = "redis"
+			case "valkeys":
+				u.Scheme = "rediss"
+			case "redis", "rediss":
+			default:
+				return nil, errors.New("cache: unsupported connection URL scheme")
+			}
+			query := u.Query()
+			var queryPassword string
+			for key, values := range query {
+				if len(values) == 0 {
+					continue
+				}
+				switch strings.ToLower(key) {
+				case "password", "pwd", "token", "authtoken":
+					queryPassword = values[0]
+					query.Del(key)
+				}
+			}
+			if value := query.Get("tls"); value != "" {
+				parsed, err := config.ParseBool(value, false)
+				if err != nil {
+					return nil, errors.New("cache: invalid TLS option")
+				}
+				cfg.TLS = parsed
+				query.Del("tls")
+			}
+			if value := query.Get("tls_skip_verify"); value != "" {
+				parsed, err := config.ParseBool(value, false)
+				if err != nil {
+					return nil, errors.New("cache: invalid TLS verification option")
+				}
+				cfg.TLSSkipVerify = parsed
+				query.Del("tls_skip_verify")
+			}
+			if value := query.Get("sslmode"); value != "" {
+				switch strings.ToLower(value) {
+				case "disable":
+					cfg.TLS = false
+				case "require":
+					cfg.TLS = true
+					cfg.TLSSkipVerify = true
+				case "verify-full":
+					cfg.TLS = true
+					cfg.TLSSkipVerify = false
+				default:
+					return nil, errors.New("cache: invalid TLS mode")
+				}
+				query.Del("sslmode")
+			}
+			if value := query.Get("encrypt"); value != "" {
+				parsed, err := config.ParseBool(value, false)
+				if err != nil {
+					return nil, errors.New("cache: invalid TLS option")
+				}
+				cfg.TLS = parsed
+				query.Del("encrypt")
+			}
+			u.RawQuery = query.Encode()
+			urlUsername, urlPassword := "", ""
+			if u.User != nil {
+				urlUsername = u.User.Username()
+				password, hasPassword := u.User.Password()
+				if !hasPassword {
+					password, urlUsername = urlUsername, ""
+				}
+				urlPassword = password
+			}
+			if queryPassword != "" {
+				urlPassword = queryPassword
+			}
+			if urlUsername != "" || urlPassword != "" {
+				u.User = url.UserPassword(urlUsername, urlPassword)
+			} else {
+				u.User = nil
+			}
+			parsed, err := redis.ParseURL(u.String())
+			if err != nil {
+				return nil, errors.New("cache: invalid connection URL")
+			}
+			opts = parsed
+			if scheme == "rediss" || scheme == "valkeys" {
+				cfg.TLS = true
+			}
 		}
 	} else {
 		if cfg.Host == "" {

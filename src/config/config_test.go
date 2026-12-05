@@ -108,12 +108,33 @@ func TestDefault(t *testing.T) {
 	if cfg.Server.Token != "" {
 		t.Errorf("Token = %q, want empty", cfg.Server.Token)
 	}
-	if !reflect.DeepEqual(cfg.Server.Contact.Antispam, ContactAntispam{
+	if !reflect.DeepEqual(cfg.Server.Pages.Contact.Antispam, ContactAntispam{
 		Honeypot: true, MinFillSeconds: 3, MaxAgeSeconds: 43200, ReviewMinSeconds: 2, ReviewMaxSeconds: 900,
 		PerIP: 5, PerEmail: 3, Global: 60, Window: "1h",
 		MaxLinks: 10, RejectMarkup: true, Strikes: 3, BanHours: 24, DuplicateWindowHours: 24,
 	}) {
-		t.Errorf("Contact.Antispam = %+v, want spec defaults", cfg.Server.Contact.Antispam)
+		t.Errorf("Pages.Contact.Antispam = %+v, want spec defaults", cfg.Server.Pages.Contact.Antispam)
+	}
+}
+
+func TestFirstRunSaveCreatesBaseConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yml")
+	cfg, err := Load(path, filepath.Join(filepath.Dir(path), "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.FirstRun() {
+		t.Fatal("missing server.yml was not recognized as first run")
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save() first-run config: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "server:") {
+		t.Fatalf("first-run server.yml does not contain the base server settings: %s", data)
 	}
 }
 
@@ -175,12 +196,9 @@ func TestValidateLetsEncryptSettings(t *testing.T) {
 	}
 }
 
-func TestDatabaseCacheDefaultsDisabled(t *testing.T) {
+func TestDatabaseCacheDefaults(t *testing.T) {
 	cfg := Default("server.db")
-	if cfg.Server.Database.Cache.Enabled {
-		t.Fatal("database cache must be disabled by default")
-	}
-	if cfg.Server.Database.Cache.SyncInterval != "30s" || !cfg.Server.Database.Cache.OfflineMode || cfg.Server.Database.Cache.MaxAge != "1h" {
+	if cfg.Server.Database.Cache.SyncInterval != "30s" || cfg.Server.Database.Cache.MaxAge != "1h" {
 		t.Fatalf("cache defaults = %#v", cfg.Server.Database.Cache)
 	}
 }
@@ -288,8 +306,8 @@ func TestLoadMissingFileReturnsDefault(t *testing.T) {
 		t.Fatalf("Load() error = %v, want nil", err)
 	}
 	want := Default("/db/path")
-	if !reflect.DeepEqual(cfg, want) {
-		t.Errorf("Load() = %+v, want default %+v", cfg, want)
+	if cfg.Server.Port != want.Server.Port || cfg.Server.Database.URL != want.Server.Database.URL || !cfg.FirstRun() {
+		t.Errorf("Load() = port %q database %q first-run %v; want defaults and first-run initialization", cfg.Server.Port, cfg.Server.Database.URL, cfg.FirstRun())
 	}
 }
 
@@ -319,20 +337,23 @@ func TestLoadParsesExistingFile(t *testing.T) {
 	}
 }
 
-func TestLoadAllowsDisablingDatabaseCacheOfflineMode(t *testing.T) {
+func TestLoadDropsRemovedDatabaseCacheToggles(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yml")
-	content := "server:\n  database:\n    cache:\n      offline_mode: false\n"
+	content := "server:\n  database:\n    cache:\n      enabled: false\n      offline_mode: false\n      sync_interval: 1m\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := migrateLegacyKeysInPlace(path); err != nil {
+		t.Fatalf("migrateLegacyKeysInPlace() error = %v", err)
 	}
 
 	cfg, err := Load(path, "/unused")
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.Server.Database.Cache.OfflineMode {
-		t.Fatal("explicit offline_mode: false was replaced by the default")
+	if cfg.Server.Database.Cache.SyncInterval != "1m" {
+		t.Fatalf("sync_interval = %q, want preserved 1m", cfg.Server.Database.Cache.SyncInterval)
 	}
 }
 
@@ -362,23 +383,16 @@ func TestMigrateAreaFilesPreservesValuesAndIsIdempotent(t *testing.T) {
 	if err := MigrateAreaFiles(path); err != nil {
 		t.Fatal(err)
 	}
-	for file, contains := range map[string]string{
-		"server.yml":          "address: 127.0.0.1",
-		"yaml.d/branding.yml": "title: Example",
-		"yaml.d/web.yml":      "robots:",
-	} {
-		data, err := os.ReadFile(filepath.Join(dir, file))
-		if err != nil || !strings.Contains(string(data), contains) {
-			t.Fatalf("%s = %q, err %v; want %q", file, data, err, contains)
-		}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "address: 127.0.0.1") || !strings.Contains(string(data), "title: Example") {
+		t.Fatalf("server.yml = %q, err %v; expected settings to remain in place", data, err)
 	}
 	serverData, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(serverData), "driver: libsql") || !strings.Contains(string(serverData), "url: https://db.example") {
 		t.Fatalf("server.yml database migration = %q, err %v", serverData, err)
 	}
-	backup, err := os.ReadFile(path + ".bak")
-	if err != nil || string(backup) != legacy {
-		t.Fatalf("backup = %q, err %v; want original", backup, err)
+	if _, err := os.Stat(filepath.Join(dir, "server.d")); !os.IsNotExist(err) {
+		t.Fatalf("migration unexpectedly created server.d: %v", err)
 	}
 	first, err := os.ReadFile(path)
 	if err != nil {
@@ -404,20 +418,20 @@ func TestMigrateAreaFilesKeepsDropInPathPrecedence(t *testing.T) {
 	if err := os.WriteFile(path, []byte(base), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dropIn := filepath.Join(dir, "yaml.d", "50-custom.yml")
-	if err := os.WriteFile(dropIn, []byte(override), 0o600); err != nil {
+	legacyDropIn := filepath.Join(dir, "yaml.d", "50-custom.yml")
+	if err := os.WriteFile(legacyDropIn, []byte(override), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := MigrateAreaFiles(path); err != nil {
 		t.Fatal(err)
 	}
+	dropIn := filepath.Join(dir, "server.d", "50-custom.yml")
 	currentOverride, err := os.ReadFile(dropIn)
 	if err != nil || string(currentOverride) != override {
 		t.Fatal("migration changed the overriding drop-in")
 	}
-	area, err := os.ReadFile(filepath.Join(dir, "yaml.d", "branding.yml"))
-	if err != nil || strings.Contains(string(area), "Drop-in title") || !strings.Contains(string(area), "Base description") {
-		t.Fatal("area migration did not move only non-overridden base values")
+	if _, err := os.Stat(filepath.Join(dir, "server.d", "50-custom.yml")); err != nil {
+		t.Fatalf("legacy drop-in directory was not renamed: %v", err)
 	}
 	cfg, err := Load(path, "/unused")
 	if err != nil || cfg.Server.Branding.Title != "Drop-in title" || cfg.Server.Branding.Description != "Base description" {
@@ -434,9 +448,12 @@ func TestMigrateTopLevelCLISettingsToMaintenanceArea(t *testing.T) {
 	if err := MigrateAreaFiles(path); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "yaml.d", "maintenance.yml"))
+	data, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(data), "cli:") || !strings.Contains(string(data), "require_auth: true") {
-		t.Fatalf("maintenance.yml = %q, err %v", data, err)
+		t.Fatalf("server.yml = %q, err %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "server.d")); !os.IsNotExist(err) {
+		t.Fatalf("migration unexpectedly created server.d: %v", err)
 	}
 	cfg, err := Load(path, "")
 	if err != nil {
@@ -457,17 +474,34 @@ func TestMigrateAreaFilesRenamesLegacyKeys(t *testing.T) {
 	if err := MigrateAreaFiles(path); err != nil {
 		t.Fatal(err)
 	}
-	branding, err := os.ReadFile(filepath.Join(dir, "yaml.d", "branding.yml"))
-	if err != nil || !strings.Contains(string(branding), "Legacy title") || !strings.Contains(string(branding), "Legacy about") || !strings.Contains(string(branding), "old.ico") {
-		t.Fatalf("branding migration = %q, err %v", branding, err)
+	migrated, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(migrated), "branding:") || !strings.Contains(string(migrated), "geoip_update:") || !strings.Contains(string(migrated), "@daily") {
+		t.Fatalf("in-place migration = %q, err %v", migrated, err)
 	}
-	logs, err := os.ReadFile(filepath.Join(dir, "yaml.d", "logs.yml"))
-	if err != nil || !strings.Contains(string(logs), "level: debug") {
-		t.Fatalf("logs migration = %q, err %v", logs, err)
+}
+
+func TestMigrateRemovedConfigurationKeysInPlace(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	legacy := "server:\n  backup:\n    disk_threshold: 80\n  compliance:\n    enabled: true\n  contact:\n    antispam:\n      strikes: 5\n  csrf:\n    cookie_name: old_csrf\n    header_name: X-Old-CSRF\n    token_length: 16\n  restore:\n    max_file_size: 1G\n    max_ratio: 20\nweb:\n  well_known:\n    webfinger:\n      enabled: true\n"
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	maintenance, err := os.ReadFile(filepath.Join(dir, "yaml.d", "maintenance.yml"))
-	if err != nil || !strings.Contains(string(maintenance), "geoip_update:") || !strings.Contains(string(maintenance), "@daily") {
-		t.Fatalf("maintenance migration = %q, err %v", maintenance, err)
+	if err := MigrateAreaFiles(path); err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(migrated)
+	for _, removed := range []string{"disk_threshold: 80", "enabled: true", "cookie_name: old_csrf", "header_name: X-Old-CSRF", "token_length: 16", "max_file_size: 1G", "max_ratio: 20", "well_known:"} {
+		if strings.Contains(text, removed) {
+			t.Errorf("legacy key %q remains after migration: %s", removed, text)
+		}
+	}
+	if !strings.Contains(text, "pages:") || !strings.Contains(text, "antispam:") || !strings.Contains(text, "strikes: 5") {
+		t.Errorf("contact antispam was not moved to its canonical location: %s", text)
 	}
 }
 
@@ -512,7 +546,7 @@ func TestLegacyAppSecretMigrationIsLossless(t *testing.T) {
 	if err != nil || len(remaining) != 0 {
 		t.Fatalf("legacy secrets remain: %v, err %v", remaining, err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "yaml.d", "security.yml.bak")); err != nil {
+	if _, err := os.Stat(path + ".bak"); err != nil {
 		t.Fatalf("migration backup missing: %v", err)
 	}
 }
@@ -796,6 +830,7 @@ func TestApplyConnectionEnvironmentPrecedenceAndSchemes(t *testing.T) {
 	t.Setenv("DATABASE_DRIVER", "sqlite")
 	t.Setenv("CACHE_URL", "rediss://:secret@cache.example.test:6379/0")
 	cfg := Default("/tmp/server.db")
+	cfg.firstRun = true
 	warnings := ApplyConnectionEnvironment(cfg)
 	if cfg.Server.Database.URL != "libsql://user:secret@db.example.test?authToken=token" || cfg.Server.Database.Driver != "libsql" {
 		t.Fatalf("database env override = %#v", cfg.Server.Database)
@@ -813,9 +848,6 @@ func TestConnectionEnvironmentSeedsOnlyUnsetConnections(t *testing.T) {
 	t.Setenv("CACHE_URL", "valkey://cache.example.test:6379/0")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yml")
-	if err := os.WriteFile(path, []byte("server:\n  port: '8091'\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 
 	cfg, err := Load(path, filepath.Join(dir, "server.db"))
 	if err != nil {
@@ -861,7 +893,7 @@ func TestConnectionEnvironmentSeedsOnlyUnsetConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	warnings = ApplyConnectionEnvironment(cfg)
-	if cfg.Server.Database.URL != "libsql://saved.example.test" || len(warnings) != 1 || warnings[0] != "DATABASE_URL differs from the saved database connection and was ignored" {
+	if cfg.Server.Database.URL != "libsql://saved.example.test" || len(warnings) != 2 || warnings[0] != "DATABASE_URL differs from the saved database connection and was ignored" || warnings[1] != "CACHE_URL differs from the saved cache connection and was ignored" {
 		t.Fatalf("saved database URL precedence = %q, warnings %q", cfg.Server.Database.URL, warnings)
 	}
 }
@@ -1019,12 +1051,12 @@ func TestSaveI2PEnabledPrecedence(t *testing.T) {
 	}
 }
 
-func TestBrandingDropInAndGeneratedServerConfig(t *testing.T) {
+func TestSaveKeepsSettingsInBaseAndDropInWins(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yml")
 	cfg := Default("/db")
-	cfg.Server.Branding.Title = "must live in branding.yml"
-	cfg.Server.SEO.Keywords = []string{"must", "live", "in", "branding"}
+	cfg.Server.Branding.Title = "saved in server.yml"
+	cfg.Server.SEO.Keywords = []string{"short links", "privacy"}
 	cfg.Server.SEO.Sitemap.MaxURLs = 123
 	cfg.Web.UI.Theme = "light"
 	if err := Save(path, cfg); err != nil {
@@ -1034,21 +1066,21 @@ func TestBrandingDropInAndGeneratedServerConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{"branding:", "keywords:", "theme: light"} {
-		if strings.Contains(string(serverData), forbidden) {
-			t.Errorf("generated server.yml contains branding setting %q", forbidden)
+	for _, expected := range []string{"branding:", "keywords:", "theme: light", "max_urls: 123"} {
+		if !strings.Contains(string(serverData), expected) {
+			t.Errorf("server.yml is missing setting %q", expected)
 		}
 	}
-	if strings.Contains(string(serverData), "max_urls: 123") {
-		t.Fatal("server.yml contains a setting assigned to the branding area file")
-	}
 	branding := "server:\n  branding:\n    title: Operator Title\n    description: Operator description\n  seo:\n    keywords: [short links]\n    sitemap:\n      max_urls: 123\nweb:\n  ui:\n    theme: light\n"
-	if err := os.WriteFile(filepath.Join(dir, "yaml.d", "branding.yml"), []byte(branding), 0o600); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "server.d"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	brandingData, err := os.ReadFile(filepath.Join(dir, "yaml.d", "branding.yml"))
+	if err := os.WriteFile(filepath.Join(dir, "server.d", "branding.yml"), []byte(branding), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	brandingData, err := os.ReadFile(filepath.Join(dir, "server.d", "branding.yml"))
 	if err != nil || !strings.Contains(string(brandingData), "max_urls: 123") {
-		t.Fatalf("branding.yml = %q, err %v; want SEO endpoint settings", brandingData, err)
+		t.Fatalf("drop-in = %q, err %v; want SEO endpoint settings", brandingData, err)
 	}
 	reloaded, err := Load(path, "/db")
 	if err != nil {
@@ -1494,9 +1526,6 @@ func TestIsFalsy(t *testing.T) {
 
 func TestDefaultPrivacyDisclosureMatchesSpec(t *testing.T) {
 	privacy := Default("").Server.Privacy
-	if !privacy.HashReportIPs {
-		t.Fatal("hash_report_ips default = false, want true")
-	}
 	if !privacy.Consent.ShowUntilAcknowledged || !privacy.Consent.ShowPreferences || privacy.Consent.Policy.Version != "1" {
 		t.Fatal("privacy consent defaults do not match the specification")
 	}
@@ -1536,15 +1565,13 @@ func TestSaveRejectsInvalidPrivacySettings(t *testing.T) {
 	}
 }
 
-func TestLoadPrivacyReportIPHashSettingAndInvalidFallback(t *testing.T) {
+func TestLoadPrivacyBooleanSettings(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		key   string
 		value string
 		want  bool
 	}{
-		{name: "explicit false", key: "hash_report_ips", value: "false", want: false},
-		{name: "invalid value uses default", key: "hash_report_ips", value: `"false"`, want: true},
 		{name: "invalid analytics boolean uses default", key: "cookies.analytics.enabled", value: `"false"`, want: true},
 		{name: "essential cookie cannot be disabled", key: "cookies.essential.enabled", value: "false", want: true},
 	} {
@@ -1572,10 +1599,7 @@ func TestLoadPrivacyReportIPHashSettingAndInvalidFallback(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load() error = %v", err)
 			}
-			got := cfg.Server.Privacy.HashReportIPs
-			if test.key == "cookies.analytics.enabled" {
-				got = cfg.Server.Privacy.Cookies.Analytics.Enabled
-			}
+			got := cfg.Server.Privacy.Cookies.Analytics.Enabled
 			if test.key == "cookies.essential.enabled" {
 				got = cfg.Server.Privacy.Cookies.Essential.Enabled
 			}

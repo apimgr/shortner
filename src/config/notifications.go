@@ -48,10 +48,9 @@ type NotificationsWebUI struct {
 }
 
 // EmailNotifications holds `server.notifications.email`.
-//
 type EmailNotifications struct {
-	SMTP    SMTP      `yaml:"smtp"`
-	From    EmailFrom `yaml:"from"`
+	SMTP SMTP      `yaml:"smtp"`
+	From EmailFrom `yaml:"from"`
 	// ReplyTo backs the `{notification_reply_to}` template variable and the
 	// Reply-To header, per AI.md PART 17 "Default Sender". Omitted from the
 	// message entirely when empty.
@@ -161,6 +160,9 @@ func DefaultNotifications() Notifications {
 // actually applied so startup can log which settings came from the
 // environment.
 func ApplySMTPEnv(cfg *Config) []string {
+	if cfg == nil || !cfg.firstRun {
+		return nil
+	}
 	e := &cfg.Server.Notifications.Email
 	var applied []string
 

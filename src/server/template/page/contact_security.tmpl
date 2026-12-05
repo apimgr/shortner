@@ -2,16 +2,16 @@
 <header class="page-header"><h1 class="page-title">{{t $lang "security_report.title"}}</h1><p class="page-lead">{{.Base.Description}}</p></header>
 
 {{if .Submitted}}
-<p class="form-success" role="status">{{t $lang "security_report.received"}}</p>
+<p class="alert alert-success" role="status">{{t $lang "security_report.received"}}</p>
 {{if .AcknowledgmentSent}}<p>{{t $lang "security_report.acknowledgment_sent"}}</p>{{end}}
-<p class="tracking-id"><strong>{{t $lang "security_report.tracking_id"}}</strong> <code>{{.TrackingID}}</code></p>
+<p><strong>{{t $lang "security_report.tracking_id"}}</strong> <code>{{.TrackingID}}</code></p>
 <p>{{t $lang "security_report.encrypted_before"}}
 <a href="{{path "/server/security/policy"}}">{{t $lang "security_report.policy_link"}}</a>.</p>
 {{else if .Review}}
 <section class="section-card" aria-labelledby="security-review-title">
 <h2 class="section-card-title" id="security-review-title">{{t $lang "contact.review_title"}}</h2>
 <p>{{t $lang "contact.review_description"}}</p>
-{{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+{{if .Error}}<p class="form-group-error" role="alert">{{.Error}}</p>{{end}}
 <p>{{t $lang "security_report.email"}}: <strong>{{.Form.Email}}</strong></p>
 <p>{{t $lang "security_report.summary"}}: {{.Form.Summary}}</p>
 <form method="POST" action="{{path "/server/contact"}}">
@@ -19,7 +19,7 @@
 {{range $key, $values := .ReviewValues}}<input type="hidden" name="{{$key}}" value="{{index $values 0}}">{{end}}
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="website" value="">
-<div class="form-group form-check"><input type="checkbox" id="confirmed" name="confirmed" value="true" required><label for="confirmed">{{t $lang "contact.review_confirm"}}</label></div>
+<div class="form-group check"><input type="checkbox" id="confirmed" name="confirmed" value="true" required><label for="confirmed">{{t $lang "contact.review_confirm"}}</label></div>
 <button type="submit" class="btn btn-primary">{{t $lang "contact.review_submit"}}</button>
 </form>
 <form method="POST" action="{{path "/server/contact"}}"><input type="hidden" name="step" value="edit"><input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}"><input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="website" value="">{{range $key, $values := .ReviewValues}}<input type="hidden" name="{{$key}}" value="{{index $values 0}}">{{end}}<button type="submit" class="btn">{{t $lang "contact.review_edit"}}</button></form>
@@ -35,93 +35,93 @@
 <label for="security-website">{{t $lang "contact.honeypot_label"}}</label><input type="text" id="security-website" name="website" maxlength="200" tabindex="-1" autocomplete="off">
 </div>
 <input type="hidden" name="security_id" value="{{.SecurityID}}">
-{{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+{{if .Error}}<p class="form-group-error" role="alert">{{.Error}}</p>{{end}}
 
 <div class="form-group">
-<label for="name">{{t $lang "security_report.name"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="text" id="name" name="name" maxlength="100" required aria-required="true" class="input-field" value="{{.Form.Name}}">
+<label for="name">{{t $lang "security_report.name"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="text" id="name" name="name" maxlength="100" required aria-required="true" class="input" value="{{.Form.Name}}">
 </div>
 <div class="form-group">
-<label for="email">{{t $lang "security_report.email"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="email" id="email" name="email" maxlength="254" required aria-required="true" class="input-field" value="{{.Form.Email}}">
+<label for="email">{{t $lang "security_report.email"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="email" id="email" name="email" maxlength="254" required aria-required="true" class="input" value="{{.Form.Email}}">
 </div>
 <div class="form-group">
-<label for="researcher_gpg">{{t $lang "security_report.gpg_label"}} <span class="form-optional">{{t $lang "form.optional_field"}}</span></label>
-<textarea id="researcher_gpg" name="researcher_gpg" maxlength="16384" class="input-field" rows="3"
+<label for="researcher_gpg">{{t $lang "security_report.gpg_label"}} <span class="text-muted">{{t $lang "form.optional_field"}}</span></label>
+<textarea id="researcher_gpg" name="researcher_gpg" maxlength="16384" class="input" rows="3"
   aria-describedby="researcher_gpg_help">{{.Form.ResearcherGPG}}</textarea>
-<p id="researcher_gpg_help" class="form-help">{{t $lang "security_report.gpg_help"}}</p>
+<p id="researcher_gpg_help" class="form-group-help">{{t $lang "security_report.gpg_help"}}</p>
 </div>
 
 <div class="form-group">
-<label for="component">{{t $lang "security_report.component"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<select id="component" name="component" required aria-required="true" class="input-field">
+<label for="component">{{t $lang "security_report.component"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<select id="component" name="component" required aria-required="true" class="input">
 {{range .Components}}<option value="{{.}}"{{if eq . $.Form.Component}} selected{{end}}>{{.}}</option>{{end}}
 </select>
 </div>
 <div class="form-group">
-<label for="component_other">{{t $lang "security_report.component_other"}} <span class="form-optional">{{t $lang "form.optional_field"}}</span></label>
-<input type="text" id="component_other" name="component_other" maxlength="255" class="input-field">
+<label for="component_other">{{t $lang "security_report.component_other"}} <span class="text-muted">{{t $lang "form.optional_field"}}</span></label>
+<input type="text" id="component_other" name="component_other" maxlength="255" class="input">
 </div>
 <div class="form-group">
-<label for="endpoint">{{t $lang "security_report.endpoint"}} <span class="form-optional">{{t $lang "form.optional_field"}}</span></label>
-<input type="text" id="endpoint" name="endpoint" maxlength="2048" class="input-field" value="{{.Form.Endpoint}}">
+<label for="endpoint">{{t $lang "security_report.endpoint"}} <span class="text-muted">{{t $lang "form.optional_field"}}</span></label>
+<input type="text" id="endpoint" name="endpoint" maxlength="2048" class="input" value="{{.Form.Endpoint}}">
 </div>
 
 <div class="form-group">
-<label for="severity">{{t $lang "security_report.severity"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<select id="severity" name="severity" required aria-required="true" class="input-field">
+<label for="severity">{{t $lang "security_report.severity"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<select id="severity" name="severity" required aria-required="true" class="input">
 {{range .Severities}}<option value="{{.}}"{{if eq . $.Form.Severity}} selected{{end}}>{{.}}</option>{{end}}
 </select>
 </div>
 
 <div class="form-group">
-<label for="summary">{{t $lang "security_report.summary"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<input type="text" id="summary" name="summary" maxlength="200" required aria-required="true" class="input-field" value="{{.Form.Summary}}">
+<label for="summary">{{t $lang "security_report.summary"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<input type="text" id="summary" name="summary" maxlength="200" required aria-required="true" class="input" value="{{.Form.Summary}}">
 </div>
 <div class="form-group">
-<label for="steps">{{t $lang "security_report.steps"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<textarea id="steps" name="steps" maxlength="10000" required aria-required="true" class="input-field" rows="6">{{.Form.Steps}}</textarea>
+<label for="steps">{{t $lang "security_report.steps"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<textarea id="steps" name="steps" maxlength="10000" required aria-required="true" class="input" rows="6">{{.Form.Steps}}</textarea>
 </div>
 <div class="form-group">
-<label for="impact">{{t $lang "security_report.impact"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<textarea id="impact" name="impact" maxlength="5000" required aria-required="true" class="input-field" rows="4">{{.Form.Impact}}</textarea>
+<label for="impact">{{t $lang "security_report.impact"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<textarea id="impact" name="impact" maxlength="5000" required aria-required="true" class="input" rows="4">{{.Form.Impact}}</textarea>
 </div>
 <div class="form-group">
-<label for="suggested_fix">{{t $lang "security_report.suggested_fix"}} <span class="form-optional">{{t $lang "form.optional_field"}}</span></label>
-<textarea id="suggested_fix" name="suggested_fix" maxlength="5000" class="input-field" rows="4">{{.Form.SuggestedFix}}</textarea>
+<label for="suggested_fix">{{t $lang "security_report.suggested_fix"}} <span class="text-muted">{{t $lang "form.optional_field"}}</span></label>
+<textarea id="suggested_fix" name="suggested_fix" maxlength="5000" class="input" rows="4">{{.Form.SuggestedFix}}</textarea>
 </div>
 
-<div class="form-group form-check">
+<div class="form-group check">
 <input type="checkbox" id="cve_requested" name="cve_requested" value="true"{{if .Form.CVERequested}} checked{{end}}>
 <label for="cve_requested">{{t $lang "security_report.cve_request"}}</label>
 </div>
 <div class="form-group">
 <label for="disclosure_days">{{t $lang "security_report.disclosure_days"}}</label>
-<input type="number" id="disclosure_days" name="disclosure_days" min="1" class="input-field" value="{{.Form.DisclosureDays}}">
+<input type="number" id="disclosure_days" name="disclosure_days" min="1" class="input" value="{{.Form.DisclosureDays}}">
 </div>
 <div class="form-group">
-<label for="credit_preference">{{t $lang "security_report.credit_preference"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
-<select id="credit_preference" name="credit_preference" required aria-required="true" class="input-field">
+<label for="credit_preference">{{t $lang "security_report.credit_preference"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
+<select id="credit_preference" name="credit_preference" required aria-required="true" class="input">
 {{range .CreditPrefs}}<option value="{{.}}"{{if eq . $.Form.CreditPref}} selected{{end}}>{{if eq . "name"}}{{t $lang "security_report.credit_real_name"}}{{else if eq . "handle"}}{{t $lang "security_report.credit_handle_choice"}}{{else if eq . "no"}}{{t $lang "security_report.credit_none"}}{{else}}{{t $lang "security_report.credit_anonymous"}}{{end}}</option>{{end}}
 </select>
 </div>
 {{if eq .Form.CreditPref "handle"}}
-<div class="form-group"><label for="credit_handle">{{t $lang "security_report.credit_handle"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label><input type="text" id="credit_handle" name="credit_handle" maxlength="100" required aria-required="true" class="input-field" value="{{.Form.CreditHandle}}"></div>
+<div class="form-group"><label for="credit_handle">{{t $lang "security_report.credit_handle"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label><input type="text" id="credit_handle" name="credit_handle" maxlength="100" required aria-required="true" class="input" value="{{.Form.CreditHandle}}"></div>
 {{end}}
 
-<div class="form-group form-check">
+<div class="form-group check">
 <input type="checkbox" id="agreed_disclosure" name="agreed_disclosure" value="true" required aria-required="true"{{if .Form.AgreedDisclosure}} checked{{end}}>
 <label for="agreed_disclosure">{{t $lang "security_report.agree_disclosure"}}</label>
 </div>
 
 <div class="form-group">
-<label for="captcha">{{t $lang "contact.captcha_label"}} <span class="form-required">{{t $lang "form.required_field"}}</span></label>
+<label for="captcha">{{t $lang "contact.captcha_label"}} <span class="text-muted">{{t $lang "form.required_field"}}</span></label>
 {{if eq .Captcha.Provider "simple"}}
 <p>{{.Captcha.Question}}</p><input type="hidden" name="captcha_id" value="{{.Captcha.ChallengeID}}">
-<input type="text" id="captcha" name="captcha_answer" required aria-required="true" class="input-field" autocomplete="off">
+<input type="text" id="captcha" name="captcha_answer" required aria-required="true" class="input" autocomplete="off">
 {{else}}
 {{if eq .Captcha.Provider "recaptcha"}}<div class="g-recaptcha" data-sitekey="{{.Captcha.SiteKey}}"></div>{{else}}<div class="h-captcha" data-sitekey="{{.Captcha.SiteKey}}"></div>{{end}}
-<noscript><p>{{.Captcha.Fallback.Question}}</p><input type="hidden" name="captcha_id" value="{{.Captcha.Fallback.ChallengeID}}"><label for="captcha-fallback">{{t $lang "contact.captcha_label"}}</label><input type="text" id="captcha-fallback" name="captcha_answer" required aria-required="true" class="input-field" autocomplete="off"></noscript>
+<noscript><p>{{.Captcha.Fallback.Question}}</p><input type="hidden" name="captcha_id" value="{{.Captcha.Fallback.ChallengeID}}"><label for="captcha-fallback">{{t $lang "contact.captcha_label"}}</label><input type="text" id="captcha-fallback" name="captcha_answer" required aria-required="true" class="input" autocomplete="off"></noscript>
 {{if eq .Captcha.Provider "recaptcha"}}<script src="https://www.google.com/recaptcha/api.js" async defer></script>{{else}}<script src="https://js.hcaptcha.com/1/api.js" async defer></script>{{end}}
 {{end}}
 </div>

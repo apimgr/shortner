@@ -34,6 +34,9 @@ e2e_script_dir="$(cd "${e2e_script_path%/*}" && pwd -P)"
 browser_image="${E2E_BROWSER_IMAGE:-chromedp/headless-shell:latest}"
 run_id="$(__random_suffix)"
 network_name="$project_name-e2e-$run_id"
+TEST_NETWORK="$network_name"
+export TEST_NETWORK
+network_created=0
 browser_name="$project_name-$run_id"
 runner_name="$project_name-$(__random_suffix)"
 e2e_port="${E2E_PORT:-64123}"
@@ -46,7 +49,7 @@ __cleanup() {
   trap - EXIT INT TERM
   __docker rm -f "$runner_name" >/dev/null 2>&1 || true
   __docker rm -f "$browser_name" >/dev/null 2>&1 || true
-  __docker network rm "$network_name" >/dev/null 2>&1 || true
+  if [ "$network_created" -eq 1 ]; then __docker network rm "$network_name" >/dev/null 2>&1 || true; fi
   if [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
     if [ "$keep_artifacts" = "1" ]; then
       printf 'artifacts kept at: %s\n' "$temp_dir"
@@ -71,6 +74,9 @@ if ! __have_cmd docker; then
   exit 1
 fi
 
+__docker network create --driver bridge "$network_name" >/dev/null
+network_created=1
+
 __section "Build"
 __build_binaries
 if [ ! -x "$bin_dir/$project_name" ]; then
@@ -84,10 +90,10 @@ temp_dir="$(__make_temp_dir)"
 # The server drops to its dedicated uid, so it must traverse the bind mount
 # root to reach its private per-run directory beneath it.
 chmod 0711 "$temp_dir"
-__docker network create "$network_name" >/dev/null
 __docker run -d --rm \
   --name "$browser_name" \
   --network "$network_name" \
+  --memory="${E2E_BROWSER_MEMORY:-2g}" --cpus="${E2E_BROWSER_CPUS:-2}" --cpu-shares="${DOCKER_CPU_SHARES:-256}" \
   --shm-size=1g \
   "$browser_image" >/dev/null
 browser_ip="$(__docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$browser_name")"
@@ -99,7 +105,7 @@ fi
 # Bounded wait for the DevTools endpoint; never an open-ended sleep.
 browser_ready=0
 for _ in $(seq 1 60); do
-  if __docker run --rm --name "$project_name-$(__random_suffix)" --network "$network_name" "$docker_test_image" \
+  if __docker run --rm --no-healthcheck --name "$project_name-$(__random_suffix)" --network "$network_name" --memory="${DOCKER_MEM:-8g}" --cpus="${DOCKER_CPUS:-2}" --cpu-shares="${DOCKER_CPU_SHARES:-256}" "$docker_test_image" \
     sh -c "wget -q -O- http://$browser_ip:9222/json/version >/dev/null 2>&1"; then
     browser_ready=1
     break
@@ -121,7 +127,7 @@ __docker run --rm --no-healthcheck \
   --name "$runner_name" \
   --network "$network_name" \
   --user 0:0 \
-  --memory="${DOCKER_MEM:-4g}" --cpus="${DOCKER_CPUS:-2}" \
+  --memory="${DOCKER_MEM:-8g}" --cpus="${DOCKER_CPUS:-2}" --cpu-shares="${DOCKER_CPU_SHARES:-256}" \
   -v "$project_dir:/app" \
   -v "$bin_dir:/e2e-binaries" \
   -v "$go_cache:/usr/local/share/go/pkg/mod" \

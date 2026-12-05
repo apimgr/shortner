@@ -2,6 +2,10 @@ package backup
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -117,6 +121,9 @@ type RestoreOptions struct {
 	Path string
 	// Password is required when Path names an encrypted archive.
 	Password string
+	// NewBackupPassword is the password to use for future scheduled backups
+	// after restoring an encrypted archive.
+	NewBackupPassword string
 
 	ConfigFile    string
 	DBPath        string
@@ -148,22 +155,7 @@ type RestoreResult struct {
 // only the caller knows whether the operator confirmed or supplied a
 // valid token.
 func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
-	limits := opts.Limits
-	if limits.MaxArchiveSize == 0 {
-		limits.MaxArchiveSize = 1 << 30
-	}
-	if limits.MaxExpandedSize == 0 {
-		limits.MaxExpandedSize = 4 << 30
-	}
-	if limits.MaxFiles == 0 {
-		limits.MaxFiles = 10000
-	}
-	if limits.MaxFileSize == 0 {
-		limits.MaxFileSize = 512 << 20
-	}
-	if limits.MaxRatio == 0 {
-		limits.MaxRatio = 100
-	}
+	limits := defaultRestoreLimits(opts.Limits)
 	info, statErr := os.Stat(opts.Path)
 	if statErr != nil {
 		return nil, statErr
@@ -171,11 +163,33 @@ func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
 	if info.Size() > limits.MaxArchiveSize {
 		return nil, fmt.Errorf("backup: archive exceeds maximum size %d", limits.MaxArchiveSize)
 	}
+	if IsEncryptedName(opts.Path) && opts.NewBackupPassword == "" {
+		return nil, errors.New("backup: a new scheduled-backup password is required for encrypted restores")
+	}
+	return restoreVerified(opts, limits)
+}
+
+func defaultRestoreLimits(limits ArchiveLimits) ArchiveLimits {
+	if limits.MaxArchiveSize == 0 {
+		limits.MaxArchiveSize = 20 << 30
+	}
+	if limits.MaxExpandedSize == 0 {
+		limits.MaxExpandedSize = 50 << 30
+	}
+	if limits.MaxFiles == 0 {
+		limits.MaxFiles = 1000000
+	}
+	if limits.MaxPathLength == 0 {
+		limits.MaxPathLength = 4096
+	}
+	return limits
+}
+
+func restoreVerified(opts RestoreOptions, limits ArchiveLimits) (result *RestoreResult, resultErr error) {
 	manifest, warnings, err := VerifyForRestoreWithLimits(opts.Path, opts.Password, opts.AppVersion, limits)
 	if err != nil {
 		return nil, err
 	}
-
 	raw, err := readBackupPayload(opts.Path, opts.Password)
 	if err != nil {
 		return nil, err
@@ -217,6 +231,11 @@ func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
 	}
 	if err := rewriteExternalTLSPaths(stage, opts.ConfigDir); err != nil {
 		return nil, err
+	}
+	if IsEncryptedName(opts.Path) {
+		if err := setRestoredBackupPassword(stage, opts.NewBackupPassword); err != nil {
+			return nil, err
+		}
 	}
 	if opts.PreserveToken != "" {
 		if err := preserveRestoredOperatorToken(stage, opts.PreserveToken); err != nil {
@@ -284,6 +303,61 @@ func Restore(opts RestoreOptions) (result *RestoreResult, resultErr error) {
 	}
 
 	return &RestoreResult{Manifest: *manifest, Warnings: warnings, Restored: restored}, nil
+}
+
+func setRestoredBackupPassword(stage, password string) error {
+	pathname := filepath.Join(stage, "secrets.yml")
+	data, err := os.ReadFile(pathname)
+	if err != nil {
+		return fmt.Errorf("backup: encrypted restore requires secrets.yml with the encryption key")
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil || len(document.Content) == 0 {
+		return errors.New("backup: restored secrets.yml is invalid")
+	}
+	root := document.Content[0]
+	server := yamlMapValue(root, "server")
+	security := yamlMapValue(server, "security")
+	keyNode := yamlMapValue(security, "encryption_key")
+	if keyNode == nil || keyNode.Kind != yaml.ScalarNode {
+		return errors.New("backup: restored secrets.yml has no encryption key")
+	}
+	key, err := base64.StdEncoding.DecodeString(keyNode.Value)
+	if err != nil || len(key) != 32 {
+		return errors.New("backup: restored encryption key is invalid")
+	}
+	sealed, err := sealBackupPassword(key, password)
+	if err != nil {
+		return errors.New("backup: could not protect the new scheduled-backup password")
+	}
+	backupNode := yamlMapValue(server, "backup")
+	if backupNode == nil {
+		backupNode = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		setYAMLMapValue(server, "backup", backupNode)
+	}
+	setYAMLMapValue(backupNode, "encryption_password", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: sealed})
+	var output strings.Builder
+	if err := yaml.NewEncoder(&output).Encode(root); err != nil {
+		return errors.New("backup: could not encode restored secrets.yml")
+	}
+	return os.WriteFile(pathname, []byte(output.String()), 0o600)
+}
+
+func sealBackupPassword(key []byte, password string) (string, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", err
+	}
+	ciphertext := aead.Seal(nonce, nonce, []byte(password), nil)
+	return "enc:v1:" + base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
 func isRemoteSyslogClientKey(stage, archiveName string) bool {
@@ -439,7 +513,7 @@ func (o RestoreOptions) destinationFor(name string) (string, error) {
 	rel := filepath.FromSlash(path.Clean(rest))
 
 	switch top {
-	case "template", "theme", "ssl", "ssl-external", "yaml.d", "html", "assets":
+	case "template", "theme", "ssl", "ssl-external", "server.d", "html":
 		if o.ConfigDir == "" {
 			return "", nil
 		}
@@ -447,9 +521,12 @@ func (o RestoreOptions) destinationFor(name string) (string, error) {
 			return filepath.Join(o.ConfigDir, "ssl", rel), nil
 		}
 		return filepath.Join(o.ConfigDir, top, rel), nil
-	case "data":
+	case "data", "assets":
 		if o.DataDir == "" {
 			return "", nil
+		}
+		if top == "assets" {
+			return filepath.Join(o.DataDir, "assets", rel), nil
 		}
 		return filepath.Join(o.DataDir, rel), nil
 	default:

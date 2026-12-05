@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -83,6 +84,41 @@ func TestSavePreservesExistingConfigMode(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o640 {
 		t.Fatalf("selected config mode = %o, want preserved 640", info.Mode().Perm())
+	}
+}
+
+func TestSavePreservesCommentsAndUnknownSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cli.yml")
+	original := "# operator notes\nserver:\n  primary: https://example.test\n  timeout: 30s # request deadline\ncustom_extension:\n  keep: true\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Server.Timeout = "45s"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"# operator notes", "# request deadline", "timeout: 45s", "custom_extension:", "keep: true"} {
+		if !strings.Contains(string(data), expected) {
+			t.Errorf("saved cli.yml does not preserve %q:\n%s", expected, data)
+		}
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatalf("second save: %v", err)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "custom_extension:") || !strings.Contains(string(data), "timeout: 45s") {
+		t.Fatalf("second save lost unknown or changed settings:\n%s", data)
 	}
 }
 
@@ -203,8 +239,7 @@ func TestLoadInvalidYAMLIsAnError(t *testing.T) {
 func TestApplyEnv(t *testing.T) {
 	t.Setenv(EnvPrefix+"_SERVER_PRIMARY", "https://env.example.com")
 	t.Setenv(EnvPrefix+"_TOKEN", "env-token")
-	t.Setenv(EnvPrefix+"_TOKEN_FILE", "/tmp/does-not-matter")
-	t.Setenv(EnvPrefix+"_OUTPUT", "yaml")
+	t.Setenv(EnvPrefix+"_OUTPUT_FORMAT", "yaml")
 	t.Setenv(EnvPrefix+"_LANG", "fr")
 	t.Setenv(EnvPrefix+"_DEBUG", "true")
 	t.Setenv("NO_COLOR", "1")
@@ -219,14 +254,11 @@ func TestApplyEnv(t *testing.T) {
 	if cfg.Auth.Token != "env-token" {
 		t.Fatalf("Auth.Token = %q", cfg.Auth.Token)
 	}
-	if cfg.Auth.TokenFile != "/tmp/does-not-matter" {
-		t.Fatalf("Auth.TokenFile = %q", cfg.Auth.TokenFile)
-	}
 	if cfg.Output.Format != "yaml" {
 		t.Fatalf("Output.Format = %q", cfg.Output.Format)
 	}
-	if cfg.Defaults.Lang != "fr" {
-		t.Fatalf("Defaults.Lang = %q", cfg.Defaults.Lang)
+	if cfg.Defaults.Lang != "auto" {
+		t.Fatalf("Defaults.Lang = %q, unsupported SHORTNER_LANG must be ignored", cfg.Defaults.Lang)
 	}
 	if !cfg.Debug {
 		t.Fatal("Debug = false, want true")
@@ -327,6 +359,8 @@ func TestValidateServerURL(t *testing.T) {
 		{"https://example.com/", true},
 		{"https://example.com/path?query=1", true},
 		{"https://example.com:8080", true},
+		{"https://user:password@example.com", false},
+		{"https://example.com:bad", false},
 	}
 	for _, tc := range cases {
 		if got := ValidateServerURL(tc.value); got != tc.want {

@@ -16,130 +16,69 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const serverConfigHeader = "# This node only: listen, identity, database, cache, ssl. The rest is in yaml.d/ and credentials are in secrets.yml.\n"
+const serverConfigHeader = "# Base configuration. Files in server.d/ override it, credentials are in secrets.yml; see docs/configuration.md.\n"
 
-var nodeServerKeys = map[string]bool{
-	"port": true, "address": true, "fqdn": true, "mode": true, "api_version": true,
-	"baseurl": true, "pidfile": true, "daemonize": true,
-	"debug": true, "database": true, "cache": true, "ssl": true, "trusted_proxies": true, "cluster": true, "schedule": true,
-}
-
-var serverAreaKeys = map[string]string{
-	"branding": "branding", "seo": "branding", "cors": "web", "csrf": "web", "url_detection": "web",
-	"compression": "web", "healthz": "web", "i18n": "web", "pages": "pages", "contact": "contact",
-	"privacy": "privacy", "compliance": "privacy", "tracking": "privacy", "security": "security",
-	"rate_limit": "security", "geoip": "security", "limits": "security", "tokens": "security",
-	"logs": "logs", "metrics": "metrics", "notifications": "notifications", "tor": "tor", "i2p": "i2p",
-	"scheduler": "maintenance", "update": "maintenance", "auto_update": "maintenance", "backup": "maintenance",
-	"restore": "maintenance",
-}
-
-// MigrateAreaFiles separates area settings from server.yml. It is safe to run
-// on every startup and leaves the merged configuration values unchanged.
+// MigrateAreaFiles upgrades the legacy drop-in directory without moving
+// settings between configuration files.
 func MigrateAreaFiles(path string) error {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	dir := filepath.Dir(path)
+	legacy := filepath.Join(dir, "yaml.d")
+	current := filepath.Join(dir, "server.d")
+	if _, err := os.Stat(current); err == nil {
+		return migrateLegacyKeysInPlace(path)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if _, err := os.Stat(legacy); os.IsNotExist(err) {
+		return migrateLegacyKeysInPlace(path)
+	} else if err != nil {
+		return err
+	}
+	if err := os.Rename(legacy, current); err != nil {
 		return nil
 	}
+	if err := os.Chmod(current, 0o700); err != nil {
+		return err
+	}
+	return migrateLegacyKeysInPlace(path)
+}
+
+func migrateLegacyKeysInPlace(path string) error {
+	files, err := migrationConfigFiles(path)
 	if err != nil {
 		return err
 	}
-	doc, err := parseConfigDocument(data)
-	if err != nil {
-		return err
-	}
-	root := doc.Content[0]
-	legacyChanged := migrateLegacyConfig(root)
-	server := yamlMapValue(root, "server")
-	if server == nil {
-		server = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "server"}, server)
-	}
-	areas := map[string]*yaml.Node{}
-	for _, name := range []string{"branding", "web", "pages", "contact", "privacy", "security", "logs", "metrics", "notifications", "tor", "i2p", "maintenance", "app"} {
-		areas[name] = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	}
-	movedAny := legacyChanged
-	for i := 0; i+1 < len(server.Content); {
-		key, value := server.Content[i], server.Content[i+1]
-		if nodeServerKeys[key.Value] {
-			i += 2
+	for _, source := range files {
+		data, err := os.ReadFile(source)
+		if os.IsNotExist(err) {
 			continue
 		}
-		area := serverAreaKeys[key.Value]
-		if area == "" {
-			area = "app"
-		}
-		moved, ok := cloneAreaValueWithoutDropInOverrides(filepath.Dir(path), value, []string{"server", key.Value})
-		if ok {
-			appendNodeMap(serverArea(areas[area]), key, moved)
-		}
-		movedAny = true
-		server.Content = append(server.Content[:i], server.Content[i+2:]...)
-	}
-	for i := 0; i+1 < len(root.Content); {
-		key, value := root.Content[i], root.Content[i+1]
-		if key.Value == "server" {
-			i += 2
-			continue
-		}
-		movedAny = true
-		switch key.Value {
-		case "web":
-			webArea := areas["web"]
-			brandingArea := areas["branding"]
-			for j := 0; j+1 < len(value.Content); j += 2 {
-				if value.Content[j].Value == "ui" {
-					appendNodeMap(webAreaMap(brandingArea), value.Content[j], value.Content[j+1])
-				} else {
-					appendNodeMap(webArea, value.Content[j], value.Content[j+1])
-				}
-			}
-		case "pages":
-			appendNodeMap(serverArea(areas["pages"]), key, value)
-		case "tor":
-			appendNodeMap(areas["tor"], key, value)
-		case "data":
-			appendNodeMap(areas["security"], key, value)
-		case "cli":
-			appendNodeMap(areas["maintenance"], key, value)
-		default:
-			appendNodeMap(areas["app"], key, value)
-		}
-		root.Content = append(root.Content[:i], root.Content[i+2:]...)
-	}
-	serverData, err := encodeYAML(doc)
-	if err != nil {
-		return err
-	}
-	serverData = []byte(serverConfigHeader + strings.TrimLeft(string(serverData), "\n"))
-	changed := movedAny
-	if changed {
-		backupPath := path + ".bak"
-		if err := writeAtomic(backupPath, data, 0o600); err != nil {
-			return fmt.Errorf("config: preserve pre-migration server.yml: %w", err)
-		}
-	}
-	for area, mapping := range areas {
-		if len(mapping.Content) == 0 {
-			continue
-		}
-		areaPath := filepath.Join(filepath.Dir(path), "yaml.d", area+".yml")
-		if err := os.MkdirAll(filepath.Dir(areaPath), 0o700); err != nil {
-			return err
-		}
-		merged, err := mergeAreaFile(areaPath, mapping)
 		if err != nil {
 			return err
 		}
-		if err := writeAtomic(areaPath, merged, 0o600); err != nil {
+		doc, err := parseConfigDocument(data)
+		if err != nil {
+			if source != path {
+				log.Printf("config: ignoring invalid legacy-key source %s: %v", source, err)
+				continue
+			}
 			return err
 		}
+		if !migrateLegacyConfig(doc.Content[0]) {
+			continue
+		}
+		if err := writeAtomic(source+".bak", data, 0o600); err != nil {
+			return fmt.Errorf("config: preserve legacy configuration %s: %w", source, err)
+		}
+		updated, err := encodeYAML(doc)
+		if err != nil {
+			return err
+		}
+		if err := writeAtomic(source, updated, 0o600); err != nil {
+			return fmt.Errorf("config: migrate legacy configuration %s: %w", source, err)
+		}
 	}
-	if !changed {
-		return nil
-	}
-	return writeAtomic(path, serverData, 0o600)
+	return nil
 }
 
 var legacyAppSecretNames = []string{
@@ -221,7 +160,8 @@ func RemoveLegacyAppSecrets(path string) error {
 
 func migrationConfigFiles(path string) ([]string, error) {
 	files := []string{path}
-	entries, err := os.ReadDir(filepath.Join(filepath.Dir(path), "yaml.d"))
+	dropDir := configDropInDirectory(filepath.Dir(path))
+	entries, err := os.ReadDir(dropDir)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -229,51 +169,18 @@ func migrationConfigFiles(path string) ([]string, error) {
 		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || (filepath.Ext(entry.Name()) != ".yml" && filepath.Ext(entry.Name()) != ".yaml") {
 			continue
 		}
-		files = append(files, filepath.Join(filepath.Dir(path), "yaml.d", entry.Name()))
+		files = append(files, filepath.Join(dropDir, entry.Name()))
 	}
 	sort.Strings(files[1:])
 	return files, nil
 }
 
-func cloneAreaValueWithoutDropInOverrides(configDir string, value *yaml.Node, path []string) (*yaml.Node, bool) {
-	if value.Kind == yaml.MappingNode && len(value.Content) > 0 {
-		filtered := &yaml.Node{Kind: yaml.MappingNode, Tag: value.Tag, Style: value.Style}
-		for index := 0; index+1 < len(value.Content); index += 2 {
-			child, ok := cloneAreaValueWithoutDropInOverrides(configDir, value.Content[index+1], append(append([]string(nil), path...), value.Content[index].Value))
-			if ok {
-				filtered.Content = append(filtered.Content, cloneYAMLNode(value.Content[index]), child)
-			}
-		}
-		return filtered, len(filtered.Content) > 0
+func configDropInDirectory(configDir string) string {
+	current := filepath.Join(configDir, "server.d")
+	if _, err := os.Stat(current); err == nil {
+		return current
 	}
-	if dropInDefinesServerPath(configDir, strings.Join(path, ".")) {
-		return nil, false
-	}
-	return cloneYAMLNode(value), true
-}
-
-func dropInDefinesServerPath(configDir, path string) bool {
-	entries, err := os.ReadDir(filepath.Join(configDir, "yaml.d"))
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || (filepath.Ext(entry.Name()) != ".yml" && filepath.Ext(entry.Name()) != ".yaml") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(configDir, "yaml.d", entry.Name()))
-		if err != nil {
-			continue
-		}
-		doc, err := parseConfigDocument(data)
-		if err != nil {
-			continue
-		}
-		if yamlPathValue(doc.Content[0], path) != nil {
-			return true
-		}
-	}
-	return false
+	return filepath.Join(configDir, "yaml.d")
 }
 
 func migrateLegacyConfig(root *yaml.Node) bool {
@@ -307,6 +214,7 @@ func migrateLegacyConfig(root *yaml.Node) bool {
 		{"web.favicon_url", "server.branding.favicon"},
 		{"web.ui.favicon", "server.branding.favicon"},
 		{"web.ui.logo", "server.branding.logo"},
+		{"server.contact.antispam", "server.pages.contact.antispam"},
 	} {
 		if moveYAMLPath(root, move[0], move[1]) {
 			changed = true
@@ -353,6 +261,13 @@ func migrateLegacyConfig(root *yaml.Node) bool {
 		"server.i18n.auto_detect", "server.i18n.rtl_languages", "server.i18n.show_selector", "server.i18n.translations_dir",
 		"server.i18n.enabled", "server.i18n.fallback_language", "server.i18n.cookie_name", "server.i18n.cookie_max_age",
 		"server.geoip.enabled", "server.geoip.dir", "server.geoip.databases", "server.geoip.country_mode", "server.database.sqlite",
+		"server.database.cache.enabled", "server.database.cache.offline_mode",
+		"server.backup.disk_threshold", "server.compliance.enabled",
+		"server.restore.max_file_size", "server.restore.max_ratio",
+		"server.csrf.cookie_name", "server.csrf.header_name", "server.csrf.token_length",
+		"web.security.publish_pgp_key", "web.security.preferred_languages", "web.security.thanks",
+		"data.security_dir",
+		"web.well_known",
 		"server.metrics.endpoint", "server.notifications.email_enabled", "server.notifications.webhook_enabled",
 	} {
 		if removeYAMLPath(root, oldPath) {
@@ -648,7 +563,7 @@ func MigrateSecretsFiles(path string) error {
 	}
 	dir := filepath.Dir(path)
 	files := []string{path}
-	dropDir := filepath.Join(dir, "yaml.d")
+	dropDir := configDropInDirectory(dir)
 	entries, err := os.ReadDir(dropDir)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -731,13 +646,14 @@ func MigrateSecretsFiles(path string) error {
 func removeLegacyLokiMetricsConfig(path string) error {
 	dir := filepath.Dir(path)
 	files := []string{path, filepath.Join(dir, "secrets.yml")}
-	entries, err := os.ReadDir(filepath.Join(dir, "yaml.d"))
+	dropDir := configDropInDirectory(dir)
+	entries, err := os.ReadDir(dropDir)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() && (strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml")) {
-			files = append(files, filepath.Join(dir, "yaml.d", entry.Name()))
+			files = append(files, filepath.Join(dropDir, entry.Name()))
 		}
 	}
 	for _, source := range files {
@@ -894,24 +810,6 @@ func isIndex(value string) bool {
 	return err == nil
 }
 
-func serverArea(area *yaml.Node) *yaml.Node {
-	server := yamlMapValue(area, "server")
-	if server == nil {
-		server = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		area.Content = append(area.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "server"}, server)
-	}
-	return server
-}
-
-func webAreaMap(area *yaml.Node) *yaml.Node {
-	web := yamlMapValue(area, "web")
-	if web == nil {
-		web = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		area.Content = append(area.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "web"}, web)
-	}
-	return web
-}
-
 func appendNodeMap(target, key, value *yaml.Node) {
 	target.Content = append(target.Content, cloneYAMLNode(key), cloneYAMLNode(value))
 }
@@ -923,23 +821,6 @@ func cloneYAMLNode(source *yaml.Node) *yaml.Node {
 		copy.Content[index] = cloneYAMLNode(child)
 	}
 	return &copy
-}
-
-func mergeAreaFile(path string, moved *yaml.Node) ([]byte, error) {
-	var root *yaml.Node
-	if data, err := os.ReadFile(path); err == nil {
-		doc, parseErr := parseConfigDocument(data)
-		if parseErr != nil {
-			return nil, fmt.Errorf("config: parse area file %s: %w", path, parseErr)
-		}
-		mergeYAMLNode(moved, doc.Content[0])
-		root = moved
-	} else if !os.IsNotExist(err) {
-		return nil, err
-	} else {
-		root = moved
-	}
-	return encodeYAML(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{root}})
 }
 
 func encodeYAML(document *yaml.Node) ([]byte, error) {

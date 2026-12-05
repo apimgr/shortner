@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/term"
@@ -25,10 +26,10 @@ import (
 	"github.com/apimgr/shortner/src/blocklist"
 	"github.com/apimgr/shortner/src/cache"
 	"github.com/apimgr/shortner/src/certmgr"
-	"github.com/apimgr/shortner/src/common/banner"
 	"github.com/apimgr/shortner/src/common/color"
 	"github.com/apimgr/shortner/src/common/netutil"
 	"github.com/apimgr/shortner/src/common/pidfile"
+	"github.com/apimgr/shortner/src/common/terminal"
 	"github.com/apimgr/shortner/src/common/version"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/cve"
@@ -46,12 +47,21 @@ import (
 	"github.com/apimgr/shortner/src/scheduler"
 	"github.com/apimgr/shortner/src/security"
 	"github.com/apimgr/shortner/src/server"
+	serverbanner "github.com/apimgr/shortner/src/server/banner"
 	"github.com/apimgr/shortner/src/signal"
 	"github.com/apimgr/shortner/src/ssl"
 	"github.com/apimgr/shortner/src/svcmgr"
 	"github.com/apimgr/shortner/src/tor"
 	"github.com/apimgr/shortner/src/updater"
 )
+
+func databaseDegradedMessage(errText string) string {
+	detail := strings.Join(strings.Fields(errText), " ")
+	if detail == "" {
+		detail = "remote database connection failed"
+	}
+	return "Database degraded: " + detail + "; running from the local SQLite mirror. Fix the remote database now: writes are kept locally and synced when it returns."
+}
 
 func parseLegacySecretExpiry(value string) (time.Time, error) {
 	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
@@ -271,6 +281,68 @@ var bindPrivilegedPorts = bindRootPorts
 var downloadGeoIP = geoip.Download
 var ipv4FallbackWarning sync.Once
 
+type rootMaintenanceHooks struct {
+	createAccount  func(svcmgr.Params) (int, error)
+	ensureDir      func(string) error
+	ensurePIDFile  func(string) error
+	setOwnership   func(svcmgr.Params, int) error
+	dropPrivileges func(int) error
+	isRoot         func() bool
+}
+
+func prepareRootMaintenanceRuntime(p paths.Paths) error {
+	return prepareRootMaintenanceRuntimeWithHooks(p, runtime.GOOS != "windows" && paths.IsPrivileged(), rootMaintenanceHooks{
+		createAccount: createServiceAccount, ensureDir: paths.EnsureDir,
+		ensurePIDFile: paths.EnsurePIDFile, setOwnership: setRuntimeOwnership,
+		dropPrivileges: dropPrivileges, isRoot: func() bool { return os.Getuid() == 0 },
+	})
+}
+
+func prepareRootMaintenanceRuntimeWithHooks(p paths.Paths, privileged bool, hooks rootMaintenanceHooks) error {
+	if !privileged {
+		return nil
+	}
+	uid, err := hooks.createAccount(serviceParams(p))
+	if err != nil {
+		return fmt.Errorf("create service identity: %w", err)
+	}
+	directories := []string{
+		p.Config, filepath.Join(p.Config, "ssl"), filepath.Join(p.Config, "tor"),
+		p.Data, filepath.Join(p.Data, "db"), filepath.Join(p.Data, "security"),
+		filepath.Join(p.Data, "tor"), filepath.Join(p.Data, "tor", "site"),
+		p.Cache, p.Logs, p.Backup, p.DB,
+	}
+	for _, directory := range directories {
+		if err := hooks.ensureDir(directory); err != nil {
+			return err
+		}
+	}
+	if p.PIDFile != "" {
+		if err := hooks.ensurePIDFile(p.PIDFile); err != nil {
+			return err
+		}
+	}
+	params := serviceParams(p)
+	if err := hooks.setOwnership(params, uid); err != nil {
+		return err
+	}
+	if err := hooks.dropPrivileges(uid); err != nil {
+		return err
+	}
+	isRoot := hooks.isRoot
+	if isRoot == nil {
+		isRoot = func() bool { return os.Getuid() == 0 }
+	}
+	if isRoot() {
+		return fmt.Errorf("service: privilege drop to uid %d did not take effect", uid)
+	}
+	return nil
+}
+
+func updateCommandUsesServiceIdentity(command string) bool {
+	return command == "check" || command == "branch"
+}
+
 func prepareAuditLogPermissions(logDir, filename string, serviceUID, readerGID int) error {
 	dirMode := os.FileMode(0o755)
 	fileMode := os.FileMode(0o600)
@@ -337,7 +409,7 @@ func run(args []string) int {
 	port := fs.String("port", "", "Listen port override")
 	baseURL := fs.String("baseurl", "", "URL path prefix override")
 	daemonFlag := fs.Bool("daemon", false, "Run as background daemon")
-	colorFlag := fs.String("color", "auto", "Color output: auto, yes, no")
+	colorFlag := fs.String("color", "auto", "Color output: auto, on, off, or a truthy/falsey value")
 	langFlag := fs.String("lang", "", "Output language (default: auto, from LANG env)")
 	statusFlag := fs.Bool("status", false, "Show server status and health")
 	shellFlag := fs.String("shell", "", "Shell integration: completions, init, help")
@@ -429,6 +501,16 @@ func run(args []string) int {
 		return runService(binaryName, p, *serviceFlag)
 	}
 	if flagWasSet(fs, "maintenance") {
+		if *maintenanceFlag != "" && *maintenanceFlag != "help" && *maintenanceFlag != "--help" && *maintenanceFlag != "-h" {
+			maintenanceUpdate := *maintenanceFlag == "update"
+			updateCommand := firstArg(fs.Args())
+			if !maintenanceUpdate || updateCommandUsesServiceIdentity(updateCommand) {
+				if err := prepareRootMaintenanceRuntime(p); err != nil {
+					fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+					return 1
+				}
+			}
+		}
 		return runMaintenance(binaryName, *maintenanceFlag, maintenanceOptions{
 			paths:       p,
 			arg:         firstArg(fs.Args()),
@@ -436,6 +518,17 @@ func run(args []string) int {
 			includeSSL:  *includeSSL,
 			includeData: *includeData,
 		})
+	}
+	// Read-only update checks and config changes may start as root, but their
+	// app-file writes use the service identity. Binary replacement stays elevated.
+	if flagWasSet(fs, "update") {
+		if updateCommandUsesServiceIdentity(*updateFlag) {
+			if err := prepareRootMaintenanceRuntime(p); err != nil {
+				fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+				return 1
+			}
+		}
+		return runUpdate(binaryName, p, *updateFlag, firstArg(fs.Args()))
 	}
 	// `email [COMMAND]` is a positional subcommand (AI.md PART 17 uses the
 	// literal form `{project_name} email test`), so it is dispatched from
@@ -447,8 +540,30 @@ func run(args []string) int {
 	if a := fs.Args(); len(a) > 0 && a[0] == "i2p" {
 		return runI2P(binaryName, p, a[1:])
 	}
-	if flagWasSet(fs, "update") {
-		return runUpdate(binaryName, p, *updateFlag, firstArg(fs.Args()))
+	if err := updater.CleanupRolledBackUpdate(p.Data, version.String()); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
+	recoveredUpdate, recoveryErr := updater.RecoverUnreadyUpdate(p.Data, version.String())
+	if recoveryErr != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": recoveryErr.Error()}))
+		return 1
+	}
+	if recoveredUpdate {
+		return 75
+	}
+	updateAttempt, attemptErr := updater.ConsumeUpdateAttempt(p.Data, version.String())
+	if attemptErr != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": attemptErr.Error()}))
+		return 1
+	}
+	if updateAttempt {
+		go func() {
+			if err := updater.WaitUpdateReady(p.Data, version.String(), 60*time.Second); err != nil {
+				fmt.Fprintln(os.Stderr, binaryName+": update readiness deadline expired")
+				os.Exit(75)
+			}
+		}()
 	}
 	var stagedUpdateFailure error
 	if paths.StartedElevated() {
@@ -504,6 +619,9 @@ func run(args []string) int {
 	if err := config.EnforcePrivatePaths(p.Config, p.Data); err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
+	}
+	if err := config.MigrateBrandingAssets(p.Config, p.Data); err != nil {
+		fmt.Fprintln(os.Stderr, cliWarning(binaryName, "branding asset migration could not finish: "+err.Error()))
 	}
 	auditLogMode := os.FileMode(0o600)
 	auditReaderGID := -1
@@ -636,6 +754,26 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
+	databaseURL := cfg.Server.Database.URL
+	if !strings.EqualFold(cfg.Server.Database.Driver, "libsql") {
+		resolved, resolveErr := db.ResolveSQLiteLocation(databaseURL, p.DB)
+		if resolveErr != nil {
+			fmt.Fprintln(os.Stderr, resolveErr.Error())
+		} else {
+			databaseURL = resolved
+		}
+	}
+	if cfg.FirstRun() {
+		if value := os.Getenv("APPLICATION_NAME"); value != "" {
+			cfg.Server.Branding.Title = value
+		}
+		if value := os.Getenv("APPLICATION_TAGLINE"); value != "" {
+			cfg.Server.Branding.Tagline = value
+		}
+		for _, warning := range config.ApplySMTPEnv(cfg) {
+			fmt.Fprintln(os.Stderr, cliConfigWarning(binaryName, warning))
+		}
+	}
 	if cfg.Server.Logs.Audit.Filename != "" {
 		if config.ValidAuditLogFilename(cfg.Server.Logs.Audit.Filename) {
 			auditLogFilename = cfg.Server.Logs.Audit.Filename
@@ -659,9 +797,7 @@ func run(args []string) int {
 	if flagWasSet(fs, "i2p") {
 		cfg.Server.I2P.Enabled = *i2pFlag
 	}
-	if cfg.Data.SecurityDir == "" {
-		cfg.Data.SecurityDir = filepath.Join(p.Data, "security")
-	}
+	securityDataDir := filepath.Join(p.Data, "security")
 	if earlyPortWarning != "" {
 		cfg.Server.Port = portSetting
 	}
@@ -674,6 +810,10 @@ func run(args []string) int {
 		} else {
 			fmt.Fprintln(os.Stderr, cliConfigWarning(binaryName, warning))
 		}
+	}
+	color.SetEmojiOverride(cfg.Output.Emoji)
+	if colorPreference, colorPreferenceErr := color.ParseFlag(cfg.Output.Color); colorPreferenceErr == nil {
+		color.SetColorOverride(colorPreference)
 	}
 	if !config.DatabaseConnectionURLValid(cfg) {
 		fmt.Fprintln(os.Stderr, cliTF("cli.startup.database_connection_failed", map[string]string{"binary_name": binaryName}))
@@ -743,13 +883,19 @@ func run(args []string) int {
 	}
 	if *port != "" {
 		cfg.Server.Port = *port
+		cfg.SkipPersist("server.port")
 	} else if v := os.Getenv("PORT"); v != "" {
 		cfg.Server.Port = v
+		cfg.SkipPersist("server.port")
 	}
 	if *baseURL != "" {
 		cfg.Server.BaseURL = *baseURL
+		cfg.SkipPersist("server.baseurl")
 	}
 	cfg.Server.Listen = listenAddress
+	if *address != "" || os.Getenv("LISTEN") != "" {
+		cfg.SkipPersist("server.address")
+	}
 
 	if paths.IsPrivileged() {
 		if err := setRuntimeOwnership(serviceParams(p), serviceUID); err != nil {
@@ -768,18 +914,11 @@ func run(args []string) int {
 	if !paths.IsPrivileged() && cfg.Server.Logs.Audit.Group != "" {
 		fmt.Fprintln(os.Stderr, cliWarning(binaryName, "audit log reader groups are ignored outside system mode"))
 	}
-	if generated || keyGenerated || keyVersionWasMissing || metricsTokensGenerated || len(webhookSecretsGenerated) > 0 || portWasGenerated || dnsCredentialsChanged || config.HasSeededConnection(cfg) {
+	if cfg.FirstRun() || generated || keyGenerated || keyVersionWasMissing || metricsTokensGenerated || len(webhookSecretsGenerated) > 0 || portWasGenerated || dnsCredentialsChanged || config.HasSeededConnection(cfg) {
 		if err := config.Save(p.ConfigFile, cfg); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
-	}
-
-	// AI.md PART 17 "Environment Variable Priority": SMTP_* env vars
-	// override the config file. Applied before the connection test so the
-	// server that gets tested is the one that will actually be used.
-	for _, warning := range config.ApplySMTPEnv(cfg) {
-		fmt.Fprintln(os.Stderr, cliConfigWarning(binaryName, warning))
 	}
 
 	geoIPDir := filepath.Join(p.Data, "security", "geoip")
@@ -794,9 +933,14 @@ func run(args []string) int {
 	}
 
 	var sqlDB *db.Store
+	tokenKey, err := config.DecodeEncryptionKey(cfg)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.startup.encryption_key_invalid", map[string]string{"binary_name": binaryName}))
+		return 1
+	}
 	recoveryInterval, _ := config.ParseDuration(cfg.Server.Maintenance.SelfHealing.RetryInterval, 30*time.Second)
 	maxRecoveryAttempts := cfg.Server.Maintenance.SelfHealing.MaxAttempts
-	if cfg.Server.Database.Cache.Enabled {
+	if strings.EqualFold(cfg.Server.Database.Driver, "libsql") {
 		cacheCfg := cfg.Server.Database.Cache
 		if cacheCfg.Path == "" {
 			cacheCfg.Path = filepath.Join(p.Data, "db", "cache.db")
@@ -810,17 +954,17 @@ func run(args []string) int {
 		} else {
 			interval, _ := config.ParseDuration(cacheCfg.SyncInterval, 30*time.Second)
 			maxAge, _ := config.ParseDuration(cacheCfg.MaxAge, time.Hour)
-			sqlDB, err = db.OpenWithCacheRecovery(cfg.Server.Database.URL, db.DefaultPool(), appMetrics, cacheCfg.Path, interval, maxAge, recoveryInterval, maxRecoveryAttempts, cacheCfg.OfflineMode, cfg.Server.Database.Token)
+			sqlDB, err = db.OpenWithCacheRecoveryKey(databaseURL, db.DefaultPool(), appMetrics, cacheCfg.Path, interval, maxAge, recoveryInterval, maxRecoveryAttempts, tokenKey, cfg.Server.Database.Token)
 		}
 		if err != nil {
-			sqlDB, err = db.Open(cfg.Server.Database.URL, db.DefaultPool(), appMetrics, cfg.Server.Database.Token)
+			sqlDB, err = db.Open(databaseURL, db.DefaultPool(), appMetrics, cfg.Server.Database.Token)
 		}
 	} else {
-		sqlDB, err = db.Open(cfg.Server.Database.URL, db.DefaultPool(), appMetrics, cfg.Server.Database.Token)
+		sqlDB, err = db.Open(databaseURL, db.DefaultPool(), appMetrics, cfg.Server.Database.Token)
 	}
 	if err != nil {
 		sqlDB, err = db.OpenInMaintenanceWithPolicy(
-			cfg.Server.Database.URL, db.DefaultPool(), appMetrics,
+			databaseURL, db.DefaultPool(), appMetrics,
 			filepath.Join(p.Cache, "db-maintenance.db"), recoveryInterval, maxRecoveryAttempts, cfg.Server.Database.Token,
 		)
 		if err != nil {
@@ -830,17 +974,12 @@ func run(args []string) int {
 	}
 	defer func() { _ = sqlDB.Close() }()
 	offlineDatabase := sqlDB.Offline()
-	tokenKey, err := config.DecodeEncryptionKey(cfg)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, cliTF("cli.startup.encryption_key_invalid", map[string]string{"binary_name": binaryName}))
-		return 1
-	}
 	ctx := context.Background()
 	if !offlineDatabase && !db.SchemaMigrationDegraded() {
 		if err := initializeRemoteDatabase(ctx, sqlDB, tokenKey, p.ConfigFile, p.Logs, binaryName); err != nil {
 			_ = sqlDB.Close()
 			sqlDB, err = db.OpenInMaintenanceWithPolicy(
-				cfg.Server.Database.URL, db.DefaultPool(), appMetrics,
+				databaseURL, db.DefaultPool(), appMetrics,
 				filepath.Join(p.Cache, "db-maintenance.db"), recoveryInterval, maxRecoveryAttempts, cfg.Server.Database.Token,
 			)
 			if err != nil {
@@ -1138,10 +1277,6 @@ func run(args []string) int {
 	datasetHealth := health.NewRegistry()
 	geoManager.RegisterHealth(datasetHealth)
 	blocklistManager.RegisterHealth(datasetHealth)
-	securityDataDir := cfg.Data.SecurityDir
-	if securityDataDir == "" {
-		securityDataDir = filepath.Join(p.Data, "security")
-	}
 	cve.RegisterHealth(datasetHealth, securityDataDir, cfg.Data.Trivy.Enabled)
 	blocklistCtx, cancelBlocklistUpdate := context.WithCancel(context.Background())
 	blocklistDone := make(chan struct{})
@@ -1164,6 +1299,20 @@ func run(args []string) int {
 	// the HTTP server because both raise events through it.
 	notifier := newNotifier(cfg, p, fqdnHost)
 	startupNotifications(binaryName, notifier, cfg, p, fqdnHost, accessLog)
+	rollbackNotice, noticeErr := updater.ConsumeRollbackNotice(p.Data)
+	if noticeErr != nil {
+		_ = accessLog.WriteLine(applog.LevelError, "update: could not read rollback notice: "+noticeErr.Error()+"\n")
+	} else if rollbackNotice.AttemptedVersion != "" {
+		if !rollbackNotice.Audited {
+			details := map[string]any{"previous_version": rollbackNotice.PreviousVersion, "attempted_version": rollbackNotice.AttemptedVersion, "failure_stage": rollbackNotice.FailureStage, "reason": rollbackNotice.Reason}
+			_ = auditLog.Write(applog.Entry{Event: "update.rollback_started", Category: "update", Severity: applog.SeverityError, Details: details, Result: applog.ResultFailure})
+			_ = auditLog.Write(applog.Entry{Event: "update.rolled_back", Category: "update", Severity: applog.SeverityWarn, Details: details, Result: applog.ResultSuccess})
+		}
+		errText := fmt.Sprintf("previous version %s; failure stage %s: %s", rollbackNotice.PreviousVersion, rollbackNotice.FailureStage, rollbackNotice.Reason)
+		if err := notifier.Send(notify.EventUpdateFailed, map[string]string{"new_version": rollbackNotice.AttemptedVersion, "error": errText}); err == nil || errors.Is(err, notify.ErrDisabled) {
+			_ = updater.RemoveRollbackNotice(p.Data, rollbackNotice.AttemptedVersion)
+		}
+	}
 	if stagedUpdateFailure != nil {
 		state := updater.LoadState(updater.StatePath(p.Data))
 		state.FailedKey = state.NotifiedKey
@@ -1172,21 +1321,31 @@ func run(args []string) int {
 		_ = accessLog.WriteLine(applog.LevelError, "update: staged update failed; current binary remains active: "+stagedUpdateFailure.Error()+"\n")
 		_ = notifier.Send(notify.EventUpdateFailed, map[string]string{"new_version": state.AvailableVersion, "error": stagedUpdateFailure.Error()})
 	}
-	updateState := updater.LoadState(updater.StatePath(p.Data))
-	if updateState.PendingInstalledVersion != "" {
-		_ = auditLog.Write(applog.Entry{Event: "update.installed", Category: "update", Severity: applog.SeverityInfo, Details: map[string]any{"previous_version": updateState.PendingPreviousVersion, "new_version": updateState.PendingInstalledVersion}, Result: applog.ResultSuccess})
-		_ = notifier.Send(notify.EventUpdateInstalled, map[string]string{
-			"previous_version": updateState.PendingPreviousVersion,
-			"new_version":      updateState.PendingInstalledVersion,
-		})
-		updateState.PendingInstalledVersion = ""
-		updateState.PendingPreviousVersion = ""
-		_ = updater.SaveState(updater.StatePath(p.Data), updateState)
-	}
 	var maintenanceMu sync.Mutex
 	var maintenanceSince time.Time
 	var recoveryEventMu sync.Mutex
 	recoveryEventHandled := false
+	var degradedState atomic.Bool
+	degradedLogStop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-degradedLogStop:
+				return
+			case <-ticker.C:
+				if degradedState.Load() {
+					status := sqlDB.RecoveryStatus()
+					message := databaseDegradedMessage(status.LastError)
+					fmt.Fprintln(os.Stderr, message)
+					if err := schedulerLog.WriteLocalLine(applog.LevelError, message+"\n"); err != nil {
+						fmt.Fprintln(os.Stderr, "could not write database degraded event to server.log:", err)
+					}
+				}
+			}
+		}
+	}()
 	sqlDB.SetMaintenanceHook(func(offline bool, status db.RecoveryStatus) {
 		recoveryEventMu.Lock()
 		if offline {
@@ -1199,10 +1358,12 @@ func run(args []string) int {
 		}
 		recoveryEventMu.Unlock()
 		event := "server.maintenance_recovered"
+		category := "server"
 		severity := applog.SeverityInfo
 		result := applog.ResultSuccess
 		message := "Server recovered from database maintenance mode"
 		if offline {
+			degradedState.Store(status.CacheUsable)
 			if err := writeDatabaseMaintenanceMarker(p.Cache, status.Since); err != nil {
 				_ = accessLog.WriteLine(applog.LevelError, "database maintenance state write failed: "+err.Error())
 			}
@@ -1213,14 +1374,34 @@ func run(args []string) int {
 			severity = applog.SeverityWarn
 			result = applog.ResultFailure
 			message = "Database connection failed; server entered maintenance mode"
+			if status.CacheUsable {
+				event = "database.degraded"
+				category = "database"
+				severity = applog.SeverityError
+				message = databaseDegradedMessage(status.LastError)
+				fmt.Fprintln(os.Stderr, message)
+				if err := schedulerLog.WriteLocalLine(applog.LevelError, message+"\n"); err != nil {
+					fmt.Fprintln(os.Stderr, "could not write database degraded event to server.log:", err)
+				}
+			}
 		}
 		if !offline {
+			degradedState.Store(false)
+			if status.CacheUsable {
+				event = "database.recovered"
+				category = "database"
+			}
 			if err := removeDatabaseMaintenanceMarker(p.Cache); err != nil {
 				_ = accessLog.WriteLine(applog.LevelError, "database maintenance state removal failed: "+err.Error())
 			}
 		}
-		_ = auditLog.Write(applog.Entry{Event: event, Category: "server", Severity: severity, Details: map[string]any{"reason": "database_connection", "attempts": status.Attempts}, Result: result})
-		if (offline && cfg.Server.Maintenance.Notify.OnEnter) || (!offline && cfg.Server.Maintenance.Notify.OnExit) {
+		details := map[string]any{"reason": "database_connection", "attempts": status.Attempts}
+		if status.CacheUsable {
+			details["replayed"] = status.Replayed
+			details["conflicts"] = status.Conflicts
+		}
+		_ = auditLog.Write(applog.Entry{Event: event, Category: category, Severity: severity, Details: details, Result: result})
+		if (offline && (status.CacheUsable || cfg.Server.Maintenance.Notify.OnEnter)) || (!offline && (status.CacheUsable || cfg.Server.Maintenance.Notify.OnExit)) {
 			since := status.Since
 			if !offline {
 				maintenanceMu.Lock()
@@ -1230,13 +1411,21 @@ func run(args []string) int {
 			event := notify.EventDatabaseError
 			vars := map[string]string{"since": since.Format(time.RFC3339), "error": message}
 			if !offline {
-				event = notify.EventMaintenanceRecovered
-				vars = map[string]string{"recovery_time": time.Now().UTC().Format(time.RFC3339), "status": "Operational"}
+				if status.CacheUsable {
+					event = notify.EventDatabaseRecovered
+					vars = map[string]string{"since": since.Format(time.RFC3339), "duration": time.Since(since).Round(time.Second).String(), "replayed": strconv.FormatUint(status.Replayed, 10), "conflicts": strconv.FormatUint(status.Conflicts, 10)}
+				} else {
+					event = notify.EventMaintenanceRecovered
+					vars = map[string]string{"recovery_time": time.Now().UTC().Format(time.RFC3339), "status": "Operational"}
+				}
 			}
 			if err := notifier.Send(event, vars); err != nil && !errors.Is(err, notify.ErrDisabled) {
 				_ = accessLog.WriteLine(applog.LevelWarn, "database maintenance notification failed: "+err.Error())
 			}
 		}
+	})
+	sqlDB.SetMirrorConflictHook(func(table, rowKey, localStamp, remoteStamp string) {
+		_ = auditLog.Write(applog.Entry{Event: "database.sync_conflict", Category: "database", Severity: applog.SeverityWarn, Target: &applog.Target{Type: table, ID: rowKey}, Details: map[string]any{"table": table, "row_key": rowKey, "local_updated_at": localStamp, "remote_updated_at": remoteStamp}, Result: applog.ResultFailure})
 	})
 	sqlDB.SetRecoveryExhaustedHook(func(attempts uint64) {
 		_ = auditLog.Write(applog.Entry{Event: "server.self_healing_exhausted", Category: "server", Severity: applog.SeverityError, Details: map[string]any{"reason": "database_connection", "attempts": attempts}, Result: applog.ResultFailure})
@@ -1340,22 +1529,40 @@ func run(args []string) int {
 	if flagWasSet(fs, "scheduler") {
 		return runSchedulerCLI(binaryName, sched, *schedulerFlag, firstArg(fs.Args()))
 	}
-
 	srv := server.New(server.Options{
-		Config:               cfg,
-		BinaryName:           binaryName,
-		OutputLang:           cliLang,
-		DB:                   sqlDB,
-		Store:                sqlDB,
-		DataDir:              p.Data,
-		CacheDir:             p.Cache,
-		AccessLog:            accessLog,
-		ServerLog:            schedulerLog,
-		RemoteLogs:           remoteLogs,
-		Version:              version.Version,
-		CommitID:             version.CommitID,
-		BuildDate:            version.BuildDate,
-		StartTime:            time.Now(),
+		Config:     cfg,
+		BinaryName: binaryName,
+		OutputLang: cliLang,
+		DB:         sqlDB,
+		Store:      sqlDB,
+		DataDir:    p.Data,
+		CacheDir:   p.Cache,
+		AccessLog:  accessLog,
+		ServerLog:  schedulerLog,
+		RemoteLogs: remoteLogs,
+		Version:    version.Version,
+		CommitID:   version.CommitID,
+		BuildDate:  version.BuildDate,
+		StartTime:  time.Now(),
+		OnReady: func() {
+			if err := updater.MarkReadyForCurrentUpdate(p.Data, version.String()); err != nil {
+				fmt.Fprintln(os.Stderr, binaryName+": write update readiness marker:", err)
+				return
+			}
+			updateState := updater.LoadState(updater.StatePath(p.Data))
+			if updateState.PendingInstalledVersion != "" {
+				_ = auditLog.Write(applog.Entry{Event: "update.installed", Category: "update", Severity: applog.SeverityInfo, Details: map[string]any{"previous_version": updateState.PendingPreviousVersion, "new_version": updateState.PendingInstalledVersion}, Result: applog.ResultSuccess})
+				_ = notifier.Send(notify.EventUpdateInstalled, map[string]string{"previous_version": updateState.PendingPreviousVersion, "new_version": updateState.PendingInstalledVersion})
+				updateState.PendingInstalledVersion = ""
+				updateState.PendingPreviousVersion = ""
+				_ = updater.SaveState(updater.StatePath(p.Data), updateState)
+			}
+			if paths.StartedElevated() && runtime.GOOS != "windows" && updater.HasPendingUpdate(version.String()) {
+				if err := updater.FinalizeCurrentPendingUpdate(p.Data, version.String()); err != nil {
+					fmt.Fprintln(os.Stderr, binaryName+": finalize ready update:", err)
+				}
+			}
+		},
 		TLSConfig:            tlsConfig,
 		StartupScheme:        scheme,
 		BoundListeners:       privilegedListeners,
@@ -1424,7 +1631,7 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	cveOptions := cve.Options{SecurityDir: cfg.Data.SecurityDir, NVDSource: cfg.Data.CVE.Source, APIKey: cfg.Data.CVE.APIKey, TrivyEnabled: cfg.Data.Trivy.Enabled, TrivySource: cfg.Data.Trivy.Source}
+	cveOptions := cve.Options{SecurityDir: securityDataDir, NVDSource: cfg.Data.CVE.Source, APIKey: cfg.Data.CVE.APIKey, TrivyEnabled: cfg.Data.Trivy.Enabled, TrivySource: cfg.Data.Trivy.Source}
 	if cve.NeedsInitialUpdate(cveOptions) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		updateDone := make(chan struct{})
@@ -1441,6 +1648,7 @@ func run(args []string) int {
 	}
 
 	pidPath := p.PIDFile
+	signal.Register(func() { close(degradedLogStop) })
 	signal.Register(func() { reportCleanupError(binaryName, "shut down HTTP server", srv.Shutdown()) })
 	// AI.md PART 31: the overlay providers are stopped right after the
 	// listeners are drained, so no onion or eepsite address stays published
@@ -1473,17 +1681,25 @@ func run(args []string) int {
 
 	// Non-blocking: installs OS signal handlers and returns immediately;
 	// the shutdown hooks registered above run when a signal arrives.
+	terminalSizeCtx, stopTerminalSize := context.WithCancel(context.Background())
+	terminal.StartResizeWatcher(terminalSizeCtx)
+	signal.Register(stopTerminalSize)
+	defer stopTerminalSize()
 	signal.Start()
 
-	banner.PrintStartupBanner(banner.BannerConfig{
-		AppName:         binaryName,
+	appName := strings.TrimSpace(cfg.Server.Branding.Title)
+	if appName == "" {
+		appName = binaryName
+	}
+	serverbanner.PrintServerStartupBanner(serverbanner.ServerBannerInfo{
+		AppName:         appName,
 		Version:         version.Version,
-		AppMode:         mode.GetCurrentAppMode().String(),
-		Debug:           mode.IsDebugEnabled(),
-		URLs:            startupURLsForResolver(srv, cfg, p),
-		StartupDateTime: banner.FormatStartupDateTime(time.Now()),
+		AppMode:         mode.GetAppModeString(),
+		URLs:            startupURLsForResolver(srv, cfg),
+		StartupDatetime: serverbanner.FormatStartupDateTime(time.Now()),
+		AdminToken:      firstRunAdminToken(generated, cfg.Server.Token),
 		Lang:            cliLang,
-		Setup:           firstRunSetup(generated, cfg.Server.Token, p.ConfigFile),
+		ForceColor:      forceColor,
 	})
 	// Start overlays after the single banner write so their asynchronous
 	// startup messages cannot split the banner.
@@ -1509,15 +1725,11 @@ func selectListenAddress(flagAddress, envAddress, configAddress, defaultAddress 
 	return defaultListenAddress
 }
 
-func firstRunSetup(firstRun bool, token, configFile string) []string {
+func firstRunAdminToken(firstRun bool, token string) string {
 	if !firstRun {
-		return nil
+		return ""
 	}
-	return []string{
-		"First run setup",
-		"Operator token (save this value): " + token,
-		"Configuration: " + configFile,
-	}
+	return token
 }
 
 func bindRootPorts(address, setting string) (map[string]net.Listener, error) {
@@ -1669,7 +1881,7 @@ func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, acce
 		FQDN:                        host,
 		DevTLD:                      fqdn.IsDevTLD(host, internalName),
 		TLSConfig:                   tlsConfig,
-		CVEOptions:                  cve.Options{SecurityDir: cfg.Data.SecurityDir, NVDSource: cfg.Data.CVE.Source, APIKey: cfg.Data.CVE.APIKey, TrivyEnabled: cfg.Data.Trivy.Enabled, TrivySource: cfg.Data.Trivy.Source},
+		CVEOptions:                  cve.Options{SecurityDir: filepath.Join(p.Data, "security"), NVDSource: cfg.Data.CVE.Source, APIKey: cfg.Data.CVE.APIKey, TrivyEnabled: cfg.Data.Trivy.Enabled, TrivySource: cfg.Data.Trivy.Source},
 		SecurityReportRetentionDays: cfg.Server.Security.Reports.RetentionDays,
 		PGPStore:                    pgp.NewStore(p.Config),
 		Keyservers:                  cfg.Web.Security.Keyservers,
@@ -1679,16 +1891,17 @@ func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, acce
 		// AI.md PART 21: the backup directory is the one resolved at
 		// startup and cached here — never re-resolved per run.
 		Backup: scheduler.BackupDeps{
-			Dir:        p.Backup,
-			Prefix:     paths.ProjectName,
-			ConfigFile: p.ConfigFile,
-			DBPath:     filepath.Join(p.DB, "server.db"),
-			ConfigDir:  p.Config,
-			DataDir:    p.Data,
-			AppVersion: version.String(),
-			Cfg:        cfg.Server.Backup,
-			Compliance: cfg.Server.Compliance.Enabled,
-			Audit:      auditLog,
+			Dir:           p.Backup,
+			Prefix:        paths.ProjectName,
+			ConfigFile:    p.ConfigFile,
+			DBPath:        filepath.Join(p.DB, "server.db"),
+			ConfigDir:     p.Config,
+			DataDir:       p.Data,
+			AppVersion:    version.String(),
+			Cfg:           cfg.Server.Backup,
+			DiskThreshold: cfg.Server.Maintenance.Cleanup.DiskThreshold,
+			Compliance:    len(cfg.Server.Compliance.EnabledStandards()) > 0,
+			Audit:         auditLog,
 		},
 		// AI.md PART 22: the update_check task compares the embedded
 		// build info against the configured channel and records what it

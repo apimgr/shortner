@@ -83,9 +83,14 @@ type BuildInfo struct {
 
 // FeaturesInfo lists PUBLIC non-negotiable features, per AI.md PART 13.
 type FeaturesInfo struct {
-	Tor   TorInfo `json:"tor"`
-	I2P   I2PInfo `json:"i2p"`
-	GeoIP string  `json:"geoip"`
+	Tor      TorInfo              `json:"tor"`
+	I2P      I2PInfo              `json:"i2p"`
+	GeoIP    string               `json:"geoip"`
+	Database *DatabaseFeatureInfo `json:"database,omitempty"`
+}
+
+type DatabaseFeatureInfo struct {
+	Fallback bool `json:"fallback"`
 }
 
 // TorInfo describes the Tor hidden service, per AI.md PART 13 and
@@ -395,6 +400,9 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 
 	status := "healthy"
 	var maintenance *MaintenanceInfo
+	if h.store.MirrorFallback() {
+		dbStatus = "degraded"
+	}
 	if db.SchemaMigrationDegraded() {
 		status = "maintenance"
 		maintenance = &MaintenanceInfo{
@@ -404,34 +412,40 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 		}
 	}
 	if recovery := h.store.RecoveryStatus(); recovery.Offline {
-		status = "maintenance"
-		since := recovery.Since
-		if since.IsZero() {
-			since = time.Now().UTC()
+		if recovery.CacheUsable {
+			status = "degraded"
+		} else {
+			status = "maintenance"
 		}
-		var lastAttempt, nextAttempt *time.Time
-		if recovery.Attempts == 0 && !recovery.Since.IsZero() {
-			next := recovery.Since.Add(recovery.RetryInterval)
-			nextAttempt = &next
-		} else if !recovery.LastAttempt.IsZero() {
-			last := recovery.LastAttempt
-			next := last.Add(recovery.RetryInterval)
-			lastAttempt, nextAttempt = &last, &next
-		}
-		maintenance = &MaintenanceInfo{
-			Reason:  "database_connection",
-			Message: "Database connection is unavailable; the server is retrying.",
-			Since:   since.Format(time.RFC3339),
-			SelfHealing: SelfHealingInfo{
-				Enabled: recovery.Enabled, Exhausted: recovery.Exhausted, Attempts: recovery.Attempts,
-				LastAttempt: lastAttempt, NextAttempt: nextAttempt,
-			},
-		}
-		if recovery.Exhausted {
-			maintenance.SelfHealing.NextAttempt = nil
+		if !recovery.CacheUsable {
+			since := recovery.Since
+			if since.IsZero() {
+				since = time.Now().UTC()
+			}
+			var lastAttempt, nextAttempt *time.Time
+			if recovery.Attempts == 0 && !recovery.Since.IsZero() {
+				next := recovery.Since.Add(recovery.RetryInterval)
+				nextAttempt = &next
+			} else if !recovery.LastAttempt.IsZero() {
+				last := recovery.LastAttempt
+				next := last.Add(recovery.RetryInterval)
+				lastAttempt, nextAttempt = &last, &next
+			}
+			maintenance = &MaintenanceInfo{
+				Reason:  "database_connection",
+				Message: "Database connection is unavailable; the server is retrying.",
+				Since:   since.Format(time.RFC3339),
+				SelfHealing: SelfHealingInfo{
+					Enabled: recovery.Enabled, Exhausted: recovery.Exhausted, Attempts: recovery.Attempts,
+					LastAttempt: lastAttempt, NextAttempt: nextAttempt,
+				},
+			}
+			if recovery.Exhausted {
+				maintenance.SelfHealing.NextAttempt = nil
+			}
 		}
 	}
-	if dbStatus != "ok" || diskStatus != "ok" {
+	if (dbStatus != "ok" && dbStatus != "degraded") || diskStatus != "ok" {
 		if status != "maintenance" {
 			status = "unhealthy"
 		}
@@ -456,6 +470,10 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 			project.Description = branding.Branding.Description
 		}
 	}
+	features := FeaturesInfo{Tor: torInfo, I2P: i2pInfo, GeoIP: "active"}
+	if h.store.HasLocalMirror() {
+		features.Database = &DatabaseFeatureInfo{Fallback: h.store.MirrorFallback()}
+	}
 	return HealthResponse{
 		Project:   project,
 		Status:    status,
@@ -468,11 +486,7 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 		Uptime:    formatUptime(time.Since(h.startTime)),
 		Mode:      mode.GetCurrentAppMode().String(),
 		Timestamp: time.Now().UTC().Truncate(time.Second),
-		Features: FeaturesInfo{
-			Tor:   torInfo,
-			I2P:   i2pInfo,
-			GeoIP: "active",
-		},
+		Features:  features,
 		Checks: ChecksInfo{
 			Database:  dbStatus,
 			Cache:     coreChecks.cache,

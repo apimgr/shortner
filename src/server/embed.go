@@ -3,14 +3,12 @@ package server
 
 import "embed"
 
-// TemplateFS embeds every file under template/, including the current
-// .gitkeep placeholder — real .tmpl files land with PART 16 (web frontend).
+// TemplateFS embeds the complete server-rendered page set.
 //
-//go:embed all:template
+//go:embed template
 var TemplateFS embed.FS
 
-// StaticFS embeds every file under static/, including the current
-// .gitkeep placeholder — real static assets land with PART 16.
+// StaticFS embeds the server's static assets.
 //
-//go:embed all:static
+//go:embed static
 var StaticFS embed.FS

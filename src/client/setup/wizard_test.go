@@ -2,8 +2,13 @@ package setup
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/bubbles/textinput"
 )
 
 // clearDisplayEnv resets every environment variable display.DetectDisplayEnv
@@ -16,6 +21,32 @@ func clearDisplayEnv(t *testing.T) {
 		"WAYLAND_DISPLAY", "DISPLAY", "TERM", "__CFBundleIdentifier",
 	} {
 		t.Setenv(name, "")
+	}
+}
+
+func TestSetupConnectionRequiresProjectDiscovery(t *testing.T) {
+	for _, project := range []string{"shortner", "another-project"} {
+		t.Run(project, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/autodiscover" {
+					http.NotFound(w, r)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": map[string]string{"name": project, "version": "1.2.3"}})
+			}))
+			defer server.Close()
+			inputs := []textinput.Model{textinput.New(), textinput.New()}
+			inputs[fieldServer].SetValue(server.URL)
+			model := wizardModel{ctx: context.Background(), opts: Options{UserAgent: "shortner-cli/test", APIVersion: "v1", Language: "en"}, inputs: inputs}
+			message := model.testConnection()().(testResultMsg)
+			if project == "shortner" {
+				if message.err != nil || message.doc == nil || message.doc.Name != project {
+					t.Fatalf("testConnection() = (%+v, %v), want project discovery", message.doc, message.err)
+				}
+			} else if message.err == nil || message.doc == nil {
+				t.Fatalf("testConnection() = (%+v, %v), want rejected project", message.doc, message.err)
+			}
+		})
 	}
 }
 

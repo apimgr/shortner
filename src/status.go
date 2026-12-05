@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -36,6 +37,15 @@ func runStatus(binaryName string, p paths.Paths) int {
 }
 
 func runStatusWithOptions(binaryName string, p paths.Paths, addressOverride, portOverride string) int {
+	if cfg, err := config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db")); err == nil {
+		color.SetEmojiOverride(cfg.Output.Emoji)
+		if preference, parseErr := color.ParseFlag(cfg.Output.Color); parseErr == nil {
+			color.SetColorOverride(preference)
+		}
+	} else {
+		color.SetEmojiOverride(nil)
+		color.SetColorOverride(nil)
+	}
 	if pidfile.IsContainer() {
 		endpoint, endpointErr := statusHealthEndpoint(p, addressOverride, portOverride)
 		if endpointErr != nil {

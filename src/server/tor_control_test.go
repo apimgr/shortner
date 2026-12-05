@@ -18,8 +18,10 @@ import (
 func TestTorControlRoutesLoopbackOnlyAndInternal(t *testing.T) {
 	dirs := tor.Dirs{Config: t.TempDir(), Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), config.DefaultTor(), dirs, nil, nil)
+	cfg := config.Default("/db")
+	cfg.Server.Token = "adm_test-token"
 	router := chi.NewRouter()
-	registerTorControlRoutes(router, manager, newBrandingStateStore(config.Default("/db")), dirs)
+	registerTorControlRoutes(router, manager, newBrandingStateStore(cfg), dirs)
 
 	remote := httptest.NewRequest(http.MethodGet, "/server/tor/status", nil)
 	remote.RemoteAddr = "192.0.2.4:52300"
@@ -31,6 +33,7 @@ func TestTorControlRoutesLoopbackOnlyAndInternal(t *testing.T) {
 
 	local := httptest.NewRequest(http.MethodGet, "/server/tor/status", nil)
 	local.RemoteAddr = "[::1]:52300"
+	local.Header.Set("Authorization", "Bearer "+cfg.Server.Token)
 	localResult := httptest.NewRecorder()
 	router.ServeHTTP(localResult, local)
 	if localResult.Code != http.StatusOK {
@@ -51,11 +54,14 @@ func TestTorControlRoutesLoopbackOnlyAndInternal(t *testing.T) {
 func TestTorControlRoutesRejectMethodMismatchAndUnknownJSON(t *testing.T) {
 	dirs := tor.Dirs{Config: t.TempDir(), Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), config.DefaultTor(), dirs, nil, nil)
+	cfg := config.Default("/db")
+	cfg.Server.Token = "adm_test-token"
 	router := chi.NewRouter()
-	registerTorControlRoutes(router, manager, newBrandingStateStore(config.Default("/db")), dirs)
+	registerTorControlRoutes(router, manager, newBrandingStateStore(cfg), dirs)
 
 	method := httptest.NewRequest(http.MethodDelete, "/server/tor/status", nil)
 	method.RemoteAddr = "127.0.0.1:52300"
+	method.Header.Set("Authorization", "Bearer "+cfg.Server.Token)
 	methodResult := httptest.NewRecorder()
 	router.ServeHTTP(methodResult, method)
 	if methodResult.Code != http.StatusNotFound {
@@ -64,6 +70,7 @@ func TestTorControlRoutesRejectMethodMismatchAndUnknownJSON(t *testing.T) {
 
 	unknown := httptest.NewRequest(http.MethodPost, "/server/tor/regenerate", strings.NewReader(`{"confirm":true,"unexpected":1}`))
 	unknown.RemoteAddr = "127.0.0.1:52300"
+	unknown.Header.Set("Authorization", "Bearer "+cfg.Server.Token)
 	unknown.Header.Set("Content-Type", "application/json")
 	unknownResult := httptest.NewRecorder()
 	router.ServeHTTP(unknownResult, unknown)
@@ -78,11 +85,15 @@ func TestTorControlValidationIncludesWinningConfigLocation(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("server:\n  tor:\n    max_circuits: 10\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(configDir, "secrets.yml"), []byte("server:\n  token: adm_test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	dbPath := filepath.Join(configDir, "server.db")
 	cfg, err := config.Load(configPath, dbPath)
 	if err != nil {
 		t.Fatalf("config.Load() error = %v", err)
 	}
+	cfg.Server.Token = "adm_test-token"
 	dirs := tor.Dirs{Config: configDir, Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), cfg.Server.Tor, dirs, nil, nil)
 	state := newBrandingStateStore(cfg)
@@ -99,6 +110,7 @@ func TestTorControlValidationIncludesWinningConfigLocation(t *testing.T) {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodPost, "/server/tor/validate", nil)
 		request.RemoteAddr = "127.0.0.1:52300"
+		request.Header.Set("Authorization", "Bearer "+cfg.Server.Token)
 		result := httptest.NewRecorder()
 		router.ServeHTTP(result, request)
 		if result.Code != http.StatusOK {
@@ -125,7 +137,7 @@ func TestTorControlValidationIncludesWinningConfigLocation(t *testing.T) {
 			t.Fatal("valid startup config unexpectedly reported max_circuits invalid")
 		}
 	}
-	dropDir := filepath.Join(configDir, "yaml.d")
+	dropDir := filepath.Join(configDir, "server.d")
 	if err := os.Mkdir(dropDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

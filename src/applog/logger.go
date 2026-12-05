@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// ConsoleMu serializes complete user-facing console writes with startup
+// banners so concurrent output cannot split a banner across log lines.
+var ConsoleMu sync.Mutex
+
 type rotationPolicy struct {
 	never        bool
 	period       string

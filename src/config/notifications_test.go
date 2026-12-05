@@ -100,6 +100,7 @@ func TestApplySMTPEnv(t *testing.T) {
 			}
 
 			cfg := &Config{}
+			cfg.firstRun = true
 			cfg.Server.Notifications = DefaultNotifications()
 			cfg.Server.Notifications.Email.SMTP.Host = "file.example.com"
 

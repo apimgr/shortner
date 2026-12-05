@@ -34,7 +34,6 @@ func TestParseDuration(t *testing.T) {
 func TestValidateDatabaseCacheDurations(t *testing.T) {
 	cfg := Default("/db")
 	cfg.Server.Database.Driver = "libsql"
-	cfg.Server.Database.Cache.Enabled = true
 	cfg.Server.Database.Cache.SyncInterval = "0s"
 	cfg.Server.Database.Cache.MaxAge = "invalid"
 	warnings := Validate(cfg)
@@ -63,18 +62,6 @@ func TestValidateMaintenanceSelfHealingAndCleanup(t *testing.T) {
 		if !anyContains(warnings, name) {
 			t.Errorf("Validate() warnings = %v, missing %q", warnings, name)
 		}
-	}
-}
-
-func TestValidateDisablesDatabaseCacheForSQLite(t *testing.T) {
-	cfg := Default("/db")
-	cfg.Server.Database.Cache.Enabled = true
-	warnings := Validate(cfg)
-	if cfg.Server.Database.Cache.Enabled {
-		t.Fatal("Validate() left cache enabled with the SQLite driver")
-	}
-	if !anyContains(warnings, "server.database.cache.enabled") {
-		t.Fatalf("Validate() warnings = %v, want SQLite cache incompatibility warning", warnings)
 	}
 }
 

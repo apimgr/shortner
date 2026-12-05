@@ -232,7 +232,7 @@ func eventSeverity(event string) string {
 		return "critical"
 	case EventSSLExpiring, EventDiskLow:
 		return "warning"
-	case EventStartup, EventShutdown, EventBackupComplete, EventSSLRenewed, EventUpdateInstalled, EventUpdateAvailable, EventUpdateStaged:
+	case EventStartup, EventShutdown, EventBackupComplete, EventSSLRenewed, EventUpdateInstalled, EventUpdateAvailable, EventUpdateStaged, EventDatabaseRecovered:
 		return "info"
 	default:
 		return "warning"

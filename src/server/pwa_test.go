@@ -118,7 +118,11 @@ func TestPWAServiceWorkerUsesBuildStampAndNoCache(t *testing.T) {
 	}
 	for _, required := range []string{
 		"const NAV_TIMEOUT_MS = 8000",
-		"withTimeout(fetch(request), NAV_TIMEOUT_MS)",
+		"async function fetchNavigation(request)",
+		"const deadline = Date.now() + NAV_TIMEOUT_MS",
+		"const remaining = deadline - Date.now()",
+		"return withTimeout(fetch(request), remaining)",
+		"event.respondWith(fetchNavigation(request)",
 		"if (response.redirected) {",
 		"return response;",
 		"response.ok && !response.redirected",
@@ -172,6 +176,35 @@ func TestPWAResourcesUseConfiguredBaseURL(t *testing.T) {
 	router.ServeHTTP(worker, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
 	if !strings.Contains(worker.Body.String(), `"/myproject/static/css/common.css`) {
 		t.Error("service worker precache paths do not include the configured base URL")
+	}
+	workerSource := worker.Body.String()
+	precacheStart := strings.Index(workerSource, "const PRECACHE = [")
+	if precacheStart < 0 {
+		t.Fatal("service worker precache list is missing")
+	}
+	precacheEnd := strings.Index(workerSource[precacheStart:], "];")
+	if precacheEnd < 0 {
+		t.Fatal("service worker precache list is not closed")
+	}
+	precache := workerSource[precacheStart : precacheStart+precacheEnd]
+	for _, generated := range []string{"runtime.css", "swagger-theme.css", "graphql-theme.css"} {
+		if strings.Contains(precache, generated) {
+			t.Errorf("generated stylesheet %q must not be precached", generated)
+		}
+	}
+	networkFirst := strings.Index(workerSource, "if (GENERATED_CSS.test(scopedPath))")
+	if networkFirst < 0 {
+		t.Fatal("generated stylesheet network-first handler is missing")
+	}
+	if !strings.Contains(workerSource, `const scopedPath = url.pathname.startsWith(SCOPE_PATH)`) {
+		t.Fatal("service worker asset routing must resolve paths relative to its registration scope")
+	}
+	if !strings.Contains(workerSource, `scopedPath.startsWith("/api/")`) {
+		t.Fatal("service worker must leave base-URL-prefixed API requests network-only")
+	}
+	staticFallback := strings.Index(workerSource[networkFirst:], `if (scopedPath.startsWith("/static/"))`)
+	if staticFallback < 0 {
+		t.Fatal("generated stylesheets must use network-first handling before the static cache-first handler")
 	}
 	if got, want := worker.Header().Get("Service-Worker-Allowed"), "/myproject/"; got != want {
 		t.Errorf("Service-Worker-Allowed = %q, want %q", got, want)

@@ -205,6 +205,7 @@ func VerifyForRestore(path, password, appVersion string) (*Manifest, []string, e
 }
 
 func VerifyForRestoreWithLimits(path, password, appVersion string, limits ArchiveLimits) (*Manifest, []string, error) {
+	limits = defaultRestoreLimits(limits)
 	if err := verifyWithLimits(path, password, limits); err != nil {
 		return nil, nil, err
 	}

@@ -101,7 +101,7 @@ func TestBrandingConfigWatcherAppliesLiveRuntimeSettings(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dropDir := filepath.Join(dir, "yaml.d")
+	dropDir := filepath.Join(dir, "server.d")
 	if err := os.Mkdir(dropDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

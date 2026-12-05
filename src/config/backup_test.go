@@ -84,7 +84,6 @@ func TestValidateBackupReplacesInvalidValues(t *testing.T) {
 	cfg.Server.Backup.Retention.KeepMonthly = -12
 	cfg.Server.Backup.Retention.KeepYearly = -2
 	cfg.Server.Backup.Retention.MaxTotalSize = "banana"
-	cfg.Server.Backup.DiskThreshold = 0
 
 	warnings := validateBackup(cfg, defaults)
 
@@ -97,18 +96,12 @@ func TestValidateBackupReplacesInvalidValues(t *testing.T) {
 	if r.MaxTotalSize != dr.MaxTotalSize {
 		t.Errorf("max_total_size = %q, want the default %q", r.MaxTotalSize, dr.MaxTotalSize)
 	}
-	if cfg.Server.Backup.DiskThreshold != defaults.Server.Backup.DiskThreshold {
-		t.Errorf("disk_threshold = %d, want the default %d",
-			cfg.Server.Backup.DiskThreshold, defaults.Server.Backup.DiskThreshold)
-	}
-
 	for _, key := range []string{
 		"server.backup.retention.max_backups",
 		"server.backup.retention.keep_weekly",
 		"server.backup.retention.keep_monthly",
 		"server.backup.retention.keep_yearly",
 		"server.backup.retention.max_total_size",
-		"server.backup.disk_threshold",
 	} {
 		w := warningFor(warnings, key)
 		if w == "" {
@@ -153,30 +146,6 @@ func TestValidateBackupWarnsAboveRecommendedThresholds(t *testing.T) {
 		}
 		if !strings.Contains(w, "exceeds recommended") || !strings.Contains(w, unit) {
 			t.Errorf("warning for %s = %q, want \"exceeds recommended\" and %q", key, w, unit)
-		}
-	}
-}
-
-func TestValidateBackupDiskThresholdRange(t *testing.T) {
-	defaults := Default("")
-	for _, threshold := range []int{0, -1, 101} {
-		cfg := Default("")
-		cfg.Server.Backup.DiskThreshold = threshold
-		warnings := validateBackup(cfg, defaults)
-		if warningFor(warnings, "server.backup.disk_threshold") == "" {
-			t.Errorf("disk_threshold %d produced no warning", threshold)
-		}
-		if cfg.Server.Backup.DiskThreshold != defaults.Server.Backup.DiskThreshold {
-			t.Errorf("disk_threshold %d was not reset to the default", threshold)
-		}
-	}
-
-	// The boundaries themselves are valid.
-	for _, threshold := range []int{1, 100} {
-		cfg := Default("")
-		cfg.Server.Backup.DiskThreshold = threshold
-		if w := warningFor(validateBackup(cfg, defaults), "server.backup.disk_threshold"); w != "" {
-			t.Errorf("disk_threshold %d warned: %q", threshold, w)
 		}
 	}
 }

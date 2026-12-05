@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	clientconfig "github.com/apimgr/shortner/src/client/config"
+	"github.com/apimgr/shortner/src/common/color"
 )
 
 // Flags holds every parsed command-line flag. AI.md PART 32 requires the
@@ -186,6 +187,9 @@ func (f *Flags) setValue(name, value string) error {
 	case "--config":
 		f.Config = value
 	case "--color":
+		if _, err := color.ParseFlag(value); err != nil {
+			return err
+		}
 		f.Color = value
 	case "--lang":
 		f.Lang = value

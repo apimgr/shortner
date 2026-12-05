@@ -72,6 +72,8 @@ type PageData struct {
 	ToastDuration          int
 	ToastWarningDuration   int
 	RuntimeCSSStamp        string
+	SwaggerThemeStamp      string
+	GraphQLThemeStamp      string
 
 	// Lang and Dir drive translated templates and the document's language
 	// metadata. LangName is the active locale's native name for the footer.
@@ -104,6 +106,8 @@ type PageData struct {
 	// banner is rendered visible only when no cookie_consent cookie exists,
 	// never hidden and revealed by a script.
 	HasConsentCookie             bool
+	ConsentPreferences           bool
+	ConsentAnalytics             bool
 	ConsentRequired              bool
 	ConsentMessage               string
 	ConsentPolicyURL             string
@@ -169,7 +173,7 @@ type frontendDeps struct {
 func (fd *frontendDeps) contactAntispam() config.ContactAntispam {
 	settings := fd.antispam.Load()
 	if settings == nil {
-		return fd.cfg.Server.Contact.Antispam
+		return fd.cfg.Server.Pages.Contact.Antispam
 	}
 	copy := *settings
 	copy.BlockedWords = append([]string(nil), settings.BlockedWords...)
@@ -274,10 +278,7 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 	footerHTML := fd.operatorHTML(r, "footer", variables)
 	headerHTML := fd.operatorHTML(r, "header", variables)
 
-	cookieName := cfg.Server.CSRF.CookieName
-	if cookieName == "" {
-		cookieName = "csrf_token"
-	}
+	cookieName := csrfCookieName
 
 	lang := langFromContext(r)
 	announcements := activeAnnouncements(cfg.Web.Announcements, r, time.Now())
@@ -341,6 +342,8 @@ func (fd *frontendDeps) newPageData(r *http.Request, csrfToken, title, descripti
 		IsOverlayRequest: overlay,
 
 		HasConsentCookie:             hasConsentCookie(r),
+		ConsentPreferences:           readConsent(r).Preferences,
+		ConsentAnalytics:             readConsent(r).Analytics,
 		ConsentRequired:              r.URL.Query().Get("consent_required") == "1",
 		ConsentMessage:               defaultString(cfg.Server.Privacy.GetConsentMessage(), i18n.Translate(lang, "privacy.consent.message")),
 		ConsentPolicyURL:             cfg.Server.Privacy.Consent.Policy.URL,
@@ -568,11 +571,7 @@ func pageRobots(path string) string {
 // if none was set (csrfMiddleware always sets one on GET, so this should
 // only be empty when CSRF is disabled).
 func requestCSRFToken(r *http.Request, cfg *config.Config) string {
-	name := cfg.Server.CSRF.CookieName
-	if name == "" {
-		name = "csrf_token"
-	}
-	c, err := r.Cookie(name)
+	c, err := r.Cookie(csrfCookieName)
 	if err != nil {
 		return ""
 	}

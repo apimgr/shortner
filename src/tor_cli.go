@@ -445,6 +445,9 @@ func torControlRequest(p paths.Paths, method, endpoint string, body any, result 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if token := torOperatorToken(p); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("Accept-Language", cliLang)
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {

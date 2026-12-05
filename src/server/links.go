@@ -556,10 +556,8 @@ func (ld *linkDeps) resolveHandler(w http.ResponseWriter, r *http.Request) {
 	ua := r.Header.Get("User-Agent")
 	if !requestWasHEAD(r) && !isBotUserAgent(ua) {
 		ip := ld.resolver.ResolveClientIP(r)
-		// Country/region are looked up on the raw IP before RecordClick
-		// anonymizes and discards it, per AI.md PART 19: GeoIP lookups run
-		// on the real client address, but only the anonymized IP is ever
-		// persisted. A nil Manager or an unresolvable/private address
+		// Country/region are looked up on the client IP before RecordClick
+		// stores the click. A nil Manager or an unresolvable/private address
 		// yields an empty Result — never blocks or delays the redirect.
 		var country, region string
 		if ld.geo != nil {
@@ -594,11 +592,9 @@ type DayCount struct {
 	Count int    `json:"count"`
 }
 
-// ClickInfo is a single click, IP already anonymized per IDEA.md "Data
-// models" (never the raw IP — see security.AnonymizeIP / db.RecordClick).
+// ClickInfo is a single click, including the resolved client IP.
 type ClickInfo struct {
 	Timestamp string `json:"timestamp"`
-	IP        string `json:"ip"`
 	Referrer  string `json:"referrer,omitempty"`
 	Country   string `json:"country,omitempty"`
 	Region    string `json:"region,omitempty"`
@@ -701,7 +697,6 @@ func buildStatsResponse(link *db.Link, clicks []db.Click) StatsResponse {
 		if i < statsRecentLimit {
 			recent = append(recent, ClickInfo{
 				Timestamp: c.Timestamp.Format(time.RFC3339),
-				IP:        c.IP,
 				Referrer:  c.Referrer,
 				Country:   c.Country,
 				Region:    c.Region,

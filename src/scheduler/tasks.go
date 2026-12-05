@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -174,16 +173,11 @@ type databaseProbeState struct {
 	lastNotified time.Time
 }
 
-var databaseCredentialPattern = regexp.MustCompile(`(?i)(password|passwd|token|auth_token|authtoken|secret)(\s*[:=]\s*|["']\s*:\s*["'])([^&\s,;"']+)`)
-var databaseURLCredentialPattern = regexp.MustCompile(`(?i)(://)[^/@\s]+@`)
-
 func redactDatabaseProbeError(err error) string {
 	if err == nil {
 		return "database probe failed"
 	}
-	message := databaseCredentialPattern.ReplaceAllString(err.Error(), "$1$2[redacted]")
-	message = databaseURLCredentialPattern.ReplaceAllString(message, "$1[redacted]@")
-	return strings.TrimSpace(message)
+	return db.RedactDatabaseError(err)
 }
 
 func databaseCheckTask(deps Deps) TaskFunc {

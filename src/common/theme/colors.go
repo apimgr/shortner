@@ -46,7 +46,7 @@ var ThemePaletteLight = ThemePalette{
 	Background: "#ffffff", Foreground: "#1f2328",
 	Primary: "#0969da", Secondary: "#1a7f37", Accent: "#8250df",
 	Success: "#1a7f37", Warning: "#7d4e00", Error: "#d1242f", Info: "#0969da",
-	Surface: "#f6f8fa", SurfaceAlt: "#eff2f5", Border: "#818b98", Muted: "#59636e",
+	Surface: "#ffffff", SurfaceAlt: "#f6f8fa", Border: "#818b98", Muted: "#59636e",
 }
 
 // TerminalPalette holds ANSI 16-color indices (0-15) for CLI/TUI — never

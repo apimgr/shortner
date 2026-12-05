@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,7 +47,8 @@ func registerTorControlRoutes(r interface{ Handle(string, http.Handler) }, manag
 		return
 	}
 	r.Handle("/server/tor/*", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if !isLoopbackPeer(req.RemoteAddr) {
+		current := branding.load(nil)
+		if !isLoopbackPeer(req.RemoteAddr) || current == nil || current.Config == nil || !validTorOperatorToken(req, current.Config.Server.Token) {
 			http.NotFound(w, req)
 			return
 		}
@@ -192,6 +194,19 @@ func registerTorControlRoutes(r interface{ Handle(string, http.Handler) }, manag
 			http.NotFound(w, req)
 		}
 	}))
+}
+
+func validTorOperatorToken(req *http.Request, expected string) bool {
+	if expected == "" {
+		return false
+	}
+	const prefix = "Bearer "
+	header := req.Header.Get("Authorization")
+	if !strings.HasPrefix(header, prefix) {
+		return false
+	}
+	provided := strings.TrimPrefix(header, prefix)
+	return len(provided) == len(expected) && subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
 var errAmbiguousVanityCandidate = errors.New("multiple vanity candidates match")

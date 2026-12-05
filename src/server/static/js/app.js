@@ -2,7 +2,7 @@
 // Structure": ONE file, no framework, no build step. Every feature this
 // file touches already works without JavaScript (native form POSTs,
 // server-rendered success states) — this only improves the experience.
-// All hooks are data-action attributes, never inline onclick.
+// All behavior hooks use data-js-* attributes, never inline onclick.
 (function () {
   "use strict";
 
@@ -155,13 +155,13 @@
       var updateButton = document.createElement("button");
       updateButton.type = "button";
       updateButton.className = "btn btn-primary btn-sm";
-      updateButton.setAttribute("data-action", "update-app");
+      updateButton.setAttribute("data-js-action", "update-app");
       updateButton.textContent = labels.updateNow;
       updateButton.addEventListener("click", updateApp);
       var laterButton = document.createElement("button");
       laterButton.type = "button";
       laterButton.className = "btn btn-secondary btn-sm";
-      laterButton.setAttribute("data-action", "dismiss-update");
+      laterButton.setAttribute("data-js-action", "dismiss-update");
       laterButton.textContent = labels.updateLater;
       laterButton.addEventListener("click", function () { banner.hidden = true; });
       banner.append(label, updateButton, laterButton);
@@ -262,7 +262,9 @@
         document.cookie = "dismissed_announcements=" + encodeURIComponent(ids.join(",")) +
           "; path=/; max-age=31536000; samesite=lax" + secure;
         var banner = form.closest(".site-banner");
-        if (banner) banner.remove();
+        var item = form.closest("[data-announcement-id]");
+        if (item) item.remove();
+        if (banner && !banner.querySelector(".site-banner-text")) banner.remove();
       });
     });
   }
@@ -416,7 +418,7 @@
 
   function enhanceVisibleTokenCopy() {
     if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") return;
-    document.querySelectorAll("[data-copy-visible-token][hidden]").forEach(function (button) {
+    document.querySelectorAll("[data-js-copy-visible-token][hidden]").forEach(function (button) {
       button.hidden = false;
     });
   }
@@ -438,24 +440,51 @@
     root.classList.remove("theme-dark", "theme-light", "theme-auto");
     root.classList.add("theme-" + theme);
 
-    var button = document.querySelector('[data-action="toggle-theme"]');
+    updateThemeToggle(theme);
+  }
+
+  function nextTheme(theme) {
+    var order = ["dark", "light", "auto"];
+    return order[(order.indexOf(theme) + 1) % order.length];
+  }
+
+  function updateThemeToggle(theme) {
+    var form = document.querySelector(".theme-toggle-form");
+    if (!form) return;
+    var target = nextTheme(theme);
+    var input = form.querySelector('input[name="theme"]');
+    var button = form.querySelector(".theme-button");
+    var label = form.getAttribute("data-theme-label-" + target) || target;
+    if (input) input.value = target;
     if (button) {
       button.setAttribute("data-theme", theme);
-      button.setAttribute("aria-label", "Theme: " + theme + " (select to switch between dark, light, and auto)");
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+      var text = button.querySelector(".visually-hidden");
+      if (text) text.textContent = label;
       var icon = button.querySelector("[data-theme-icon]");
-      if (icon) {
-        icon.textContent = THEME_ICONS[theme] || THEME_ICONS.dark;
-      }
+      if (icon) icon.textContent = THEME_ICONS[theme] || THEME_ICONS.dark;
     }
   }
 
-  // toggleTheme changes only the current page view. Persistence uses the
-  // consent-gated no-JavaScript form, per AI.md PART 16.
-  function toggleTheme() {
-    var order = ["dark", "light", "auto"];
-    var current = currentThemeClass(document.documentElement);
-    var next = order[(order.indexOf(current) + 1) % order.length];
-    applyTheme(next);
+  document.querySelectorAll(".theme-toggle-form").forEach(function (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var target = nextTheme(currentThemeClass(document.documentElement));
+      var data = new FormData(form);
+      data.set("theme", target);
+      fetch(form.action, {
+        method: form.method || "POST",
+        body: data,
+        credentials: "same-origin"
+      }).then(function (response) {
+        if (!response.ok) throw new Error("Theme update failed");
+        applyTheme(target);
+      }).catch(function () {
+        HTMLFormElement.prototype.submit.call(form);
+      });
+    });
+    updateThemeToggle(currentThemeClass(document.documentElement));
   }
 
   function openDialog(id) {
@@ -474,8 +503,19 @@
   function enhanceNavigation() {
     var toggle = document.getElementById("nav-toggle");
     var panel = document.getElementById("nav-panel");
+    var nav = document.getElementById("navigation");
     if (!toggle || !panel) return;
     panel.inert = !toggle.checked;
+    function updateCollapsedState() {
+      if (!nav) return;
+      var wide = window.matchMedia("(min-width: 768px)").matches;
+      document.documentElement.classList.toggle("nav-collapsed", wide && nav.scrollWidth > nav.clientWidth);
+    }
+    updateCollapsedState();
+    window.addEventListener("resize", updateCollapsedState);
+    if (window.ResizeObserver && nav) {
+      new ResizeObserver(updateCollapsedState).observe(nav);
+    }
     toggle.addEventListener("change", function () {
       panel.inert = !toggle.checked;
       if (toggle.checked) {
@@ -494,26 +534,25 @@
 
   enhanceNavigation();
 
+  document.querySelectorAll("[data-js-cookie-preferences]").forEach(function (link) {
+    link.addEventListener("click", function (event) {
+      var dialog = document.getElementById("cookie-preferences-modal");
+      if (!dialog || typeof dialog.showModal !== "function") return;
+      event.preventDefault();
+      dialog.showModal();
+    });
+  });
+
   document.addEventListener("click", function (event) {
-    var el = event.target.closest("[data-action]");
+    var el = event.target.closest("[data-js-action]");
     if (!el) {
       return;
     }
-    var action = el.getAttribute("data-action");
+    var action = el.getAttribute("data-js-action");
 
     switch (action) {
-      case "toggle-theme":
-        toggleTheme();
-        break;
       // The checkbox and labels keep navigation usable without JavaScript;
       // enhanceNavigation adds keyboard focus and inert behavior when present.
-      // The footer trigger is a real link to /server/privacy#cookies so the
-      // preferences stay reachable without JS; with JS the dialog opens
-      // instead of navigating.
-      case "open-consent-preferences":
-        event.preventDefault();
-        openDialog("consent-preferences-dialog");
-        break;
       case "close-dialog":
         closeDialog(el.closest("dialog"));
         break;
@@ -521,12 +560,20 @@
         break;
     }
 
-    if (el.hasAttribute("data-copy") || el.hasAttribute("data-copy-visible-token")) {
-      var visibleToken = el.hasAttribute("data-copy-visible-token");
+    if (el.hasAttribute("data-js-copy") || el.hasAttribute("data-js-copy-visible-token")) {
+      var visibleToken = el.hasAttribute("data-js-copy-visible-token");
       var tokenCode = visibleToken ? el.parentElement.querySelector(".copy-value") : null;
       var value = visibleToken && tokenCode ? tokenCode.textContent.trim() : el.getAttribute("data-copy");
       copyToClipboard(value).then(function () {
         var copied = t("a11y.copied_to_clipboard", "Copied to clipboard");
+        var copyText = el.querySelector(".copy-text");
+        var originalText = copyText ? copyText.textContent : "";
+        el.classList.add("is-copied");
+        if (copyText) copyText.textContent = copied;
+        window.setTimeout(function () {
+          el.classList.remove("is-copied");
+          if (copyText) copyText.textContent = originalText;
+        }, 2000);
         showToast(copied, "success");
         announce(copied);
       }, function () {
@@ -551,7 +598,7 @@
     // After a successful link creation (server-rendered success card),
     // offer a one-click copy of the new short URL.
     var successTitle = document.getElementById("home-success-title");
-    var successCopy = successTitle ? successTitle.closest(".section-card").querySelector("[data-copy]") : null;
+    var successCopy = successTitle ? successTitle.closest(".section-card").querySelector("[data-js-copy]") : null;
     if (successCopy) {
       successCopy.focus({ preventScroll: true });
     }

@@ -20,17 +20,14 @@ func (fd *frontendDeps) runtimeCSS() (string, string) {
 	validAccent := config.IsValidAccent(accent)
 	duration := cfg.Server.Notifications.WebUI.Duration
 	warningDuration := cfg.Server.Notifications.WebUI.WarningDuration
-	if !validAccent && duration == 3 && warningDuration == 5 {
-		return "", ""
-	}
 	var css strings.Builder
 	css.WriteString("@layer tokens{\n")
 	if validAccent {
 		dark := config.AccentForTheme(accent, "dark")
 		light := config.AccentForTheme(accent, "light")
-		fmt.Fprintf(&css, ":root{--color-primary:%s;--color-primary-bg:%s;--color-link:var(--color-primary)}\n", dark, accentTint(dark, 15))
-		fmt.Fprintf(&css, "html.theme-light{--color-primary:%s;--color-primary-bg:%s;--color-link:var(--color-primary)}\n", light, accentTint(light, 12))
-		fmt.Fprintf(&css, "@media(prefers-color-scheme:light){html.theme-auto{--color-primary:%s;--color-primary-bg:%s;--color-link:var(--color-primary)}}\n", light, accentTint(light, 12))
+		fmt.Fprintf(&css, ":root{--color-primary:%s;--color-primary-bg:%s}\n", dark, accentTint(dark, 15))
+		fmt.Fprintf(&css, "html.theme-light{--color-primary:%s;--color-primary-bg:%s}\n", light, accentTint(light, 12))
+		fmt.Fprintf(&css, "@media(prefers-color-scheme:light){html.theme-auto{--color-primary:%s;--color-primary-bg:%s}}\n", light, accentTint(light, 12))
 	}
 	fmt.Fprintf(&css, ":root{--toast-duration:%ss;--toast-duration-warning:%ss}\n", strconv.Itoa(duration), strconv.Itoa(warningDuration))
 	css.WriteString("}\n")

@@ -50,10 +50,30 @@ func (r *runner) runShorten(ctx context.Context, args []string) int {
 	if err != nil {
 		return r.fail(err)
 	}
+	created.OwnerTokenSaved, err = r.saveIssuedOwnerToken(created.OwnerToken)
+	if err != nil {
+		return r.fail(err)
+	}
 	if err := r.printer.PrintCreatedLink(created); err != nil {
 		return r.fail(err)
 	}
 	return ExitOK
+}
+
+func (r *runner) saveIssuedOwnerToken(token string) (bool, error) {
+	if token == "" || r.tokenSupplied || strings.TrimSpace(r.persisted.Auth.Token) != "" {
+		return false, nil
+	}
+	r.persisted.Auth.Token = token
+	if err := r.persisted.Save(); err != nil {
+		return false, fmt.Errorf("save issued owner token: %w", err)
+	}
+	r.cfg.Auth.Token = token
+	r.client.SetToken(token)
+	if _, err := fmt.Fprintf(r.io.Err, "Saved your owner token to %s\n", r.cfg.Path()); err != nil {
+		return true, err
+	}
+	return true, nil
 }
 
 // runGet fetches one link.

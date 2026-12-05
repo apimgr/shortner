@@ -75,18 +75,18 @@ func newBackupDeps(t *testing.T, audit backup.Auditor) BackupDeps {
 	}
 
 	backupConfig := config.Default("").Server.Backup
-	backupConfig.DiskThreshold = 100
 	backupConfig.Retention.KeepWeekly = 1
 	return BackupDeps{
-		Dir:        backupDir,
-		Prefix:     "shortner",
-		ConfigFile: configFile,
-		DBPath:     dbPath,
-		ConfigDir:  configDir,
-		DataDir:    dataDir,
-		AppVersion: "1.2.3",
-		Cfg:        backupConfig,
-		Audit:      audit,
+		Dir:           backupDir,
+		Prefix:        "shortner",
+		ConfigFile:    configFile,
+		DBPath:        dbPath,
+		ConfigDir:     configDir,
+		DataDir:       dataDir,
+		AppVersion:    "1.2.3",
+		Cfg:           backupConfig,
+		DiskThreshold: 100,
+		Audit:         audit,
 	}
 }
 
