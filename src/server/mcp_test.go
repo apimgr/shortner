@@ -28,13 +28,20 @@ func TestMCPRejectsLegacyInitialize(t *testing.T) {
 	}
 }
 
-func TestMCPRejectsNotificationBeforeRoutingHeaders(t *testing.T) {
+func TestMCPValidatesNotificationProtocolBeforeRejectingIt(t *testing.T) {
 	fd := &frontendDeps{cfg: &config.Config{}}
-	for _, version := range []string{"", "2025-03-26", mcpProtocolVersion} {
-		t.Run("version="+version, func(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		message string
+	}{
+		{"", "Supported protocol version: 2026-07-28"},
+		{"2025-03-26", "Supported protocol version: 2026-07-28"},
+		{mcpProtocolVersion, "Invalid Request"},
+	} {
+		t.Run("version="+tc.version, func(t *testing.T) {
 			req := authenticatedMCPRequest(httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","method":"notifications/cancelled"}`)))
-			if version != "" {
-				req.Header.Set("MCP-Protocol-Version", version)
+			if tc.version != "" {
+				req.Header.Set("MCP-Protocol-Version", tc.version)
 			}
 			rec := httptest.NewRecorder()
 			mcpHandler(fd, httpNotFoundHandler()).ServeHTTP(rec, req)
@@ -46,8 +53,11 @@ func TestMCPRejectsNotificationBeforeRoutingHeaders(t *testing.T) {
 				t.Fatalf("decode notification response: %v", err)
 			}
 			problem, _ := response["error"].(map[string]any)
-			if response["id"] != nil || problem["code"] != float64(-32600) || problem["message"] != "Invalid Request" || problem["data"] != nil {
+			if response["id"] != nil || problem["code"] != float64(-32600) || !strings.Contains(problem["message"].(string), tc.message) {
 				t.Fatalf("unexpected notification response: %#v", response)
+			}
+			if tc.version == mcpProtocolVersion && problem["data"] != nil {
+				t.Fatalf("current-version notification unexpectedly had error data: %#v", problem)
 			}
 		})
 	}

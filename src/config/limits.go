@@ -137,6 +137,7 @@ func Validate(cfg *Config) []string {
 		cfg.Server.Logs.Level = level
 	}
 	defaults := Default("")
+	warnings = append(warnings, validateURLDetection(cfg, defaults)...)
 	databaseCache := &cfg.Server.Database.Cache
 	defaultDatabaseCache := defaults.Server.Database.Cache
 	if databaseCache.SyncInterval == "" {
@@ -379,6 +380,23 @@ func Validate(cfg *Config) []string {
 		cfg.Server.SEO.Feed.MaxItems = defaults.Server.SEO.Feed.MaxItems
 	}
 
+	return warnings
+}
+
+func validateURLDetection(cfg, defaults *Config) []string {
+	settings := &cfg.Server.URLDetection
+	defaultSettings := defaults.Server.URLDetection
+	var warnings []string
+	if settings.MinSamples <= 0 {
+		warnings = append(warnings, fmt.Sprintf("invalid server.url_detection.min_samples, using default %d", defaultSettings.MinSamples))
+		settings.MinSamples = defaultSettings.MinSamples
+	}
+	if settings.SampleWindow == "" {
+		settings.SampleWindow = defaultSettings.SampleWindow
+	} else if duration, err := ParseDuration(settings.SampleWindow, 0); err != nil || duration <= 0 {
+		warnings = append(warnings, fmt.Sprintf("invalid server.url_detection.sample_window, using default %s", defaultSettings.SampleWindow))
+		settings.SampleWindow = defaultSettings.SampleWindow
+	}
 	return warnings
 }
 

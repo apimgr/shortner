@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	currentMode  = Production
-	debugEnabled = false
+	currentMode   = AppModeProduction
+	debugEnabled  = false
 	debugExplicit = false
 )
 
@@ -22,21 +22,21 @@ var (
 type AppMode int
 
 const (
-	// Production is the default, hardened runtime mode.
-	Production AppMode = iota
-	// Development relaxes caching and logging for local work.
-	Development
-	// Debug is the explicit-opt-in diagnostics mode; it behaves as
+	// AppModeProduction is the default, hardened runtime mode.
+	AppModeProduction AppMode = iota
+	// AppModeDevelopment relaxes caching and logging for local work.
+	AppModeDevelopment
+	// AppModeDebug is the explicit-opt-in diagnostics mode; it behaves as
 	// Development but defaults the debug flag on.
-	Debug
+	AppModeDebug
 )
 
 // String returns the lowercase mode name.
 func (m AppMode) String() string {
 	switch m {
-	case Development:
+	case AppModeDevelopment:
 		return "development"
-	case Debug:
+	case AppModeDebug:
 		return "debug"
 	default:
 		return "production"
@@ -50,12 +50,12 @@ func (m AppMode) String() string {
 func SetAppMode(m string) {
 	switch strings.ToLower(strings.TrimSpace(m)) {
 	case "dev", "devel", "development":
-		currentMode = Development
+		currentMode = AppModeDevelopment
 	case "debug":
-		currentMode = Debug
+		currentMode = AppModeDebug
 		setDebugDefault(true)
 	default:
-		currentMode = Production
+		currentMode = AppModeProduction
 	}
 	updateAppModeProfilingSettings()
 }
@@ -94,12 +94,12 @@ func GetCurrentAppMode() AppMode {
 
 // IsAppModeDev returns true in development and debug modes.
 func IsAppModeDev() bool {
-	return currentMode == Development || currentMode == Debug
+	return currentMode == AppModeDevelopment || currentMode == AppModeDebug
 }
 
 // IsAppModeProd returns true if in production mode.
 func IsAppModeProd() bool {
-	return currentMode == Production
+	return currentMode == AppModeProduction
 }
 
 // IsDebugEnabled returns true if debug mode is enabled (--debug or DEBUG=true).
@@ -109,10 +109,7 @@ func IsDebugEnabled() bool {
 
 // GetAppModeString returns the mode string with a debug suffix if enabled.
 func GetAppModeString() string {
-	s := "production"
-	if currentMode != Production {
-		s = "development"
-	}
+	s := currentMode.String()
 	if debugEnabled {
 		s += " [debugging]"
 	}
@@ -146,7 +143,7 @@ func Banner(lang string) string {
 		return line
 	}
 	icon := "🔒"
-	if currentMode == Development || currentMode == Debug {
+	if currentMode == AppModeDevelopment || currentMode == AppModeDebug {
 		icon = "🔧"
 	}
 	return icon + " " + line

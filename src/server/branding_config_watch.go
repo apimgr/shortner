@@ -80,6 +80,15 @@ func (s *Server) applyReloadedConfig(loaded *config.Config) {
 		previousConfig = previous.Config
 	}
 	s.brandingState.store(loaded)
+	if s.resolver != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.URLDetection, loaded.Server.URLDetection)) {
+		var logger func(string)
+		if s.runtimeDeps != nil && s.runtimeDeps.serverLog != nil {
+			logger = func(message string) {
+				_ = s.runtimeDeps.serverLog.WriteLocalLine(applog.LevelInfo, message+"\n")
+			}
+		}
+		s.resolver.ConfigureDomainLearning(loaded.Server.URLDetection, mode.IsAppModeDev(), s.binaryName, logger)
+	}
 	s.refreshStartupOrigin(loaded)
 	if s.runtimeDeps != nil {
 		if s.runtimeDeps.rateLimiter != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.RateLimit, loaded.Server.RateLimit)) {

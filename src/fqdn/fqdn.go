@@ -158,8 +158,9 @@ func GetHostFromRequest(r *http.Request, projectName string, devMode bool) strin
 	return GetFQDN(projectName, devMode)
 }
 
-// IsValidHost accepts public IPs and DNS names with a public suffix. In
-// development mode it also accepts project-specific and reserved local names.
+// IsValidHost accepts DNS names with a public suffix. In development mode it
+// also accepts project-specific and reserved local names. IP literals are
+// addresses, not host names, and are never accepted here.
 func IsValidHost(host string, devMode bool, projectName string) bool {
 	host = strings.TrimSpace(host)
 	if host == "" || strings.ContainsAny(host, "/\\@?#\x00\r\n\t ") || strings.HasSuffix(host, ".") {
@@ -169,11 +170,8 @@ func IsValidHost(host string, devMode bool, projectName string) bool {
 	if strings.HasSuffix(lower, ".onion") || strings.HasSuffix(lower, ".i2p") || strings.HasSuffix(lower, ".exit") {
 		return false
 	}
-	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
-		if devMode {
-			return !ip.IsUnspecified() && !ip.IsMulticast()
-		}
-		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
+	if net.ParseIP(strings.Trim(host, "[]")) != nil {
+		return false
 	}
 	if len(host) > 253 {
 		return false

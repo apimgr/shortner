@@ -197,8 +197,19 @@ responses use the standard `{ok, data}` / RFC 7807 error shapes; list returns
 | PATCH | `/api/{api_version}/links/{slug}` | Owner or operator Bearer token | Update link | JSON destination and/or expiration changes; returns updated link | - |
 | DELETE | `/api/{api_version}/links/{slug}` | Owner or operator Bearer token | Delete link | Returns successful empty action result | - |
 | GET | `/api/{api_version}/links/{slug}/stats` | None | Read analytics API | Returns click totals, time series, referrers, and approximate locations | `linkStats` |
-| GET | `/{slug}` | None | Native short-link redirect | Compatibility route for browsers and clients; returns 302 to the destination, or 404/410 | - (`Binary`/non-API compatibility route) |
-| GET | `/{slug}/stats` | None | Native analytics page/API | HTML for browsers, JSON or text for API clients; returns stats or 404 | - (page route) |
+
+### Page routes
+
+These project-defined server-rendered pages and HTML form actions extend the
+template pages. Page routes are separate from the API inventory above.
+
+| Method | Path | Page or action | Auth | Purpose | Form fields | Paired API route |
+|--------|------|---------------|------|---------|-------------|------------------|
+| GET | `/` | Homepage | None | Render the short-link creation form and its result state | N/A | N/A |
+| POST | `/` | Create-link form action | None; CSRF | Create a short link from the homepage form | `url`, optional `slug` | `POST /api/{api_version}/links` |
+| GET | `/list` | Link list page | None | Render the public paginated list of links | N/A | `GET /api/{api_version}/links` |
+| GET | `/{slug}` | Short-link redirect | None | Redirect to the destination with 302, or return 404/410 | N/A | N/A |
+| GET | `/{slug}/stats` | Link analytics page | None | Render HTML for browsers and JSON or text for API clients | N/A | `GET /api/{api_version}/links/{slug}/stats` |
 
 **Data sources:**
 - Database for links and clicks — see PART 10

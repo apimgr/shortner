@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strings"
 
@@ -45,20 +46,42 @@ func appName(cfg *config.Config) string {
 }
 
 // appURL is the `{app_url}` global template variable: the operator's
-// configured base URL when set, otherwise the FQDN with the scheme TLS
-// implies.
+// configured base URL when set, otherwise the FQDN and active public listener.
 func appURL(cfg *config.Config, fqdnHost string) string {
 	if u := strings.TrimSpace(cfg.Server.BaseURL); strings.HasPrefix(u, "http") {
 		return u
 	}
-	scheme := "http"
-	if cfg.Server.TLS.Enabled {
-		scheme = "https"
-	}
 	if strings.TrimSpace(fqdnHost) == "" {
 		return ""
 	}
-	return scheme + "://" + fqdnHost
+	ports := strings.Split(strings.TrimSpace(cfg.Server.Port), ",")
+	for i := range ports {
+		ports[i] = strings.TrimSpace(ports[i])
+	}
+	scheme, port := "http", ""
+	if len(ports) == 2 {
+		scheme, port = "https", ports[1]
+	} else if len(ports) == 1 {
+		port = ports[0]
+		if cfg.Server.TLS.Enabled || port == "443" {
+			scheme = "https"
+		}
+	}
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	host := strings.Trim(fqdnHost, "[]")
+	if port != "" {
+		host = net.JoinHostPort(host, port)
+	} else if net.ParseIP(host) != nil && strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	origin := scheme + "://" + host
+	base := strings.TrimSpace(cfg.Server.BaseURL)
+	if strings.HasPrefix(base, "/") && base != "/" {
+		origin += "/" + strings.Trim(base, "/")
+	}
+	return origin
 }
 
 // operatorRecipients resolves the required admin recipient for operator

@@ -230,6 +230,7 @@ their health object directly.
 | `GET https://csj.lol/{slug}` | redirect to the target URL |
 | `GET https://csj.lol/{slug}/stats` | click analytics for a link |
 | `GET https://csj.lol/server/healthz` | health check |
+| `GET https://csj.lol/api/v1/server/healthz.txt` | plain-text health check |
 | `POST https://csj.lol/api/v1/server/mcp` | MCP tools using the same API Bearer token |
 | `GET https://csj.lol/server/help/mcp` | MCP client setup and live public tools |
 

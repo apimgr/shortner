@@ -95,12 +95,16 @@ func TestUnversionedAPIAliasesUseCanonicalHandlers(t *testing.T) {
 	}
 
 	canonicalHealth := request("/api/v1/server/healthz")
+	textHealth := request("/api/v1/server/healthz.txt")
 	aliasHealth := request("/api/healthz")
 	if aliasHealth.Code != canonicalHealth.Code {
 		t.Fatalf("health statuses: canonical=%d alias=%d", canonicalHealth.Code, aliasHealth.Code)
 	}
 	if !strings.Contains(aliasHealth.Body.String(), `"project"`) || !strings.Contains(aliasHealth.Body.String(), `"checks"`) || strings.Contains(aliasHealth.Body.String(), `"cli_versions"`) {
 		t.Fatalf("/api/healthz did not return the health payload: %s", aliasHealth.Body.String())
+	}
+	if textHealth.Code != canonicalHealth.Code || !strings.HasPrefix(textHealth.Header().Get("Content-Type"), "text/plain") || !strings.Contains(textHealth.Body.String(), "status: ") || strings.Contains(textHealth.Body.String(), `"project"`) {
+		t.Fatalf("/api/v1/server/healthz.txt did not return plain health text: status=%d content-type=%q body=%s", textHealth.Code, textHealth.Header().Get("Content-Type"), textHealth.Body.String())
 	}
 }
 
@@ -147,11 +151,18 @@ func TestTemplateAndIDEARoutesMatchRouterAndOpenAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := make(map[string]struct{}, len(templateRoutes)+len(projectRoutes))
+	projectPageRoutes, err := pageRoutesFromDocument(string(ideaData))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := make(map[string]struct{}, len(templateRoutes)+len(projectRoutes)+len(projectPageRoutes))
 	for route := range templateRoutes {
 		expected[route] = struct{}{}
 	}
 	for route := range projectRoutes {
+		expected[route] = struct{}{}
+	}
+	for route := range projectPageRoutes {
 		expected[route] = struct{}{}
 	}
 	registered := registeredRouteSet(t)
@@ -167,8 +178,15 @@ func TestTemplateAndIDEARoutesMatchRouterAndOpenAPI(t *testing.T) {
 		if _, ok := registered[route]; !ok {
 			t.Errorf("contract route %q is missing from router registrations (matching routes: %v)", route, matchingRouteKeys(registered, "/api/"))
 		}
-		if _, ok := annotated[route]; !ok {
-			t.Errorf("contract route %q is missing from generated OpenAPI annotations", route)
+		parts := strings.Fields(route)
+		path := ""
+		if len(parts) == 2 {
+			path = parts[1]
+		}
+		if isPublicAPIRoute(path) || path == "/{slug}" || path == "/{slug}/stats" {
+			if _, ok := annotated[route]; !ok {
+				t.Errorf("contract route %q is missing from generated OpenAPI annotations", route)
+			}
 		}
 	}
 	for route := range annotated {
@@ -239,6 +257,14 @@ func TestTemplatePageRoutesMatchRouterAndPageRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ideaData, err := os.ReadFile("../../IDEA.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectPageRoutes, err := pageRoutesFromDocument(string(ideaData))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := config.Default("unused")
 	cfg.Server.Healthz.Root.Enabled = true
 	cfg.Server.Privacy.Data.Sold = true
@@ -259,6 +285,12 @@ func TestTemplatePageRoutesMatchRouterAndPageRegistry(t *testing.T) {
 			t.Errorf("template page route %q has no router registration", route)
 		}
 	}
+	for route := range projectPageRoutes {
+		pageRoutes[route] = struct{}{}
+		if _, ok := registered[route]; !ok {
+			t.Errorf("IDEA.md page route %q has no router registration", route)
+		}
+	}
 	fd := &frontendDeps{cfg: cfg}
 	pageRegistry := make(map[string]struct{})
 	for _, path := range pageConformanceRoutePatterns(fd) {
@@ -266,7 +298,7 @@ func TestTemplatePageRoutesMatchRouterAndPageRegistry(t *testing.T) {
 	}
 	for route := range pageRoutes {
 		method, path, _ := strings.Cut(route, " ")
-		if method != "get" || path == "/server/preferences/sync/import" {
+		if method != "get" || path == "/server/preferences/sync/import" || path == "/{slug}" {
 			continue
 		}
 		if _, isPage := pageRegistry[route]; !isPage {
@@ -340,7 +372,7 @@ func templateRoutesInSection(document, heading string) (map[string]struct{}, err
 		}
 		for _, method := range strings.FieldsFunc(methodCell, func(char rune) bool { return char == ',' || char == '/' }) {
 			method = strings.ToLower(strings.Trim(method, " `"))
-			routes[method+" "+strings.TrimSuffix(path, "/")] = struct{}{}
+			routes[method+" "+normalizedRoutePath(path)] = struct{}{}
 		}
 	}
 	if len(routes) == 0 {
@@ -440,11 +472,21 @@ func registeredRouteSet(t *testing.T) map[string]struct{} {
 // AI.md includes many documentation/example tables, so only tables whose
 // header names both a route/endpoint and method are considered.
 func routesFromDocument(document string, includeNative bool) (map[string]struct{}, error) {
-	lines := strings.Split(document, "\n")
-	start, end := 0, len(lines)
 	section := ""
 	if includeNative {
 		section = "### API routes"
+	}
+	return routesFromSection(document, section, includeNative)
+}
+
+func pageRoutesFromDocument(document string) (map[string]struct{}, error) {
+	return routesFromSection(document, "### Page routes", true)
+}
+
+func routesFromSection(document, section string, includeNative bool) (map[string]struct{}, error) {
+	lines := strings.Split(document, "\n")
+	start, end := 0, len(lines)
+	if section != "" {
 		start, end = -1, len(lines)
 		for i, line := range lines {
 			if strings.TrimSpace(line) == section {
@@ -536,7 +578,7 @@ func routesFromDocument(document string, includeNative bool) (map[string]struct{
 		for _, method := range methods {
 			method = strings.ToLower(strings.Trim(method, " `"))
 			for _, routePath := range paths {
-				routes[method+" "+strings.TrimSuffix(routePath, "/")] = struct{}{}
+				routes[method+" "+normalizedRoutePath(routePath)] = struct{}{}
 			}
 		}
 		_ = lineIndex

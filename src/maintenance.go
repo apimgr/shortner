@@ -85,6 +85,8 @@ func runMaintenance(binaryName, command string, opts maintenanceOptions) int {
 		return runSchedulerHistoryMaintenance(binaryName, opts.paths, argAt(opts.args, 1))
 	case "tor":
 		return runTor(binaryName, opts.paths, opts.args)
+	case "email":
+		return runEmail(binaryName, opts.paths, argAt(opts.args, 0), argAt(opts.args, 1))
 	case "data":
 		return runDataMaintenance(binaryName, opts.paths, opts.args)
 	case "compliance":

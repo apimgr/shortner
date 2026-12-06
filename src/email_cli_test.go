@@ -354,9 +354,12 @@ func TestAppURL(t *testing.T) {
 		want    string
 	}{
 		{name: "configured base URL wins", baseURL: "https://links.example.com", fqdn: "host.example.com", want: "https://links.example.com"},
-		{name: "no base URL falls back to http", fqdn: "host.example.com", want: "http://host.example.com"},
-		{name: "TLS makes the fallback https", tls: true, fqdn: "host.example.com", want: "https://host.example.com"},
-		{name: "a non-URL base is ignored", baseURL: "links.example.com", fqdn: "host.example.com", want: "http://host.example.com"},
+		{name: "no base URL falls back to HTTP listener", fqdn: "host.example.com", want: "http://host.example.com:8090"},
+		{name: "TLS makes the fallback HTTPS", tls: true, fqdn: "host.example.com", want: "https://host.example.com:8090"},
+		{name: "port 443 selects HTTPS", fqdn: "host.example.com", want: "https://host.example.com"},
+		{name: "a dual listener uses its HTTPS port", fqdn: "host.example.com", want: "https://host.example.com:8443"},
+		{name: "a path base is kept", baseURL: "/links", fqdn: "host.example.com", want: "http://host.example.com:8090/links"},
+		{name: "a non-URL base is ignored", baseURL: "links.example.com", fqdn: "host.example.com", want: "http://host.example.com:8090"},
 	}
 
 	for _, tc := range tests {
@@ -364,6 +367,12 @@ func TestAppURL(t *testing.T) {
 			cfg := config.Default("")
 			cfg.Server.BaseURL = tc.baseURL
 			cfg.Server.TLS.Enabled = tc.tls
+			if tc.name == "port 443 selects HTTPS" {
+				cfg.Server.Port = "443"
+			}
+			if tc.name == "a dual listener uses its HTTPS port" {
+				cfg.Server.Port = "8080,8443"
+			}
 			if got := appURL(cfg, tc.fqdn); got != tc.want {
 				t.Errorf("appURL() = %q, want %q", got, tc.want)
 			}

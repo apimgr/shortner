@@ -115,6 +115,7 @@ type Server struct {
 	Limits         Limits         `yaml:"limits"`
 	Compression    Compression    `yaml:"compression"`
 	TrustedProxies TrustedProxies `yaml:"trusted_proxies"`
+	URLDetection   URLDetection   `yaml:"url_detection"`
 	RateLimit      RateLimit      `yaml:"rate_limit"`
 	Logs           Logs           `yaml:"logs"`
 	Cache          CacheConfig    `yaml:"cache"`
@@ -141,6 +142,14 @@ type Server struct {
 	I2P            I2P            `yaml:"i2p"`
 	Tokens         Tokens         `yaml:"tokens"`
 	Pages          Pages          `yaml:"pages"`
+}
+
+type URLDetection struct {
+	Learning     bool   `yaml:"learning"`
+	MinSamples   int    `yaml:"min_samples"`
+	SampleWindow string `yaml:"sample_window"`
+	LogChanges   bool   `yaml:"log_changes"`
+	LiveReload   bool   `yaml:"live_reload"`
 }
 
 type Maintenance struct {
@@ -1116,6 +1125,10 @@ func Default(dbPath string) *Config {
 			PIDFile:    true,
 			BaseURL:    "/",
 			APIVersion: "v1",
+			URLDetection: URLDetection{
+				Learning: true, MinSamples: 3, SampleWindow: "5m",
+				LogChanges: true, LiveReload: true,
+			},
 			Database: Database{
 				Driver: "sqlite",
 				URL:    dbPath,

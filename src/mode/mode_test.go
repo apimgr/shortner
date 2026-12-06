@@ -8,7 +8,7 @@ import (
 // resetModeState restores package-level state between test cases, since
 // mode.go keeps mutable package vars (currentMode/debugEnabled).
 func resetModeState() {
-	currentMode = Production
+	currentMode = AppModeProduction
 	debugEnabled = false
 	debugExplicit = false
 }
@@ -19,9 +19,9 @@ func TestAppModeString(t *testing.T) {
 		m    AppMode
 		want string
 	}{
-		{"production", Production, "production"},
-		{"development", Development, "development"},
-		{"debug", Debug, "debug"},
+		{"production", AppModeProduction, "production"},
+		{"development", AppModeDevelopment, "development"},
+		{"debug", AppModeDebug, "debug"},
 		{"unknown value falls back to production", AppMode(99), "production"},
 	}
 	for _, tt := range tests {
@@ -40,15 +40,15 @@ func TestSetAppMode(t *testing.T) {
 		wantMode  AppMode
 		wantDebug bool
 	}{
-		{"dev alias", "dev", Development, false},
-		{"devel alias", "devel", Development, false},
-		{"development full", "development", Development, false},
-		{"debug selects debug mode and enables debug", "debug", Debug, true},
-		{"uppercase normalizes", "DEBUG", Debug, true},
-		{"whitespace trimmed", "  dev  ", Development, false},
-		{"empty defaults to production", "", Production, false},
-		{"unknown defaults to production", "bogus", Production, false},
-		{"explicit production", "production", Production, false},
+		{"dev alias", "dev", AppModeDevelopment, false},
+		{"devel alias", "devel", AppModeDevelopment, false},
+		{"development full", "development", AppModeDevelopment, false},
+		{"debug selects debug mode and enables debug", "debug", AppModeDebug, true},
+		{"uppercase normalizes", "DEBUG", AppModeDebug, true},
+		{"whitespace trimmed", "  dev  ", AppModeDevelopment, false},
+		{"empty defaults to production", "", AppModeProduction, false},
+		{"unknown defaults to production", "bogus", AppModeProduction, false},
+		{"explicit production", "production", AppModeProduction, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,7 +83,7 @@ func TestDebugModeDefaultRespectsExplicitSettingBeforeAndAfter(t *testing.T) {
 	if IsDebugEnabled() {
 		t.Fatal("MODE=debug overrode an explicitly disabled debug flag")
 	}
-	if !IsAppModeDev() || GetAppModeString() != "development" {
+	if !IsAppModeDev() || GetAppModeString() != "debug" {
 		t.Fatalf("debug mode state = dev:%v string:%q", IsAppModeDev(), GetAppModeString())
 	}
 	resetModeState()
@@ -115,8 +115,8 @@ func TestGetAppModeString(t *testing.T) {
 
 	resetModeState()
 	SetAppMode("debug")
-	if got := GetAppModeString(); got != "development [debugging]" {
-		t.Errorf("GetAppModeString() = %q, want %q", got, "development [debugging]")
+	if got := GetAppModeString(); got != "debug [debugging]" {
+		t.Errorf("GetAppModeString() = %q, want %q", got, "debug [debugging]")
 	}
 }
 
@@ -147,13 +147,13 @@ func TestFromEnv(t *testing.T) {
 		wantMode  AppMode
 		wantDebug bool
 	}{
-		{"MODE unset, DEBUG unset", "", "", false, Production, false},
-		{"MODE=development", "development", "", false, Development, false},
-		{"MODE=debug sets debug mode + debug on", "debug", "", false, Debug, true},
-		{"MODE=debug DEBUG=false disables debug but keeps debug mode", "debug", "false", true, Debug, false},
-		{"MODE=debug DEBUG empty preserves default", "debug", "", true, Debug, true},
-		{"MODE=production DEBUG=true", "production", "true", true, Production, true},
-		{"DEBUG=1 alone enables debug, mode stays production", "", "1", true, Production, true},
+		{"MODE unset, DEBUG unset", "", "", false, AppModeProduction, false},
+		{"MODE=development", "development", "", false, AppModeDevelopment, false},
+		{"MODE=debug sets debug mode + debug on", "debug", "", false, AppModeDebug, true},
+		{"MODE=debug DEBUG=false disables debug but keeps debug mode", "debug", "false", true, AppModeDebug, false},
+		{"MODE=debug DEBUG empty preserves default", "debug", "", true, AppModeDebug, true},
+		{"MODE=production DEBUG=true", "production", "true", true, AppModeProduction, true},
+		{"DEBUG=1 alone enables debug, mode stays production", "", "1", true, AppModeProduction, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

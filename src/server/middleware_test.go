@@ -328,6 +328,24 @@ func TestCORSMiddlewareRejectsUnlistedOrigin(t *testing.T) {
 	}
 }
 
+func TestCORSMiddlewareAllowsLearnedDomain(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	d := testDeps(t)
+	d.cors = config.CORS{AllowedOrigins: []string{"https://configured.example.org"}}
+	d.resolver = NewProxyResolver(nil)
+	d.resolver.ConfigureDomainLearning(config.URLDetection{Learning: true, MinSamples: 2, SampleWindow: "5m", LiveReload: true}, false, "shortner", nil)
+	d.resolver.observeTrustedURL("one.example.com", "https")
+	d.resolver.observeTrustedURL("api.example.com", "https")
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Origin", "https://other.example.com")
+	rec := httptest.NewRecorder()
+	d.corsMiddleware(okHandler()).ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://other.example.com" {
+		t.Fatalf("Access-Control-Allow-Origin = %q, want learned origin", got)
+	}
+}
+
 func TestRequestIDMiddlewareGeneratesID(t *testing.T) {
 	h := requestIDMiddleware(okHandler())
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

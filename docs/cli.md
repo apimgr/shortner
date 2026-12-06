@@ -189,6 +189,7 @@ The twelve built-in task IDs and their defaults are listed in
 
 ```
 shortner email {verb} [argument]
+shortner --maintenance email {verb} [argument]
 ```
 
 | Verb | Effect |

@@ -1977,6 +1977,31 @@ The server configuration model exposes the following static YAML leaf keys. Dyna
 |-----|------|---------|---------|---------|
 | `server.trusted_proxies.additional` | list of string | [] | No | Additional trusted proxy addresses or networks used to resolve client IPs. |
 
+#### Server URL Detection
+
+```yaml
+server:
+  url_detection:
+    learning: true
+    min_samples: 3
+    sample_window: 5m
+    log_changes: true
+    live_reload: true
+```
+
+| Key | Type | Default | Restart | Meaning |
+|-----|------|---------|---------|---------|
+| `server.url_detection.learning` | boolean | true | No | Learns request hosts only from configured or built-in trusted proxies. |
+| `server.url_detection.min_samples` | integer | 3 | No | Minimum trusted-proxy requests before learned hosts count toward wildcard inference. |
+| `server.url_detection.sample_window` | duration | 5m | No | Window used to expire URL-detection samples. |
+| `server.url_detection.log_changes` | boolean | true | No | Logs detected host, protocol, and wildcard changes. |
+| `server.url_detection.live_reload` | boolean | true | No | Applies learned URL and CORS state without restarting the server. |
+
+Explicit `DOMAIN` entries are not samples. Two or more entries skip request
+learning and infer a wildcard immediately when they share a base domain. A
+single entry remains the primary host and can learn its subdomains from
+trusted-proxy requests.
+
 #### Server Update
 
 | Key | Type | Default | Restart | Meaning |

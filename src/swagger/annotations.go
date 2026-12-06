@@ -54,6 +54,7 @@ func RouteRegistry() *routecontract.Registry {
 		{Path: "/api/graphql", Method: "get", Summary: "Execute a read-only GraphQL query (current-version alias)", OperationID: "executeGraphQLAliasGet", Response: routecontract.ModelRef{Name: "GraphQLResponse", ContentType: "application/json"}, Message: "OK"},
 		{Path: "/cli/binaries/{name}", Method: "get", Summary: "Download a CLI binary", OperationID: "downloadCLIBinary", Binary: "application/octet-stream", Response: routecontract.ModelRef{ContentType: "application/octet-stream"}},
 		{Path: "/api/{api_version}/server/healthz", Method: "get", Summary: "Health status", OperationID: "getHealth", Response: routecontract.ModelRef{Name: "Health", ContentType: "application/json"}},
+		{Path: "/api/{api_version}/server/healthz.txt", Method: "get", Summary: "Health status as plain text", OperationID: "getHealthText", Response: routecontract.ModelRef{ContentType: "text/plain", Schema: map[string]any{"type": "string"}}},
 		{Path: "/api/{api_version}/server/about", Method: "get", Summary: "About page content", OperationID: "getAboutPage", Response: routecontract.ModelRef{Name: "AboutPageResponse", ContentType: "application/json"}},
 		{Path: "/api/{api_version}/server/privacy", Method: "get", Summary: "Privacy page content", OperationID: "getPrivacyPage", Response: routecontract.ModelRef{Name: "PrivacyPageResponse", ContentType: "application/json"}},
 		{Path: "/api/{api_version}/server/help", Method: "get", Summary: "Help page content", OperationID: "getHelpPage", Response: routecontract.ModelRef{Name: "HelpPageResponse", ContentType: "application/json"}},
@@ -147,7 +148,7 @@ func summaryCategory(id string) string {
 	switch id {
 	case "getHomepage":
 		return "homepage"
-	case "getRootHealth", "getAPIHealth", "getHealth":
+	case "getRootHealth", "getAPIHealth", "getHealth", "getHealthText":
 		return "health"
 	case "getCLIAutodiscover", "getVersionedAPIRoot":
 		return "cli_discovery"

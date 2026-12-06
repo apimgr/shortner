@@ -388,9 +388,18 @@ func TestMaintenanceHelpListsImplementedCommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("help code = %d, want 0", code)
 	}
-	for _, cmd := range []string{"backup", "restore", "update", "mode", "setup", "pgp", "security", "secret", "token", "data", "compliance"} {
+	for _, cmd := range []string{"backup", "restore", "update", "mode", "setup", "pgp", "security", "secret", "token", "data", "compliance", "scheduler", "tor", "email"} {
 		if !strings.Contains(out, cmd) {
 			t.Errorf("maintenance help missing implemented command %q", cmd)
 		}
+	}
+}
+
+func TestMaintenanceEmailHelpAlias(t *testing.T) {
+	out, _, code := captureOutput(t, func() int {
+		return runMaintenance("shortner", "email", maintenanceOptions{paths: emailPaths(t)})
+	})
+	if code != 0 || !strings.Contains(out, "email") {
+		t.Fatalf("maintenance email help = %q, code %d", out, code)
 	}
 }

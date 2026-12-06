@@ -274,7 +274,7 @@ func pageConformanceInventory(fd *frontendDeps) []string {
 
 func pageConformanceRoutePatterns(fd *frontendDeps) []string {
 	paths := pageConformanceInventory(fd)
-	return append(paths, "/server/security/report/{tracking_id}")
+	return append(paths, "/server/security/report/{tracking_id}", "/{slug}/stats")
 }
 
 func TestRenderPageFailureWritesFallbackResponse(t *testing.T) {

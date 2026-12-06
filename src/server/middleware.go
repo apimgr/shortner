@@ -490,6 +490,9 @@ func (d *deps) corsMiddleware(next http.Handler) http.Handler {
 		if origin != "" {
 			h := w.Header()
 			allowed, explicit := originAllowed(cors, origin)
+			if !allowed && d.resolver != nil && d.resolver.IsKnownCORSOrigin(origin) {
+				allowed, explicit = true, true
+			}
 			if allowed {
 				if explicit {
 					h.Set("Access-Control-Allow-Origin", origin)

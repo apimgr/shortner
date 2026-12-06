@@ -90,6 +90,8 @@ func TestIsValidHost(t *testing.T) {
 		{"shortner", true, "shortner", true},
 		{"shortner", false, "shortner", false},
 		{"127.0.0.1", false, "shortner", false},
+		{"8.8.8.8", false, "shortner", false},
+		{"2001:4860:4860::8888", true, "shortner", false},
 		{"user@example.com", true, "shortner", false},
 		{"host.onion", true, "shortner", false},
 	}

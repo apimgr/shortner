@@ -20,7 +20,6 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/common/sanitize"
 	"github.com/apimgr/shortner/src/db"
-	"github.com/apimgr/shortner/src/fqdn"
 	"github.com/apimgr/shortner/src/routecontract"
 	"github.com/apimgr/shortner/src/swagger"
 )
@@ -82,12 +81,6 @@ func mcpHandler(fd *frontendDeps, router http.Handler) http.Handler {
 			mcpHTTPError(w, http.StatusBadRequest, -32700, "ParseError", "Request must be a JSON-RPC 2.0 request")
 			return
 		}
-		if len(msg.ID) == 0 || strings.TrimSpace(string(msg.ID)) == "null" {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid Request"}})
-			return
-		}
 		version := r.Header.Get("MCP-Protocol-Version")
 		var meta struct {
 			ProtocolVersion string `json:"io.modelcontextprotocol/protocolVersion"`
@@ -95,6 +88,12 @@ func mcpHandler(fd *frontendDeps, router http.Handler) http.Handler {
 		_ = json.Unmarshal(msg.Meta, &meta)
 		if version != mcpProtocolVersion || msg.Method == "initialize" && meta.ProtocolVersion == "" {
 			mcpParsedHTTPError(w, http.StatusBadRequest, msg.ID, -32600, "UnsupportedProtocolVersionError", "Supported protocol version: 2026-07-28")
+			return
+		}
+		if len(msg.ID) == 0 || strings.TrimSpace(string(msg.ID)) == "null" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid Request"}})
 			return
 		}
 		if !strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
@@ -320,7 +319,7 @@ func mcpOriginAllowed(fd *frontendDeps, r *http.Request, raw string) bool {
 			}
 		}
 	}
-	domains := fqdn.GetAllDomains()
+	domains := fd.resolver.KnownDomains()
 	if len(domains) > 0 {
 		for _, host := range domains {
 			if matchesListeners(host) {

@@ -1640,6 +1640,24 @@ func TestValidatePrivacyDefaultsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestValidateURLDetectionDefaultsAndInvalidValues(t *testing.T) {
+	cfg := Default("")
+	if cfg.Server.URLDetection != (URLDetection{Learning: true, MinSamples: 3, SampleWindow: "5m", LogChanges: true, LiveReload: true}) {
+		t.Fatalf("URL detection defaults = %#v", cfg.Server.URLDetection)
+	}
+	cfg.Server.URLDetection.MinSamples = 0
+	cfg.Server.URLDetection.SampleWindow = "invalid"
+	warnings := strings.Join(Validate(cfg), "\n")
+	if cfg.Server.URLDetection.MinSamples != 3 || cfg.Server.URLDetection.SampleWindow != "5m" {
+		t.Fatalf("invalid URL detection settings were not reset: %#v", cfg.Server.URLDetection)
+	}
+	for _, key := range []string{"server.url_detection.min_samples", "server.url_detection.sample_window"} {
+		if !strings.Contains(warnings, key) {
+			t.Errorf("validation warning missing %q: %s", key, warnings)
+		}
+	}
+}
+
 func TestSaveRejectsInvalidPrivacySettings(t *testing.T) {
 	cfg := Default("")
 	cfg.Server.Privacy.Cookies.Essential.Enabled = false

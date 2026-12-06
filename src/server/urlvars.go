@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/net/publicsuffix"
-
 	"github.com/apimgr/shortner/src/fqdn"
 )
 
@@ -46,8 +44,9 @@ type ProxyResolver struct {
 	// `.b32.i2p` addresses (AI.md PART 31). They are only known once the
 	// provider has published them, and change on every regeneration, so
 	// they are set after construction rather than read from server.yml.
-	overlayMu    sync.RWMutex
-	overlayHosts map[OverlayNetwork]string
+	overlayMu      sync.RWMutex
+	overlayHosts   map[OverlayNetwork]string
+	domainLearning domainLearningState
 }
 
 type urlOrigin struct {
@@ -245,15 +244,18 @@ func (r *ProxyResolver) GetURLVars(req *http.Request) (proto, fqdn, port string)
 	}
 
 	host := req.Host
+	forwardedHost := false
 	if trusted {
 		for _, h := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
 			if v := strings.TrimSpace(req.Header.Get(h)); v != "" {
 				host = v
+				forwardedHost = true
 				break
 			}
 		}
 	}
 	fqdn, hostPort := splitHostPort(host)
+	fqdn = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(fqdn), "."))
 	port = hostPort
 	// X-Real-Port is the nginx alternative to X-Forwarded-Port (AI.md
 	// PART 8 "Port Detection").
@@ -264,8 +266,11 @@ func (r *ProxyResolver) GetURLVars(req *http.Request) (proto, fqdn, port string)
 				break
 			}
 		}
+		if forwardedHost {
+			r.observeTrustedURL(fqdn, proto)
+		}
 	}
-	if !validResolvedHost(fqdn) || !requestHostAllowed(fqdn) {
+	if !validResolvedHost(fqdn) || !r.requestHostAllowed(fqdn) {
 		if origin := r.startupOrigin.Load(); origin != nil {
 			return origin.proto, origin.host, origin.port
 		}
@@ -303,35 +308,18 @@ func validBaseURLCharacter(char rune) bool {
 	return char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '_' || char == '-'
 }
 
-func requestHostAllowed(host string) bool {
+func (r *ProxyResolver) requestHostAllowed(host string) bool {
+	r.domainLearning.mu.RLock()
+	devMode, projectName := r.domainLearning.devMode, r.domainLearning.projectName
+	r.domainLearning.mu.RUnlock()
+	if !fqdn.IsValidHost(host, devMode, projectName) {
+		return false
+	}
 	domains := fqdn.GetAllDomains()
 	if len(domains) == 0 {
 		return true
 	}
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if net.ParseIP(host) != nil {
-		for _, domain := range domains {
-			if strings.EqualFold(host, strings.TrimSpace(domain)) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, configured := range domains {
-		configured = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(configured), "."))
-		if host == configured {
-			return true
-		}
-		if net.ParseIP(configured) != nil {
-			continue
-		}
-		hostETLD, hostErr := publicsuffix.EffectiveTLDPlusOne(host)
-		configuredETLD, configuredErr := publicsuffix.EffectiveTLDPlusOne(configured)
-		if hostErr == nil && configuredErr == nil && hostETLD == configuredETLD {
-			return true
-		}
-	}
-	return false
+	return r.domainLearning.AllowsHost(host, domains)
 }
 
 // splitHostPort splits a "host" or "host:port" value into its parts. If

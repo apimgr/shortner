@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/apimgr/shortner/src/config"
 )
 
 func TestProxyResolverIsTrustedPeer(t *testing.T) {
@@ -224,6 +226,34 @@ func TestBuildStartupURLUsesConfiguredOriginOnly(t *testing.T) {
 	r.SetStartupOrigin("https", "2001:db8::1", "8443", "/")
 	if got, ok := r.BuildStartupURL("/"); !ok || got != "https://[2001:db8::1]:8443/" {
 		t.Fatalf("IPv6 startup URL = %q, %v", got, ok)
+	}
+}
+
+func TestStartupOriginSettingsFollowListenerScheme(t *testing.T) {
+	tests := []struct {
+		name       string
+		port       string
+		tlsEnabled bool
+		configured string
+		wantScheme string
+		wantPort   string
+	}{
+		{name: "plain HTTP", port: "8090", wantScheme: "http", wantPort: "8090"},
+		{name: "TLS enabled", port: "8443", tlsEnabled: true, wantScheme: "https", wantPort: "8443"},
+		{name: "port 443", port: "443", wantScheme: "https", wantPort: "443"},
+		{name: "dual listener chooses HTTPS", port: "8080,8443", wantScheme: "https", wantPort: "8443"},
+		{name: "configured HTTPS listener", port: "8443", configured: "https", wantScheme: "https", wantPort: "8443"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Default("")
+			cfg.Server.Port = tc.port
+			cfg.Server.TLS.Enabled = tc.tlsEnabled
+			gotScheme, gotPort := startupOriginSettings(cfg, tc.configured)
+			if gotScheme != tc.wantScheme || gotPort != tc.wantPort {
+				t.Fatalf("startupOriginSettings() = %q, %q; want %q, %q", gotScheme, gotPort, tc.wantScheme, tc.wantPort)
+			}
+		})
 	}
 }
 

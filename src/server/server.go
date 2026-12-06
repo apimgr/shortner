@@ -192,15 +192,13 @@ func New(opts Options) *Server {
 	}
 
 	resolver := NewProxyResolver(cfg.Server.TrustedProxies.Additional)
-	startupHost := fqdn.GetDisplayHost(opts.BinaryName, mode.IsAppModeDev())
-	startupPort := strings.TrimSpace(strings.Split(cfg.Server.Port, ",")[0])
-	startupScheme := opts.StartupScheme
-	if len(strings.Split(strings.TrimSpace(cfg.Server.Port), ",")) == 2 {
-		startupScheme = "http"
-	}
-	if startupScheme == "" {
-		startupScheme = "http"
-	}
+	resolver.ConfigureDomainLearning(cfg.Server.URLDetection, mode.IsAppModeDev(), opts.BinaryName, func(message string) {
+		if opts.ServerLog != nil {
+			_ = opts.ServerLog.WriteLocalLine(applog.LevelInfo, message+"\n")
+		}
+	})
+	startupHost := resolver.StartupHost(fqdn.GetDisplayHost(opts.BinaryName, mode.IsAppModeDev()))
+	startupScheme, startupPort := startupOriginSettings(cfg, opts.StartupScheme)
 	resolver.SetStartupOrigin(startupScheme, startupHost, startupPort, cfg.Server.BaseURL)
 	allowlist := NewAllowlistLookup(cfg.Server.Security.Allowlist)
 	blocks := NewBlockStore(cfg.Server.Security.BlockedIPs, opts.AuditLog)
@@ -528,9 +526,9 @@ func (s *Server) BuildStartupURLVariant(proto, port, path string) (string, bool)
 }
 
 func (s *Server) refreshStartupOrigin(cfg *config.Config) {
-	port := strings.TrimSpace(strings.Split(cfg.Server.Port, ",")[0])
+	proto, port := startupOriginSettings(cfg, s.startupScheme)
 	if s.resolver != nil {
-		s.resolver.SetStartupOrigin(s.startupScheme, fqdn.GetDisplayHost(s.binaryName, mode.IsAppModeDev()), port, cfg.Server.BaseURL)
+		s.resolver.SetStartupOrigin(proto, s.resolver.StartupHost(fqdn.GetDisplayHost(s.binaryName, mode.IsAppModeDev())), port, cfg.Server.BaseURL)
 	}
 	if s.activeRequests != nil {
 		s.activeRequests.SetLimit(cfg.Server.Limits.MaxActiveRequests)
@@ -544,6 +542,23 @@ func (s *Server) refreshStartupOrigin(cfg *config.Config) {
 	writeTimeout, _ := config.ParseDuration(cfg.Server.Limits.WriteTimeout, 30*time.Second)
 	idleTimeout, _ := config.ParseDuration(cfg.Server.Limits.IdleTimeout, 120*time.Second)
 	s.applyServerTimeouts(serverTimeouts{read: readTimeout, write: writeTimeout, idle: idleTimeout})
+}
+
+func startupOriginSettings(cfg *config.Config, configuredScheme string) (string, string) {
+	ports := strings.Split(strings.TrimSpace(cfg.Server.Port), ",")
+	for i := range ports {
+		ports[i] = strings.TrimSpace(ports[i])
+	}
+	if len(ports) == 2 {
+		return "https", ports[1]
+	}
+	if len(ports) == 0 || ports[0] == "" {
+		return "http", ""
+	}
+	if cfg.Server.TLS.Enabled || ports[0] == "443" || configuredScheme == "https" {
+		return "https", ports[0]
+	}
+	return "http", ports[0]
 }
 
 func (s *Server) applyServerTimeouts(next serverTimeouts) {
@@ -628,6 +643,7 @@ func apiRouteHandlers(fd *frontendDeps, hd *healthDeps, ld *linkDeps, rd *report
 		"handleMCPAlias":          mcpEndpoint.ServeHTTP,
 		"handleRootMCP":           mcpEndpoint.ServeHTTP,
 		"getHealth":               hd.healthHandler(),
+		"getHealthText":           hd.healthHandler(),
 		"getAboutPage":            fd.pageContentAPIHandler("about"),
 		"getPrivacyPage":          fd.privacyAPIHandler,
 		"getHelpPage":             fd.pageContentAPIHandler("help"),

@@ -10,7 +10,7 @@ func TestServerBannerMapsSpecificationLines(t *testing.T) {
 	banner := serverBanner(ServerBannerInfo{
 		AppName:         "Shortner",
 		Version:         "1.2.3",
-		AppMode:         "development [debugging]",
+		AppMode:         "debug [debugging]",
 		StartupDatetime: "December 04, 2026 at 18:19:15 EST",
 		URLs:            []string{"https://short.example"},
 		OnionURL:        "http://abc.onion",
@@ -33,7 +33,7 @@ func TestServerBannerMapsSpecificationLines(t *testing.T) {
 	}
 	want := []string{
 		"Shortner · 1.2.3",
-		"Running in mode: development [debugging]",
+		"Running in mode: debug [debugging]",
 		"Tor: http://abc.onion",
 		"I2P: http://abc.b32.i2p",
 		"SMTP: 127.0.0.1:2525",

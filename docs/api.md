@@ -451,6 +451,7 @@ reported as having existed.
 GET https://csj.lol/server/healthz
 GET https://csj.lol/api/healthz
 GET https://csj.lol/api/v1/server/healthz
+GET https://csj.lol/api/v1/server/healthz.txt
 ```
 
 All three are the same handler, never a redirect. When configuration causes
@@ -458,8 +459,9 @@ degraded health, `degraded_reasons` lists safe reason codes in JSON, appears
 as `degraded_reasons: a, b` in plain text, and is shown with human labels on
 the HTML page. Current configuration reasons are `server_token_invalid` and
 `secrets_unreadable`. A root `/healthz` alias
-exists only when `server.healthz.root.enabled` is on. There are no
-sub-routes under `healthz`.
+exists only when `server.healthz.root.enabled` is on. The versioned
+`/api/{api_version}/server/healthz.txt` route returns the same health data as
+flat `key: value` lines regardless of `Accept`.
 
 Every field is safe for anyone to see. Response:
 
@@ -621,6 +623,7 @@ Server-rendered HTML. Every one of these works with JavaScript disabled.
 | `GET https://csj.lol/server/security/policy` | Coordinated disclosure policy |
 | `GET https://csj.lol/server/security/thanks` | Researcher acknowledgments |
 | `GET https://csj.lol/server/healthz` | Health page |
+| `GET https://csj.lol/api/v1/server/healthz.txt` | Health data as plain text |
 | `GET https://csj.lol/server/ccpa` | Do Not Sell page when `server.privacy.data.sold` is enabled |
 | `GET https://csj.lol/server/docs/swagger` | Interactive OpenAPI explorer; the JSON specification is available at `/api/{api_version}/server/swagger` |
 | `GET https://csj.lol/server/docs/graphql` | Interactive GraphQL explorer; the endpoint is available at `/api/{api_version}/server/graphql` |
