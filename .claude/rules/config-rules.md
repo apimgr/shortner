@@ -11,6 +11,7 @@
 ## CRITICAL - ALWAYS DO
 - Use canonical `server.*` keys and the exact config paths defined in AI.md.
 - Validate config values and environment/flag overrides before use.
+- Normalize each `DOMAIN` entry once before validation: accept only an optional `http://` or `https://` prefix, remove path/query/fragment, port and trailing dot, lowercase it, and collapse normalized duplicates. Never derive protocol from the entry's scheme.
 - Resolve SQLite file URLs to one absolute filesystem path before opening; reject SQLite URL query options and resolve relative paths under `DATABASE_DIR` (`{data_dir}/db` by default).
 - Treat database/cache connection environment variables as first-run seeds only; later changes are ignored with a warning.
 - Treat invalid configuration values and unparseable files as recoverable: apply defaults or the last good copy, log the warning, and keep the server running.

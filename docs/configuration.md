@@ -87,6 +87,14 @@ are also applied on every start; command-line flags take precedence.
 | `DOMAIN`, `PORT`, `LISTEN`, `MODE`, `DEBUG`, `PID_FILE`, `TZ` | Host, listener, mode, debug, PID path and server display timezone |
 | `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `DATABASE_DIR`, `BACKUP_DIR`, `CACHE_DIR` | Directory locations |
 
+`DOMAIN` accepts comma-separated host entries. Each entry is normalized once
+before validation: an optional `http://` or `https://` prefix, path, query,
+fragment, port, and trailing dot are removed, then the host is lowercased.
+Entries using another scheme or user information are rejected, and duplicates
+that normalize to the same host collapse to one entry. The scheme is not a
+protocol hint; URL protocol follows the request and listener rules. Changed
+entries are logged at INFO level and invalid entries at WARN level.
+
 Init-only variables are read on the first run only. Later changes have no
 effect; update the saved configuration instead.
 
@@ -1058,11 +1066,16 @@ The compressed archive and combined expanded contents (including an
 incremental's base) are bounded, along with the total entry count and maximum
 entry-path length. Restore has no single-file-size or expansion-ratio guard;
 those import-only limits do not apply to operator-supplied restore archives.
-Backups always contain `server.yml`, the local database, and `secrets.yml` when
-present; the backup copy blanks `server.token`. Drop-ins, templates, themes,
-HTML, and assets are included when present. Referenced cache TLS files and
-manual server certificates outside `ssl/` are included automatically; the
-`--include-ssl` flag includes the full `ssl/` directory.
+Backups always contain `server.yml`, `app_secrets.json`, and `server.db` only
+when SQLite is the active database. A remote database is never copied; its
+`app_secrets` rows are exported separately. Existing `secrets.yml` is included
+with `server.token` and `server.backup.encryption_password` blanked. Existing
+drop-ins, templates, themes, HTML, assets, and security PGP key files are
+included as specified in the [CLI backup guide](cli.md#backup-and-restore).
+Referenced cache TLS files and manual server certificates outside `ssl/` are
+included automatically; the `--include-ssl` flag includes the full `ssl/`
+directory. Restoring into an existing remote database leaves its live rows and
+key material in place; a SQLite archive seeds an empty remote database.
 
 ### Updates
 

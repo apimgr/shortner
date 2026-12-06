@@ -229,6 +229,7 @@ is queued and nothing is retried. See
 ```
 shortner --maintenance backup [file]
 shortner --maintenance backup list
+shortner --maintenance backup test [file]
 shortner --maintenance backup delete {filename}
 shortner --maintenance restore {file}
 shortner --maintenance security export TRACKING_ID [--output FILE]
@@ -248,21 +249,36 @@ configured the whole archive is sealed with AES-256-GCM under a key
 derived with Argon2id, and the filename gains a `.enc` suffix.
 
 Backups include the server configuration, local database, and existing
-`secrets.yml` (with `server.token` blanked in the archive copy), plus existing
-drop-ins, templates, themes, HTML, and assets. Referenced cache TLS files and
-manually configured server certificates outside `ssl/` are included even
-without `--include-ssl`; those external keys are restored with mode `0600` and
-the config paths are rewritten to the restored files. `--include-ssl` adds the
-entire `ssl/` directory. Restore enforces the configured archive size,
-expanded size, file count, individual file size, and expansion-ratio limits.
+`secrets.yml` (with `server.token` and `server.backup.encryption_password`
+blanked in the archive copy), `app_secrets.json`, and the security PGP key
+files when present, plus existing drop-ins, templates, themes, HTML, and
+assets. A remote database is never included; its `app_secrets` rows are
+exported separately. On restore, an existing remote database keeps its live
+rows. A new empty remote database can be seeded from a SQLite backup, and
+archived secrets are applied only when the remote `app_secrets` table is
+empty. A key mismatch keeps the remote secrets and PGP files and reports a
+warning. Referenced cache TLS files and manually configured server
+certificates outside `ssl/` are included even without `--include-ssl`; those
+external keys are restored with mode `0600` and the config paths are rewritten
+to the restored files. `--include-ssl` adds the entire `ssl/` directory.
+Restore enforces the configured archive size, expanded size, file count,
+individual file size, and expansion-ratio limits.
 
 The scheduled backup task creates a full backup and a daily incremental when a
 previous full exists. Hourly incrementals are created when enabled. Each
 incremental is tied to its base full and restore applies the base before the
 incremental changes and deletions.
 
-**The password is only ever read from an interactive prompt.** There is no
-password flag, so it cannot end up in shell history or a process listing.
+Restore and `backup test` read the archive password from
+`SHORTNER_BACKUP_PASSWORD` when set, otherwise from an interactive prompt.
+Backup creation never prompts: it uses the configured password or creates an
+unencrypted archive with a warning. There is no password flag, so passwords
+cannot end up in shell history or a process listing.
+`backup test` checks the newest full backup and its current daily/hourly
+incrementals by default. Naming a file checks that archive and its base, if
+it is incremental. Each archive reports `PASS` or `FAIL`; any failure makes
+the command exit unsuccessfully while the remaining selected archives are
+still checked.
 `server.backup.encryption.hint` stores a non-secret reminder.
 
 Every backup is verified immediately after creation. The checks run in

@@ -15,6 +15,7 @@
 - Scan built images and verify published image metadata and behavior.
 - Branch-triggered image builds follow the documentation-only filter; version/beta tags and scheduled runs remain independent triggers.
 - `docker/Dockerfile.dev` and the `:devel` image are built/published only by the dedicated Docker workflow job (04:00 UTC schedule and eligible main push); `devel.yml` publishes platform binaries, never an image.
+- Remove an exact project container with `docker rm -v` so its anonymous volumes are removed too; never remove named or unrelated volumes.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |

@@ -153,6 +153,10 @@ docker run -d \
   ghcr.io/apimgr/shortner:latest
 ```
 
+To remove this exact container while also removing any anonymous volumes it
+created, stop it and use `docker rm -v shortner`. Bind-mounted configuration
+and data directories remain in place.
+
 The binary — not the entrypoint script — creates directories, fixes
 permissions, and drops privileges. The entrypoint sets environment
 variables, execs the binary, and forwards signals; nothing more.
