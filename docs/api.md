@@ -453,7 +453,11 @@ GET https://csj.lol/api/healthz
 GET https://csj.lol/api/v1/server/healthz
 ```
 
-All three are the same handler, never a redirect. A root `/healthz` alias
+All three are the same handler, never a redirect. When configuration causes
+degraded health, `degraded_reasons` lists safe reason codes in JSON, appears
+as `degraded_reasons: a, b` in plain text, and is shown with human labels on
+the HTML page. Current configuration reasons are `server_token_invalid` and
+`secrets_unreadable`. A root `/healthz` alias
 exists only when `server.healthz.root.enabled` is on. There are no
 sub-routes under `healthz`.
 

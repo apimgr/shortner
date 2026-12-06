@@ -137,10 +137,11 @@ configured owner-cookie name; unconfigured historical cookie names never grant
 access. API authentication ignores cookies and requires the Authorization
 header.
 
-Configuration and backup passwords use **Argon2id**, not bcrypt. The two
-uses are deliberately different: SHA-256 for high-entropy random tokens
-that need fast lookup, Argon2id for human-chosen secrets that need to
-resist offline cracking.
+Login passwords are hashed with **Argon2id**, not bcrypt. Scheduled-backup
+passwords must remain usable by the server, so `secrets.yml` stores them
+encrypted as `enc:v1:` using AES-256-GCM. Argon2id derives the archive key
+from that password; it is not used to hash the stored password. High-entropy
+API tokens use SHA-256 for lookup.
 
 ## Click Data and Client IPs
 

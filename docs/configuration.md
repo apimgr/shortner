@@ -227,7 +227,13 @@ each path segment; repeated and trailing slashes are normalized. The default
 `X-Forwarded-Prefix`, `X-Forwarded-Path`, or `X-Script-Name`; these take
 precedence over the configured prefix. Changing `server.baseurl` reloads the
 route prefix while requests already in progress finish normally.
-The operator token is generated into `secrets.yml`, not `server.yml`.
+The operator token is generated into `secrets.yml`, not `server.yml`. A
+nonempty malformed token is preserved, prevents operator authentication,
+and degrades health with `server_token_invalid`; startup does not silently
+replace it. If `secrets.yml` cannot be read or parsed, its secrets are
+unavailable, health includes `secrets_unreadable`, and the file is left
+untouched until repaired. Remove only an invalid `server.token` entry and
+restart to generate a replacement.
 `server.daemonize` is a startup-only setting for manual starts; `--daemon`
 overrides it, and service-managed or container starts remain in the foreground.
 `server.pidfile` defaults to `true` and controls the server's own PID-file
