@@ -871,15 +871,15 @@
       "rotated": "Secret {name} erfolgreich rotiert. Starten Sie den Server neu, um die Änderung anzuwenden."
     },
     "maintenance": {
-      "help": "Verwendung: {binary_name} --maintenance COMMAND [ARG]\n\nServerwartungsaufgaben ausführen.\n\nBefehle:\n  backup [FILE]         Sicherungsarchiv erstellen (--include-ssl, --include-data)\n  backup list           Verfügbare Sicherungen auflisten\n  backup delete FILE    Sicherungsarchiv löschen\n  restore FILE          Sicherungsarchiv wiederherstellen\n  update                Binary auf die neueste Version aktualisieren\n  mode {production|development|debug}  Anwendungsmodus setzen\n  setup                 Serverkonfiguration zurücksetzen\n  pgp [ACTION]          PGP-Schlüssel für Sicherheitsberichte verwalten\n  security list|show|update|export  Offenlegungsberichte verwalten\n  tor [ACTION]          Tor Hidden Service verwalten\n  secret rotate NAME    Installations- oder Verschlüsselungs-Secret rotieren\n  token list|revoke <PREFIX>  Owner-Tokens auflisten oder widerrufen\n  data export|delete --owner PREFIX  Owner-Daten exportieren oder löschen\n  compliance report     Compliance-Übersicht ausgeben\n  --help                Diese Hilfe anzeigen",
+      "help": "Verwendung: {binary_name} --maintenance COMMAND [ARG]\n\nServerwartungsaufgaben ausführen.\n\nBefehle:\n  backup [FILE]         Sicherungsarchiv erstellen (--include-ssl, --include-data)\n  backup list           Verfügbare Sicherungen auflisten\n  backup delete FILE    Sicherungsarchiv löschen\n  restore FILE          Sicherungsarchiv wiederherstellen\n  update                Binary auf die neueste Version aktualisieren\n  mode {production|development|debug}  Anwendungsmodus setzen\n  setup                 Ersten Start initialisieren oder root-only Wiederherstellungshinweise anzeigen\n  pgp [ACTION]          PGP-Schlüssel für Sicherheitsberichte verwalten\n  security export ID --output FILE  Einen verschlüsselten Sicherheitsbericht exportieren\n  tor [ACTION]          Tor Hidden Service verwalten\n  secret rotate NAME    Ein zulässiges generiertes Servergeheimnis erneuern\n  token                 Maskiertes Betreibertoken anzeigen\n  data export|delete --owner PREFIX  Owner-Daten exportieren oder löschen\n  compliance report     Compliance-Übersicht ausgeben\n  setup-token           Ausstehendes Erstanmeldetoken einmalig erneuern und anzeigen\n  scheduler history ID  Laufverlauf einer geplanten Aufgabe anzeigen\n  --help                Diese Hilfe anzeigen",
       "compliance_usage": "{binary_name}: Verwendung: --maintenance compliance report",
       "unknown": "{binary_name}: unbekannter --maintenance-Befehl „{command}“ (siehe „{binary_name} --maintenance --help“)",
       "mode_invalid": "{binary_name}: Modus muss production, development oder debug sein",
       "mode_warning": "Warnung: Ein Moduswechsel kann Sicherheitskontrollen lockern.",
       "mode_set": "Anwendungsmodus auf {mode} gesetzt. Starten Sie den Server neu, um die Änderung anzuwenden.",
-      "setup_done": "Einrichtung bereits abgeschlossen. Bearbeiten Sie server.yml und starten Sie den Server neu oder führen Sie setup als root aus.",
-      "setup_cancelled": "Einrichtung abgebrochen.",
-      "setup_reset": "Serverkonfiguration auf Standardwerte zurückgesetzt."
+      "setup_done": "Die Einrichtung ist abgeschlossen. Für schreibgeschützte Wiederherstellungshinweise --maintenance setup als root ausführen.",
+      "setup_initialized": "Ersteinrichtung initialisiert. Starten Sie den Server, um fortzufahren.",
+      "setup_recovery": "Einrichtung abgeschlossen. server.yml und secrets.yml prüfen und den Dienst nach manuellen Reparaturen neu starten."
     },
     "pgp": {
       "help": "Verwendung: {binary_name} --maintenance pgp ACTION [ARG]\n\nOpenPGP-Schlüsselpaar des Projekts verwalten.\n\nAktionen:\n  generate              Signatur-/Verschlüsselungsschlüssel erzeugen und veröffentlichen\n  rotate                Ersatzschlüssel erzeugen, signiert mit dem aktuellen Schlüssel\n  publish               Öffentlichen Schlüssel auf konfigurierten Keyservern veröffentlichen\n  export public [PATH]  Öffentlichen Schlüssel nach PATH schreiben (sonst stdout)\n  export private PATH   Entschlüsselten privaten Schlüssel schreiben (Modus 0600)\n  import FILE           ASCII-armored privaten Schlüssel importieren\n  delete                Beide Schlüssel löschen und nicht mehr bewerben",
@@ -911,7 +911,7 @@
       "invalid_token": "Ungültiges Bediener-Token."
     },
     "security": {
-      "security_usage": "Verwendung: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_usage": "Verwendung: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID --output FILE | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
       "security_invalid_status": "{binary_name}: ungültiger Sicherheitsberichtstatus „{status}“",
       "security_list_header": "TRACKING-ID\tSTATUS\tSCHWEREGRAD\tKOMPONENTE\tERSTELLT\tAKTUALISIERT",
       "security_details": "Tracking-ID: {tracking_id}\nStatus: {status}\nSchweregrad: {severity}\nKomponente: {component}\nErstellt: {created}\nAktualisiert: {updated}\nKommentar der meldenden Person: {comment}\nOffenlegungsdatum: {disclosure}",
@@ -1518,7 +1518,7 @@
     },
     "maintenance_recovered": {
       "subject": "Wartungsmodus beendet - {app_name}",
-      "body": "{app_name} hat sich vom Wartungsmodus erholt.\n\nErholungszeit: {recovery_time}\nStatus: {status}\nServer: {app_url}"
+      "body": "{app_name} hat sich vom Wartungsmodus erholt.\n\nErholungszeit: {recovered_at}\nStatus: {status}\nServer: {app_url}\nUrsache: {cause}"
     },
     "scheduler_error": {
       "subject": "Geplante Aufgabe fehlgeschlagen - {app_name}",
@@ -1562,7 +1562,7 @@
     },
     "update_failed": {
       "subject": "Update fehlgeschlagen - {app_name}",
-      "body": "Das bereitgestellte Update {new_version} konnte nicht installiert werden: {error}\nDer Server verwendet weiterhin die aktuelle Binärdatei.\n\nSie erhalten diese Nachricht, weil update_failed-Benachrichtigungen aktiviert sind.\n\n--\n{app_name}\n{app_url}"
+      "body": "Das bereitgestellte Update {version} konnte nicht installiert werden: {reason}\nDer Server verwendet weiterhin die aktuelle Binärdatei.\n\nSie erhalten diese Nachricht, weil update_failed-Benachrichtigungen aktiviert sind.\n\n--\n{app_name}\n{app_url}\n\nFehlerphase: {stage}"
     },
     "update_installed": {
       "subject": "Update installiert - {app_name}",
@@ -1579,6 +1579,21 @@
     "database_recovered": {
       "subject": "Datenbank wiederhergestellt - {app_name}",
       "body": "Die entfernte Datenbank ist wieder verfügbar und der lokale Spiegel ist synchronisiert.\n\nAusfallbeginn: {since}\nDauer im eingeschränkten Betrieb: {duration}\nÜbertragene Schreibvorgänge: {replayed}\nKonflikte mit beibehaltenen Remote-Werten: {conflicts}\nZeit: {timestamp}"
+    }
+  },
+  "notification_values": {
+    "channel": {
+      "stable": "Stabil",
+      "beta": "Beta",
+      "devel": "Entwicklung"
+    },
+    "stage": {
+      "checksum": "Prüfsummenprüfung",
+      "replace": "Binärdatei ersetzen"
+    },
+    "cause": {
+      "self_healing": "Automatische Wiederherstellung",
+      "operator_restart": "Neustart durch Betreiber"
     }
   }
 }

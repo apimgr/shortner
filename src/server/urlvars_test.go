@@ -146,6 +146,18 @@ func TestBuildURLKeepsNonDefaultPort(t *testing.T) {
 	}
 }
 
+func TestBuildURLUsesRelativePathWhenOriginCannotResolve(t *testing.T) {
+	r := NewProxyResolver(nil)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "invalid host"
+	if got := r.BuildURL(req, "/server/help"); got != "/server/help" {
+		t.Fatalf("BuildURL() = %q, want relative path", got)
+	}
+	if _, ok := r.BuildAbsoluteURL(req, "/server/help"); ok {
+		t.Fatal("BuildAbsoluteURL reported an unresolved origin as absolute")
+	}
+}
+
 func TestBuildURLAppliesConfiguredBaseURL(t *testing.T) {
 	r := NewProxyResolver(nil)
 	r.SetStartupOrigin("https", "example.com", "443", "/myproject")

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/apimgr/shortner/src/common/i18n"
+	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/pgp"
@@ -53,7 +54,7 @@ func (fd *frontendDeps) notifyMaintainerSecurityReport(sender securityReportSend
 	to := firstNonEmpty(fd.cfg.Server.Contact.Security.Email, fd.cfg.Server.Contact.Admin.Email)
 	if fd.notifier != nil {
 		subject := fmt.Sprintf("[SECURITY] %s report %s", f.Severity, trackingID)
-		body := fmt.Sprintf("A security report was received.\n\nTracking ID: %s\nSeverity: %s\nComponent: %s\nOperator review: %s --maintenance security show %s\n", trackingID, f.Severity, f.Component, metricsProjectName, trackingID)
+		body := fmt.Sprintf("A security report was received.\n\nTracking ID: %s\nSeverity: %s\nComponent: %s\nExport the encrypted report with: %s --maintenance security export %s --output ./security-%s.asc\n", trackingID, f.Severity, f.Component, metricsProjectName, trackingID, trackingID)
 		fd.notifier.DispatchWebhook("security", "security.report_received", subject, body, "critical", trackingID)
 	}
 	if to == "" {
@@ -122,7 +123,14 @@ func (fd *frontendDeps) notifyResearcherSecurityReport(sender securityReportSend
 	if to == "" {
 		return false
 	}
-	statusURL := fd.resolver.BuildURL(r, "/server/security/report/"+trackingID) + "?token=" + url.QueryEscape(statusToken)
+	statusURL, resolved := fd.resolver.BuildAbsoluteURL(r, "/server/security/report/"+trackingID)
+	if !resolved {
+		if fd.accessLog != nil {
+			_ = fd.accessLog.WriteLine(applog.LevelWarn, "email: security report acknowledgment skipped; public URL origin is unresolved\n")
+		}
+		return false
+	}
+	statusURL += "?token=" + url.QueryEscape(statusToken)
 
 	lang := resolveResearcherLanguage(fd.cfg.Server.I18N, r)
 	subject := i18n.TranslateFormat(lang, "email.security_report_ack.subject", map[string]string{

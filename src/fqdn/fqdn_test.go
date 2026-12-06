@@ -1,6 +1,11 @@
 package fqdn
 
 import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"testing"
 )
 
@@ -28,19 +33,90 @@ func TestGetAllDomains(t *testing.T) {
 	}
 }
 
+func TestNormalizeDomainEntry(t *testing.T) {
+	cases := map[string]string{
+		" https://MyApp.com:8443/path?q=1#top ": "myapp.com",
+		"http://api.example.com./v1":            "api.example.com",
+		"ftp://example.com/path":                "",
+		"https://user:password@example.com":     "",
+	}
+	for input, want := range cases {
+		if got := NormalizeDomainEntry(input); got != want {
+			t.Errorf("NormalizeDomainEntry(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestGetAllDomainsNormalizesAndDeduplicates(t *testing.T) {
+	t.Setenv("DOMAIN", "https://MyApp.com:8443/path, myapp.com.,ftp://invalid.example")
+	got := GetAllDomains()
+	if len(got) != 1 || got[0] != "myapp.com" {
+		t.Fatalf("GetAllDomains() = %v, want [myapp.com]", got)
+	}
+}
+
 func TestGetFQDN_DomainEnvTakesPriority(t *testing.T) {
 	t.Setenv("DOMAIN", "api.example.com")
-	if got := GetFQDN("shortner"); got != "api.example.com" {
+	if got := GetFQDN("shortner", false); got != "api.example.com" {
 		t.Fatalf("got %q, want api.example.com", got)
+	}
+}
+
+func TestGetFQDNFiltersOverlayAndInvalidDomains(t *testing.T) {
+	t.Setenv("DOMAIN", "service.onion,not a host,api.example.com")
+	if got := GetFQDN("shortner", false); got != "api.example.com" {
+		t.Fatalf("got %q, want api.example.com", got)
+	}
+}
+
+func TestGetFQDNAllowsProjectNameInDevelopment(t *testing.T) {
+	t.Setenv("DOMAIN", "shortner")
+	if got := GetFQDN("shortner", true); got != "shortner" {
+		t.Fatalf("got %q, want shortner", got)
+	}
+	if got := GetFQDN("shortner", false); got == "shortner" {
+		t.Fatal("production mode accepted a project-only host")
+	}
+}
+
+func TestIsValidHost(t *testing.T) {
+	cases := []struct {
+		host    string
+		devMode bool
+		project string
+		want    bool
+	}{
+		{"api.example.com", false, "shortner", true},
+		{"shortner", true, "shortner", true},
+		{"shortner", false, "shortner", false},
+		{"127.0.0.1", false, "shortner", false},
+		{"user@example.com", true, "shortner", false},
+		{"host.onion", true, "shortner", false},
+	}
+	for _, tc := range cases {
+		if got := IsValidHost(tc.host, tc.devMode, tc.project); got != tc.want {
+			t.Errorf("IsValidHost(%q, %v, %q) = %v, want %v", tc.host, tc.devMode, tc.project, got, tc.want)
+		}
+	}
+}
+
+func TestFormatURL(t *testing.T) {
+	if got := formatURL("[2001:db8::1]", 443, true); got != "https://[2001:db8::1]" {
+		t.Fatalf("formatURL() = %q", got)
+	}
+	if got := formatURL("example.com", 8080, false); got != "http://example.com:8080" {
+		t.Fatalf("formatURL() = %q", got)
 	}
 }
 
 func TestGetFQDN_FallsBackToHostname(t *testing.T) {
 	t.Setenv("DOMAIN", "")
 	t.Setenv("HOSTNAME", "")
-	got := GetFQDN("shortner")
-	if got == "" {
-		t.Fatal("expected a non-empty FQDN fallback")
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
+	got := GetFQDN("shortner", false)
+	if got == "localhost" {
+		t.Fatal("unresolved FQDN must not become localhost")
 	}
 }
 
@@ -78,5 +154,48 @@ func TestIsDevTLD(t *testing.T) {
 		if got := IsDevTLD(c.host, c.projectName); got != c.want {
 			t.Errorf("IsDevTLD(%q, %q) = %v, want %v", c.host, c.projectName, got, c.want)
 		}
+	}
+}
+
+func TestLookupPublicIPFallsThroughUntilBareAddressOnHTTP200(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		switch r.URL.Path {
+		case "/refused":
+			w.WriteHeader(http.StatusForbidden)
+		case "/invalid":
+			_, _ = w.Write([]byte("your address is 8.8.8.8"))
+		case "/valid":
+			_, _ = w.Write([]byte("8.8.8.8\n"))
+		}
+	}))
+	defer server.Close()
+
+	got, err := lookupPublicIP(context.Background(), "tcp4", []string{server.URL + "/refused", server.URL + "/invalid", server.URL + "/valid"}, server.Client())
+	if err != nil {
+		t.Fatalf("lookupPublicIP: %v", err)
+	}
+	if got.String() != "8.8.8.8" {
+		t.Fatalf("address = %q, want 8.8.8.8", got)
+	}
+	if want := []string{"/refused", "/invalid", "/valid"}; !reflect.DeepEqual(requests, want) {
+		t.Fatalf("requests = %v, want %v", requests, want)
+	}
+}
+
+func TestLookupPublicIPRejectsWrongAddressFamily(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wrong-family" {
+			_, _ = w.Write([]byte("2606:4700::1111"))
+			return
+		}
+		_, _ = w.Write([]byte("8.8.8.8"))
+	}))
+	defer server.Close()
+
+	got, err := lookupPublicIP(context.Background(), "tcp4", []string{server.URL + "/wrong-family", server.URL + "/valid"}, server.Client())
+	if err != nil || !got.Equal(net.ParseIP("8.8.8.8")) {
+		t.Fatalf("lookupPublicIP = %v, %v; want 8.8.8.8", got, err)
 	}
 }

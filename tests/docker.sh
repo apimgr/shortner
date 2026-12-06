@@ -32,7 +32,7 @@ temp_dir=""
 
 __cleanup() {
   trap - EXIT INT TERM
-  __docker rm -f "$container_name" >/dev/null 2>&1 || true
+  __docker rm -fv "$container_name" >/dev/null 2>&1 || true
   if [ "$network_created" -eq 1 ]; then __docker network rm "$test_network" >/dev/null; fi
   if [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
     if [ -d "$temp_dir" ]; then rm -r -- "$temp_dir"; fi

@@ -36,7 +36,6 @@ PROJECT_NAME="$project_name"
 PROJECT_ORG="$project_org"
 INTERNAL_NAME="$internal_name"
 INTERNAL_ORG="$project_org"
-CONTAINER_PREFIX="${PROJECT_NAME}-$(__random_suffix)"
 CONTAINERS=()
 
 # Incus images, one per init system: systemd uses the latest Debian stable, OpenRC uses the
@@ -55,7 +54,7 @@ INCUS_CPU_PRIORITY="${INCUS_CPU_PRIORITY:-2}"
 INCUS_OP_TIMEOUT="${INCUS_OP_TIMEOUT:-60}"
 INCUS_INSTALL_TIMEOUT="${INCUS_INSTALL_TIMEOUT:-900}"
 INCUS_RUN_TIMEOUT="${INCUS_RUN_TIMEOUT:-3600}"
-INCUS_NETWORK_NAME="${PROJECT_NAME}-test-net"
+INCUS_NETWORK_NAME="${PROJECT_NAME:0:6}-$(__random_suffix)"
 TEST_NETWORK="${PROJECT_NAME}-build-$(__random_suffix)"
 docker_network_created=0
 incus_network_created=0
@@ -450,7 +449,7 @@ __wait_boot() {
 __run_mode() {
   local init="$1" image container
   if [ "$init" = "systemd" ]; then image="$INCUS_IMAGE_SYSTEMD"; else image="$INCUS_IMAGE_OPENRC"; fi
-  container="${CONTAINER_PREFIX}-${init}"
+  container="${PROJECT_NAME}-$(__random_suffix)"
   CONTAINERS+=("$container")
 
   echo "=== [$init] Launching Incus container ($image) ==="

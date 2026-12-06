@@ -871,15 +871,15 @@
       "rotated": "Le secret {name} a été renouvelé. Redémarrez le serveur pour appliquer le changement."
     },
     "maintenance": {
-      "help": "Utilisation : {binary_name} --maintenance COMMAND [ARG]\n\nEffectuer les opérations de maintenance du serveur.\n\nCommandes :\n  backup [FILE]         Créer une archive de sauvegarde (--include-ssl, --include-data)\n  backup list           Lister les sauvegardes disponibles\n  backup delete FILE    Supprimer une archive de sauvegarde\n  restore FILE          Restaurer une archive de sauvegarde\n  update                Mettre le binaire à jour\n  mode {production|development|debug}  Définir le mode de l’application\n  setup                 Réinitialiser la configuration du serveur\n  pgp [ACTION]          Gérer la clé PGP des rapports de sécurité\n  security list|show|update|export  Gérer les rapports de divulgation\n  tor [ACTION]          Gérer le service caché Tor\n  secret rotate NAME    Renouveler un secret d’installation ou de chiffrement\n  token list|revoke <PREFIX>  Lister ou révoquer les jetons propriétaire\n  data export|delete --owner PREFIX  Exporter ou supprimer les données\n  compliance report     Afficher le résumé de conformité\n  --help                Afficher cette aide",
+      "help": "Utilisation : {binary_name} --maintenance COMMAND [ARG]\n\nEffectuer les opérations de maintenance du serveur.\n\nCommandes :\n  backup [FILE]         Créer une archive de sauvegarde (--include-ssl, --include-data)\n  backup list           Lister les sauvegardes disponibles\n  backup delete FILE    Supprimer une archive de sauvegarde\n  restore FILE          Restaurer une archive de sauvegarde\n  update                Mettre le binaire à jour\n  mode {production|development|debug}  Définir le mode de l’application\n  setup                 Initialiser le premier démarrage ou afficher les conseils de récupération réservés à root\n  pgp [ACTION]          Gérer la clé PGP des rapports de sécurité\n  security export ID --output FILE  Exporter un rapport de sécurité chiffré\n  tor [ACTION]          Gérer le service caché Tor\n  secret rotate NAME    Renouveler un secret serveur généré autorisé\n  token                 Afficher le jeton opérateur masqué\n  data export|delete --owner PREFIX  Exporter ou supprimer les données\n  compliance report     Afficher le résumé de conformité\n  setup-token           Renouveler et afficher une fois le jeton initial en attente\n  scheduler history ID  Afficher l’historique d’une tâche planifiée\n  --help                Afficher cette aide",
       "compliance_usage": "{binary_name} : utilisation : --maintenance compliance report",
       "unknown": "{binary_name} : commande --maintenance inconnue « {command} » (lancez « {binary_name} --maintenance --help »)",
       "mode_invalid": "{binary_name} : le mode doit être production, development ou debug",
       "mode_warning": "Avertissement : changer de mode peut assouplir les contrôles de sécurité.",
       "mode_set": "Mode de l’application défini sur {mode}. Redémarrez le serveur pour appliquer le changement.",
-      "setup_done": "La configuration est déjà terminée. Modifiez server.yml puis redémarrez le serveur, ou exécutez setup en tant que root.",
-      "setup_cancelled": "Configuration annulée.",
-      "setup_reset": "Configuration du serveur réinitialisée aux valeurs par défaut."
+      "setup_done": "La configuration est terminée. Exécutez --maintenance setup en tant que root pour afficher les conseils de récupération en lecture seule.",
+      "setup_initialized": "Configuration initiale créée. Démarrez le serveur pour continuer.",
+      "setup_recovery": "Configuration terminée. Vérifiez server.yml et secrets.yml, puis redémarrez le service après réparation manuelle."
     },
     "pgp": {
       "help": "Utilisation : {binary_name} --maintenance pgp ACTION [ARG]\n\nGérer la paire de clés OpenPGP du projet.\n\nActions :\n  generate              Générer et publier la paire de signature/chiffrement\n  rotate                Générer une clé de remplacement signée par l’actuelle\n  publish               Publier la clé publique sur les serveurs configurés\n  export public [PATH]  Écrire la clé publique dans PATH (stdout par défaut)\n  export private PATH   Écrire la clé privée déchiffrée (mode 0600)\n  import FILE           Importer une clé privée ASCII-armored\n  delete                Supprimer les deux clés et cesser leur publication",
@@ -911,7 +911,7 @@
       "invalid_token": "Jeton opérateur invalide."
     },
     "security": {
-      "security_usage": "Utilisation : {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_usage": "Utilisation : {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID --output FILE | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
       "security_invalid_status": "{binary_name} : statut de rapport de sécurité invalide « {status} »",
       "security_list_header": "ID DE SUIVI\tSTATUT\tGRAVITÉ\tCOMPOSANT\tCRÉÉ\tMIS À JOUR",
       "security_details": "ID de suivi : {tracking_id}\nStatut : {status}\nGravité : {severity}\nComposant : {component}\nCréé le : {created}\nMis à jour le : {updated}\nCommentaire du chercheur : {comment}\nDate de divulgation : {disclosure}",
@@ -1518,7 +1518,7 @@
     },
     "maintenance_recovered": {
       "subject": "Service rétabli après la maintenance - {app_name}",
-      "body": "{app_name} a quitté le mode maintenance.\n\nHeure de rétablissement : {recovery_time}\nÉtat : {status}\nServeur : {app_url}"
+      "body": "{app_name} a quitté le mode maintenance.\n\nHeure de rétablissement : {recovered_at}\nÉtat : {status}\nServeur : {app_url}\nCause: {cause}"
     },
     "scheduler_error": {
       "subject": "Échec d’une tâche planifiée - {app_name}",
@@ -1562,7 +1562,7 @@
     },
     "update_failed": {
       "subject": "Échec de la mise à jour - {app_name}",
-      "body": "La mise à jour préparée {new_version} n’a pas pu être installée : {error}\nLe serveur continue d’utiliser le binaire actuel.\n\nVous recevez ce message car les notifications update_failed sont activées.\n\n--\n{app_name}\n{app_url}"
+      "body": "La mise à jour préparée {version} n’a pas pu être installée : {reason}\nLe serveur continue d’utiliser le binaire actuel.\n\nVous recevez ce message car les notifications update_failed sont activées.\n\n--\n{app_name}\n{app_url}\n\nÉtape de l’échec: {stage}"
     },
     "update_installed": {
       "subject": "Mise à jour installée - {app_name}",
@@ -1579,6 +1579,21 @@
     "database_recovered": {
       "subject": "Base de données rétablie - {app_name}",
       "body": "La base de données distante est de nouveau disponible et le miroir local est synchronisé.\n\nDébut de la panne : {since}\nDurée en mode dégradé : {duration}\nÉcritures rejouées : {replayed}\nConflits ayant conservé la valeur distante : {conflicts}\nHeure : {timestamp}"
+    }
+  },
+  "notification_values": {
+    "channel": {
+      "stable": "Stable",
+      "beta": "Bêta",
+      "devel": "Développement"
+    },
+    "stage": {
+      "checksum": "Vérification de la somme de contrôle",
+      "replace": "Remplacement du binaire"
+    },
+    "cause": {
+      "self_healing": "Récupération automatique",
+      "operator_restart": "Redémarrage par l’opérateur"
     }
   }
 }

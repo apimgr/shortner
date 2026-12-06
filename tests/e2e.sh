@@ -47,8 +47,8 @@ keep_artifacts=0
 # shellcheck disable=SC2329
 __cleanup() {
   trap - EXIT INT TERM
-  __docker rm -f "$runner_name" >/dev/null 2>&1 || true
-  __docker rm -f "$browser_name" >/dev/null 2>&1 || true
+  __docker rm -fv "$runner_name" >/dev/null 2>&1 || true
+  __docker rm -fv "$browser_name" >/dev/null 2>&1 || true
   if [ "$network_created" -eq 1 ]; then __docker network rm "$network_name" >/dev/null 2>&1 || true; fi
   if [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
     if [ "$keep_artifacts" = "1" ]; then

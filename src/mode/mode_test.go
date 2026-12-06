@@ -10,6 +10,7 @@ import (
 func resetModeState() {
 	currentMode = Production
 	debugEnabled = false
+	debugExplicit = false
 }
 
 func TestAppModeString(t *testing.T) {
@@ -75,6 +76,24 @@ func TestSetDebugEnabled(t *testing.T) {
 	}
 }
 
+func TestDebugModeDefaultRespectsExplicitSettingBeforeAndAfter(t *testing.T) {
+	resetModeState()
+	SetDebugEnabled(false)
+	SetAppMode("debug")
+	if IsDebugEnabled() {
+		t.Fatal("MODE=debug overrode an explicitly disabled debug flag")
+	}
+	if !IsAppModeDev() || GetAppModeString() != "development" {
+		t.Fatalf("debug mode state = dev:%v string:%q", IsAppModeDev(), GetAppModeString())
+	}
+	resetModeState()
+	SetAppMode("debug")
+	SetDebugEnabled(false)
+	if IsDebugEnabled() {
+		t.Fatal("explicit debug=false did not override the mode default")
+	}
+}
+
 func TestIsAppModeDevProd(t *testing.T) {
 	resetModeState()
 	SetAppMode("production")
@@ -96,8 +115,8 @@ func TestGetAppModeString(t *testing.T) {
 
 	resetModeState()
 	SetAppMode("debug")
-	if got := GetAppModeString(); got != "debug [debugging]" {
-		t.Errorf("GetAppModeString() = %q, want %q", got, "debug [debugging]")
+	if got := GetAppModeString(); got != "development [debugging]" {
+		t.Errorf("GetAppModeString() = %q, want %q", got, "development [debugging]")
 	}
 }
 

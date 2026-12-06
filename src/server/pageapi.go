@@ -203,9 +203,9 @@ func (fd *frontendDeps) dpoAPIHandler(w http.ResponseWriter, r *http.Request) {
 	if email == "" {
 		email = fd.cfg.Server.Contact.General.Email
 	}
-	base := fd.resolver.BuildURL(r, "/server/privacy")
+	base, hasOrigin := fd.resolver.BuildAbsoluteURL(r, "/server/privacy")
 	var privacyURL *string
-	if base != "" {
+	if hasOrigin {
 		privacyURL = &base
 	}
 	apperr.SendOK(w, map[string]any{"name": name, "email": email, "privacy_url": privacyURL})

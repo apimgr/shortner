@@ -35,6 +35,7 @@ import (
 	"github.com/apimgr/shortner/src/geoip"
 	"github.com/apimgr/shortner/src/health"
 	"github.com/apimgr/shortner/src/metrics"
+	"github.com/apimgr/shortner/src/mode"
 	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/remotelog"
@@ -191,7 +192,7 @@ func New(opts Options) *Server {
 	}
 
 	resolver := NewProxyResolver(cfg.Server.TrustedProxies.Additional)
-	startupHost := fqdn.GetFQDNOptional()
+	startupHost := fqdn.GetDisplayHost(opts.BinaryName, mode.IsAppModeDev())
 	startupPort := strings.TrimSpace(strings.Split(cfg.Server.Port, ",")[0])
 	startupScheme := opts.StartupScheme
 	if len(strings.Split(strings.TrimSpace(cfg.Server.Port), ",")) == 2 {
@@ -276,6 +277,7 @@ func New(opts Options) *Server {
 		buildDate:             opts.BuildDate,
 		ld:                    ld,
 		resolver:              resolver,
+		accessLog:             opts.AccessLog,
 		installSecret:         opts.InstallSecret,
 		previousInstallSecret: opts.PreviousInstallSecret,
 		secretKeys:            secretKeys,
@@ -528,7 +530,7 @@ func (s *Server) BuildStartupURLVariant(proto, port, path string) (string, bool)
 func (s *Server) refreshStartupOrigin(cfg *config.Config) {
 	port := strings.TrimSpace(strings.Split(cfg.Server.Port, ",")[0])
 	if s.resolver != nil {
-		s.resolver.SetStartupOrigin(s.startupScheme, fqdn.GetFQDNOptional(), port, cfg.Server.BaseURL)
+		s.resolver.SetStartupOrigin(s.startupScheme, fqdn.GetDisplayHost(s.binaryName, mode.IsAppModeDev()), port, cfg.Server.BaseURL)
 	}
 	if s.activeRequests != nil {
 		s.activeRequests.SetLimit(cfg.Server.Limits.MaxActiveRequests)

@@ -1296,7 +1296,7 @@ func run(args []string) int {
 		}
 	}()
 
-	fqdnHost := fqdn.GetFQDN(internalName)
+	fqdnHost := fqdn.GetDisplayHost(internalName, mode.IsAppModeDev())
 
 	// Email notifications (AI.md PART 17). Built before the scheduler and
 	// the HTTP server because both raise events through it.
@@ -1311,8 +1311,12 @@ func run(args []string) int {
 			_ = auditLog.Write(applog.Entry{Event: "update.rollback_started", Category: "update", Severity: applog.SeverityError, Details: details, Result: applog.ResultFailure})
 			_ = auditLog.Write(applog.Entry{Event: "update.rolled_back", Category: "update", Severity: applog.SeverityWarn, Details: details, Result: applog.ResultSuccess})
 		}
-		errText := fmt.Sprintf("previous version %s; failure stage %s: %s", rollbackNotice.PreviousVersion, rollbackNotice.FailureStage, rollbackNotice.Reason)
-		if err := notifier.Send(notify.EventUpdateFailed, map[string]string{"new_version": rollbackNotice.AttemptedVersion, "error": errText}); err == nil || errors.Is(err, notify.ErrDisabled) {
+		errText := fmt.Sprintf("previous version %s: %s", rollbackNotice.PreviousVersion, rollbackNotice.Reason)
+		stage := "replace"
+		if strings.EqualFold(rollbackNotice.FailureStage, "checksum") {
+			stage = "checksum"
+		}
+		if err := notifier.Send(notify.EventUpdateFailed, map[string]string{"version": rollbackNotice.AttemptedVersion, "stage": stage, "reason": errText}); err == nil || errors.Is(err, notify.ErrDisabled) || errors.Is(err, notify.ErrUnresolvedOrigin) {
 			_ = updater.RemoveRollbackNotice(p.Data, rollbackNotice.AttemptedVersion)
 		}
 	}
@@ -1322,7 +1326,11 @@ func run(args []string) int {
 		_ = updater.SaveState(updater.StatePath(p.Data), state)
 		_ = auditLog.Write(applog.Entry{Event: "update.failed", Category: "update", Severity: applog.SeverityError, Details: map[string]any{"version": state.AvailableVersion, "reason": stagedUpdateFailure.Error()}, Result: applog.ResultFailure})
 		_ = accessLog.WriteLine(applog.LevelError, "update: staged update failed; current binary remains active: "+stagedUpdateFailure.Error()+"\n")
-		_ = notifier.Send(notify.EventUpdateFailed, map[string]string{"new_version": state.AvailableVersion, "error": stagedUpdateFailure.Error()})
+		stage := "replace"
+		if strings.Contains(strings.ToLower(stagedUpdateFailure.Error()), "checksum") {
+			stage = "checksum"
+		}
+		_ = notifier.Send(notify.EventUpdateFailed, map[string]string{"version": state.AvailableVersion, "stage": stage, "reason": stagedUpdateFailure.Error()})
 	}
 	var maintenanceMu sync.Mutex
 	var maintenanceSince time.Time
@@ -1419,10 +1427,10 @@ func run(args []string) int {
 					vars = map[string]string{"since": since.Format(time.RFC3339), "duration": time.Since(since).Round(time.Second).String(), "replayed": strconv.FormatUint(status.Replayed, 10), "conflicts": strconv.FormatUint(status.Conflicts, 10)}
 				} else {
 					event = notify.EventMaintenanceRecovered
-					vars = map[string]string{"recovery_time": time.Now().UTC().Format(time.RFC3339), "status": "Operational"}
+					vars = map[string]string{"cause": "self_healing", "recovered_at": time.Now().UTC().Format(time.RFC3339), "status": "healthy"}
 				}
 			}
-			if err := notifier.Send(event, vars); err != nil && !errors.Is(err, notify.ErrDisabled) {
+			if err := notifier.Send(event, vars); err != nil && !errors.Is(err, notify.ErrDisabled) && !errors.Is(err, notify.ErrUnresolvedOrigin) {
 				_ = accessLog.WriteLine(applog.LevelWarn, "database maintenance notification failed: "+err.Error())
 			}
 		}
@@ -1448,7 +1456,7 @@ func run(args []string) int {
 				recoveredAt := time.Now().UTC()
 				_ = auditLog.Write(applog.Entry{Event: "server.maintenance_recovered", Category: "server", Severity: applog.SeverityInfo, Details: map[string]any{"reason": "database_connection", "since": since.Format(time.RFC3339)}, Result: applog.ResultSuccess})
 				if cfg.Server.Maintenance.Notify.OnExit {
-					if err := notifier.Send(notify.EventMaintenanceRecovered, map[string]string{"recovery_time": recoveredAt.Format(time.RFC3339), "status": "Operational"}); err != nil && !errors.Is(err, notify.ErrDisabled) {
+					if err := notifier.Send(notify.EventMaintenanceRecovered, map[string]string{"cause": "operator_restart", "recovered_at": recoveredAt.Format(time.RFC3339), "status": "healthy"}); err != nil && !errors.Is(err, notify.ErrDisabled) && !errors.Is(err, notify.ErrUnresolvedOrigin) {
 						_ = accessLog.WriteLine(applog.LevelWarn, "database maintenance notification failed: "+err.Error())
 					}
 				}
@@ -1508,7 +1516,9 @@ func run(args []string) int {
 			return ctx.Err()
 		default:
 		}
-		_ = fqdn.GlobalIPv4()
+		if err := fqdn.RefreshPublicIPs(ctx); err != nil {
+			return err
+		}
 		if runningServer != nil {
 			runningServer.RefreshStartupOrigin()
 		}
@@ -1902,6 +1912,9 @@ func newBuiltinScheduler(cfg *config.Config, sqlDB db.Handle, schedulerLog, acce
 			ConfigDir:     p.Config,
 			DataDir:       p.Data,
 			AppVersion:    version.String(),
+			SourceDriver:  cfg.Server.Database.Driver,
+			Database:      sqlDB,
+			Logger:        schedulerLog,
 			Cfg:           cfg.Server.Backup,
 			DiskThreshold: cfg.Server.Maintenance.Cleanup.DiskThreshold,
 			Compliance:    len(cfg.Server.Compliance.EnabledStandards()) > 0,

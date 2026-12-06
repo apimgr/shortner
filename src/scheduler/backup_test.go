@@ -70,6 +70,9 @@ func newBackupDeps(t *testing.T, audit backup.Auditor) BackupDeps {
 	if _, err := handle.Exec("CREATE TABLE links (id INTEGER PRIMARY KEY)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
+	if _, err := handle.Exec("CREATE TABLE app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)"); err != nil {
+		t.Fatalf("create app_secrets table: %v", err)
+	}
 	if err := handle.Close(); err != nil {
 		t.Fatalf("close db: %v", err)
 	}

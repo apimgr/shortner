@@ -39,6 +39,7 @@ type Options struct {
 	Mode        string
 	ProjectName string
 	Language    string
+	Timezone    string
 	// Log receives one ERROR line per failed delivery. Nil disables it.
 	Log *applog.Logger
 }
@@ -47,10 +48,11 @@ type Options struct {
 // *Notifier is valid and inert: every method reports "not enabled" and
 // sends nothing, so callers never need a nil check of their own.
 type Notifier struct {
-	mu       sync.RWMutex
-	opts     Options
-	ready    bool
-	webhooks *webhookSender
+	mu            sync.RWMutex
+	opts          Options
+	ready         bool
+	webhooks      *webhookSender
+	originWarning sync.Once
 }
 
 // New builds a Notifier in the disabled state. Email stays off until
@@ -167,6 +169,8 @@ func (n *Notifier) Store() *Store {
 // is a sentinel, not a failure to report: callers log their own event line
 // regardless and simply skip the email.
 var ErrDisabled = errors.New("notify: email disabled (no working SMTP)")
+
+var ErrUnresolvedOrigin = errors.New("notify: email skipped because the public URL origin is unresolved")
 
 // Send renders event's template and delivers it to the operator
 // recipients. It performs, in order, the AI.md PART 17 "Decision Logic"
@@ -296,7 +300,12 @@ func (n *Notifier) sendRaw(to []string, replyTo, subject, body string, attachmen
 	email := n.opts.Email
 	appName := n.opts.AppName
 	host := n.opts.FQDN
+	appURL := strings.TrimSpace(n.opts.AppURL)
 	n.mu.RUnlock()
+	if appURL == "" {
+		n.originWarning.Do(func() { n.logf(applog.LevelWarn, "notify: email skipped because the public URL origin is unresolved") })
+		return ErrUnresolvedOrigin
+	}
 
 	if strings.TrimSpace(replyTo) == "" {
 		replyTo = email.ReplyTo
@@ -368,6 +377,7 @@ func (n *Notifier) variables(vars map[string]string) map[string]string {
 	n.mu.RUnlock()
 
 	now := time.Now()
+	lang := n.language()
 	out := map[string]string{
 		"app_name":              o.AppName,
 		"app_url":               o.AppURL,
@@ -377,15 +387,53 @@ func (n *Notifier) variables(vars map[string]string) map[string]string {
 		"i2p_address":           o.I2PAddress,
 		"i2p_url":               overlayURL(o.I2PAddress),
 		"notification_reply_to": o.Email.ReplyTo,
-		"timestamp":             now.Format(time.RFC1123),
+		"timestamp":             i18n.FormatTimeInZone(now, lang, o.Timezone),
 		"year":                  strconv.Itoa(now.Year()),
 		"version":               o.Version,
 		"mode":                  o.Mode,
 	}
 	for k, v := range vars {
+		if k == "recovered_at" {
+			if parsed, err := time.Parse(time.RFC3339, v); err == nil {
+				v = i18n.FormatTimeInZone(parsed, lang, o.Timezone)
+			}
+		}
+		if translated := translatedEventValue(lang, k, v); translated != "" {
+			v = translated
+		}
 		out[k] = v
 	}
 	return out
+}
+
+func translatedEventValue(lang, name, value string) string {
+	key := ""
+	switch name {
+	case "channel":
+		if value == "stable" || value == "beta" || value == "devel" {
+			key = "notification_values.channel." + value
+		}
+	case "stage":
+		if value == "checksum" || value == "replace" {
+			key = "notification_values.stage." + value
+		}
+	case "cause":
+		if value == "self_healing" || value == "operator_restart" {
+			key = "notification_values.cause." + value
+		}
+	case "status":
+		if value == "healthy" || value == "degraded" {
+			return i18n.Translate(lang, "common."+value)
+		}
+	}
+	if key == "" {
+		return ""
+	}
+	translated := i18n.Translate(lang, key)
+	if translated == key {
+		return value
+	}
+	return translated
 }
 
 // overlayURL builds the URL form of an overlay address. AI.md PART 12 and

@@ -36,6 +36,86 @@ type DecryptFailure struct {
 	Cause error
 }
 
+// AppSecretRecord is one app_secrets row in a backup. Values are plaintext
+// only in memory and the archive's encryption policy protects the file.
+type AppSecretRecord struct {
+	Name      string `json:"name"`
+	Value     string `json:"value"`
+	Version   int64  `json:"version"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// ExportAppSecrets reads every app_secrets row, decrypting local-mirror
+// values when the remote database is degraded.
+func ExportAppSecrets(ctx context.Context, sqlDB Handle) (records []AppSecretRecord, resultErr error) {
+	rows, err := sqlDB.QueryContext(ctx, `SELECT name,version,updated_at FROM app_secrets ORDER BY name`)
+	if err != nil {
+		return nil, HandleQueryError(err)
+	}
+	rowsClosed := false
+	defer func() {
+		if !rowsClosed {
+			resultErr = errors.Join(resultErr, rows.Close())
+		}
+	}()
+	for rows.Next() {
+		var record AppSecretRecord
+		if err := rows.Scan(&record.Name, &record.Version, &record.UpdatedAt); err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	rowsClosed = true
+	for i := range records {
+		records[i].Value, err = GetSecret(ctx, sqlDB, records[i].Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return records, nil
+}
+
+// ImportAppSecretsIfEmpty imports archived secrets only when the active
+// database has no app_secrets rows, preserving keys shared by remote nodes.
+func ImportAppSecretsIfEmpty(ctx context.Context, sqlDB Handle, records []AppSecretRecord) (bool, error) {
+	store, ok := sqlDB.(*Store)
+	if !ok {
+		return false, errors.New("db: app_secrets import requires a transactional store")
+	}
+	imported := false
+	err := store.Write(ctx, func(tx *sql.Tx) error {
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM app_secrets`).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return nil
+		}
+		seen := make(map[string]struct{}, len(records))
+		for _, record := range records {
+			if strings.TrimSpace(record.Name) == "" || record.Value == "" || record.Version < 1 || record.UpdatedAt == "" {
+				return errors.New("db: invalid app_secrets archive record")
+			}
+			if _, exists := seen[record.Name]; exists {
+				return errors.New("db: duplicate app_secrets archive record")
+			}
+			seen[record.Name] = struct{}{}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO app_secrets(name,value,version,updated_at) VALUES(?,?,?,?)`, record.Name, record.Value, record.Version, record.UpdatedAt); err != nil {
+				return err
+			}
+		}
+		imported = true
+		return nil
+	})
+	return imported, err
+}
+
 func (e *DecryptFailure) Error() string {
 	return fmt.Sprintf("db: decrypt %s row %s failed: %v", e.Table, e.RowID, e.Cause)
 }

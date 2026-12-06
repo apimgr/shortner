@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/common/sanitize"
 	"github.com/apimgr/shortner/src/db"
+	"github.com/apimgr/shortner/src/fqdn"
 	"github.com/apimgr/shortner/src/routecontract"
 	"github.com/apimgr/shortner/src/swagger"
 )
@@ -75,8 +78,14 @@ func mcpHandler(fd *frontendDeps, router http.Handler) http.Handler {
 		var msg mcpMessage
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&msg); err != nil || msg.JSONRPC != "2.0" || msg.Method == "" {
+		if err := dec.Decode(&msg); err != nil || msg.JSONRPC != "2.0" {
 			mcpHTTPError(w, http.StatusBadRequest, -32700, "ParseError", "Request must be a JSON-RPC 2.0 request")
+			return
+		}
+		if len(msg.ID) == 0 || strings.TrimSpace(string(msg.ID)) == "null" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32600, "message": "Invalid Request"}})
 			return
 		}
 		version := r.Header.Get("MCP-Protocol-Version")
@@ -123,9 +132,6 @@ func mcpHandler(fd *frontendDeps, router http.Handler) http.Handler {
 				w.Header().Set("MCP-Protocol-Version", version)
 				result = map[string]any{"protocolVersion": version, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": fd.branding.load(fd.cfg).Branding.Title, "version": fd.version}}
 			}
-		case "notifications/initialized", "notifications/cancelled":
-			w.WriteHeader(http.StatusAccepted)
-			return
 		case "ping":
 			result = map[string]any{}
 		case "tools/list":
@@ -133,10 +139,6 @@ func mcpHandler(fd *frontendDeps, router http.Handler) http.Handler {
 		case "tools/call":
 			result, rpcErr = mcpCallTool(fd, router, r, msg.Params)
 		default:
-			if strings.HasPrefix(msg.Method, "notifications/") {
-				w.WriteHeader(http.StatusAccepted)
-				return
-			}
 			rpcErr = &mcpRPCError{Code: -32601, Message: "method not found"}
 		}
 		if rpcErr != nil && (rpcErr.Code == -32001 || rpcErr.Code == -32003) {
@@ -187,7 +189,7 @@ func mcpParsedHTTPError(w http.ResponseWriter, status int, id json.RawMessage, c
 
 func mcpKnownMethod(method string) bool {
 	switch method {
-	case "initialize", "notifications/initialized", "notifications/cancelled", "ping", "tools/list", "tools/call":
+	case "initialize", "ping", "tools/list", "tools/call":
 		return true
 	default:
 		return false
@@ -251,15 +253,8 @@ func decodeMCPName(value string) (string, bool) {
 
 func mcpOriginAllowed(fd *frontendDeps, r *http.Request, raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
-	}
-	requestScheme := "http"
-	if r.TLS != nil {
-		requestScheme = "https"
-	}
-	if strings.EqualFold(u.Host, r.Host) && strings.EqualFold(u.Scheme, requestScheme) {
-		return true
 	}
 	current := fd.branding.load(fd.cfg).Config
 	for _, allowed := range current.Server.CORS.AllowedOrigins {
@@ -267,11 +262,123 @@ func mcpOriginAllowed(fd *frontendDeps, r *http.Request, raw string) bool {
 			return true
 		}
 	}
-	base := fd.resolver.BuildURL(r, "")
-	if parsed, err := url.Parse(base); err == nil && parsed.IsAbs() && strings.EqualFold(parsed.Host, u.Host) && strings.EqualFold(parsed.Scheme, u.Scheme) {
+	if fd.resolver == nil || fd.cfg == nil {
+		return false
+	}
+	if startup := fd.resolver.startupOrigin.Load(); startup != nil && originMatchesListener(u, startup.host, startup.port, startup.proto) {
 		return true
 	}
+	ports, portErr := parsePortSetting(fd.cfg.Server.Port)
+	if portErr != nil || len(ports) == 0 {
+		ports = []string{strings.TrimSpace(fd.cfg.Server.Port)}
+	}
+	listenerSchemes := func(index int, port string) []string {
+		if len(ports) == 2 {
+			if index == 0 {
+				return []string{"http"}
+			}
+			return []string{"https"}
+		}
+		if fd.cfg.Server.TLS.Enabled || port == "443" {
+			return []string{"https"}
+		}
+		return []string{"http"}
+	}
+	matchesListeners := func(host string) bool {
+		for index, port := range ports {
+			for _, scheme := range listenerSchemes(index, port) {
+				if originMatchesListener(u, host, port, scheme) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if fd.resolver != nil {
+		for _, network := range []OverlayNetwork{OverlayTor, OverlayI2P} {
+			if host := fd.resolver.overlayHost(network); host != "" && u.Scheme == "http" {
+				for _, port := range ports {
+					if originMatchesListener(u, host, port, "http") {
+						return true
+					}
+				}
+			}
+		}
+	}
+	if fd.resolver.IsTrustedPeer(r.RemoteAddr) {
+		for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
+			host := strings.TrimSpace(strings.Split(r.Header.Get(header), ",")[0])
+			if host == "" {
+				continue
+			}
+			proto := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]))
+			if proto == "" {
+				proto = "https"
+			}
+			if originMatchesListener(u, host, "", proto) {
+				return true
+			}
+		}
+	}
+	domains := fqdn.GetAllDomains()
+	if len(domains) > 0 {
+		for _, host := range domains {
+			if matchesListeners(host) {
+				return true
+			}
+		}
+		return false
+	}
+	if hostname, err := os.Hostname(); err == nil && hostname != "" && matchesListeners(hostname) {
+		return true
+	}
+	for _, host := range []string{"localhost", "127.0.0.1", "::1"} {
+		if matchesListeners(host) {
+			return true
+		}
+	}
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, address := range addrs {
+			ip, _, parseErr := net.ParseCIDR(address.String())
+			if parseErr == nil && matchesListeners(ip.String()) {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+func originMatchesListener(origin *url.URL, host, port, scheme string) bool {
+	if origin == nil || origin.Scheme != scheme {
+		return false
+	}
+	knownHost, knownPort := host, port
+	if parsedHost, parsedPort, err := net.SplitHostPort(host); err == nil {
+		knownHost = parsedHost
+		knownPort = parsedPort
+	}
+	normalize := func(value string) string {
+		value = strings.TrimSuffix(strings.Trim(strings.ToLower(value), "[]"), ".")
+		if ip := net.ParseIP(value); ip != nil {
+			return ip.String()
+		}
+		return value
+	}
+	if normalize(knownHost) != normalize(origin.Hostname()) {
+		return false
+	}
+	defaultPort := "80"
+	if scheme == "https" {
+		defaultPort = "443"
+	}
+	if knownPort == "" {
+		knownPort = defaultPort
+	}
+	originPort := origin.Port()
+	if originPort == "" {
+		originPort = defaultPort
+	}
+	return knownPort == originPort
 }
 
 func mcpToolsForRequest(fd *frontendDeps, r *http.Request) []mcpTool {

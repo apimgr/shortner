@@ -194,7 +194,7 @@ jobs:
           timeout -k 30 3600 docker run --rm --no-healthcheck --name "shortner-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)" --entrypoint sh "$IMAGE" -c 'for c in git bash curl tor i2pd tini; do command -v "$c" || exit 1; done; apk info -e tzdata >/dev/null && apk info -e ca-certificates >/dev/null'
           image_check_name="shortner-$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-8)"
           timeout -k 30 3600 docker run -d --rm --name "$image_check_name" -p 18080:80 "$IMAGE"
-          trap 'timeout -k 30 60 docker rm -f "$image_check_name" >/dev/null 2>&1 || true' EXIT
+          trap 'timeout -k 30 60 docker rm -fv "$image_check_name" >/dev/null 2>&1 || true' EXIT
           health_ok=false
           health_deadline=$((SECONDS + 60))
           while [[ "$SECONDS" -lt "$health_deadline" ]]; do

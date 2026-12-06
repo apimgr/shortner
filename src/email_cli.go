@@ -15,6 +15,7 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/fqdn"
+	"github.com/apimgr/shortner/src/mode"
 	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/paths"
 )
@@ -52,7 +53,7 @@ func emailCLIContext(p paths.Paths) (*config.Config, *notify.Notifier, error) {
 	// AI.md PART 17 "Environment Variable Priority" applies to the CLI too:
 	// an operator testing SMTP_HOST must be testing the server they set.
 	config.ApplySMTPEnv(cfg)
-	return cfg, newNotifier(cfg, p, fqdn.GetFQDN(internalName)), nil
+	return cfg, newNotifier(cfg, p, fqdn.GetDisplayHost(internalName, mode.IsAppModeDev())), nil
 }
 
 // runEmailTest implements AI.md PART 17 "Send Test Email": it requires
@@ -76,7 +77,7 @@ func runEmailTest(binaryName string, p paths.Paths, arg string) int {
 
 	// The startup probe is what turns "a host is configured" into "a host
 	// answers"; without it a test send would fail on a stale config.
-	n.Startup(fqdn.GetFQDN(internalName))
+	n.Startup(fqdn.GetDisplayHost(internalName, mode.IsAppModeDev()))
 	if !n.Enabled() {
 		fmt.Fprintln(os.Stderr, cliTF("cli.email.no_smtp", map[string]string{"binary_name": binaryName}))
 		return 1

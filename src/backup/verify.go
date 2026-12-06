@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/apimgr/shortner/src/db"
+	"github.com/apimgr/shortner/src/pgp"
 )
 
 // Check names the individual verification steps AI.md PART 21
@@ -91,7 +93,14 @@ func verifyWithLimits(path, password string, limits ArchiveLimits) (resultErr er
 		}
 	}
 
-	tmpDir, err := os.MkdirTemp("", "shortner-verify-")
+	tmpRoot := filepath.Join(os.TempDir(), "apimgr", "shortner", "runs")
+	if configured := os.Getenv("PROJECT_TMP_DIR"); configured != "" {
+		tmpRoot = filepath.Join(configured, "runs")
+	}
+	if err := os.MkdirAll(tmpRoot, 0o700); err != nil {
+		return failed(path, CheckExtraction, fmt.Errorf("create project temporary directory: %w", err))
+	}
+	tmpDir, err := os.MkdirTemp(tmpRoot, "backup-verify-")
 	if err != nil {
 		return failed(path, CheckExtraction, err)
 	}
@@ -118,6 +127,11 @@ func verifyWithLimits(path, password string, limits ArchiveLimits) (resultErr er
 
 	if got := checksumOf(digests); got != manifest.Checksum {
 		return failed(path, CheckChecksum, fmt.Errorf("extracted contents hash to %s, manifest says %s", got, manifest.Checksum))
+	}
+	if !manifest.Kind.Incremental() {
+		if err := verifyArchivedKeypair(tmpDir); err != nil {
+			return failed(path, CheckExtraction, err)
+		}
 	}
 	for _, file := range manifest.Files {
 		name, want := file.Path, file.SHA256
@@ -159,13 +173,62 @@ func verifyWithLimits(path, password string, limits ArchiveLimits) (resultErr er
 		if err := checkSQLiteIntegrity(dbFile); err != nil {
 			return failed(path, CheckDBIntegrity, err)
 		}
-	} else if !manifest.Kind.Incremental() {
+	} else if !manifest.Kind.Incremental() && (manifest.SourceDriver == "" || manifest.SourceDriver == "sqlite") {
 		// server.db is an "Always" content per PART 21 "Backup Contents";
 		// only an incremental may legitimately omit it (unchanged since
 		// the base full backup).
 		return failed(path, CheckExtraction, errors.New("archive does not contain server.db"))
 	}
 
+	return nil
+}
+
+func verifyArchivedKeypair(root string) error {
+	sealedPath := filepath.Join(root, "security", pgp.PrivateKeyName)
+	publicPath := filepath.Join(root, "security", pgp.PublicKeyName)
+	if _, err := os.Stat(sealedPath); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var records []db.AppSecretRecord
+	secretData, err := os.ReadFile(filepath.Join(root, "app_secrets.json"))
+	if err != nil {
+		return fmt.Errorf("read archived app secrets for PGP verification: %w", err)
+	}
+	if err := json.Unmarshal(secretData, &records); err != nil {
+		return fmt.Errorf("decode archived app secrets: %w", err)
+	}
+	var installationSecret string
+	for _, record := range records {
+		if record.Name == db.SecretInstallation {
+			installationSecret = record.Value
+			break
+		}
+	}
+	sealed, err := os.ReadFile(sealedPath)
+	if err != nil {
+		return err
+	}
+	armoredPrivate, err := pgp.OpenPrivate(sealed, installationSecret)
+	if err != nil {
+		return fmt.Errorf("decrypt archived PGP private key: %w", err)
+	}
+	private, err := pgp.ParsePrivate(armoredPrivate)
+	if err != nil {
+		return err
+	}
+	armoredPublic, err := os.ReadFile(publicPath)
+	if err != nil {
+		return err
+	}
+	public, err := pgp.ParsePublic(string(armoredPublic))
+	if err != nil {
+		return err
+	}
+	if private.Fingerprint != pgp.FingerprintOf(public[0]) {
+		return errors.New("archived PGP public and private key fingerprints do not match")
+	}
 	return nil
 }
 

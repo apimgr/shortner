@@ -865,15 +865,15 @@
       "rotated": "シークレット {name} をローテーションしました。変更を適用するにはサーバーを再起動してください。"
     },
     "maintenance": {
-      "help": "使用方法: {binary_name} --maintenance COMMAND [ARG]\n\nサーバーのメンテナンス操作を実行します。\n\nコマンド:\n  backup [FILE]         バックアップアーカイブを作成（--include-ssl、--include-data）\n  backup list           利用可能なバックアップを一覧表示\n  backup delete FILE    バックアップアーカイブを削除\n  restore FILE          バックアップアーカイブから復元\n  update                バイナリを最新版に更新\n  mode {production|development|debug}  アプリケーションモードを設定\n  setup                 サーバー設定を既定値に戻す\n  pgp [ACTION]          セキュリティ報告用 PGP キーを管理\n  security list|show|update|export  脆弱性開示レポートを管理\n  tor [ACTION]          Tor 隠しサービスを管理\n  secret rotate NAME    インストールまたは暗号化シークレットをローテーション\n  token list|revoke <PREFIX>  所有者トークンを一覧表示または失効\n  data export|delete --owner PREFIX  所有者データをエクスポートまたは削除\n  compliance report     コンプライアンス概要を表示\n  --help                このヘルプを表示",
+      "help": "使用方法: {binary_name} --maintenance COMMAND [ARG]\n\nサーバーのメンテナンス操作を実行します。\n\nコマンド:\n  backup [FILE]         バックアップアーカイブを作成（--include-ssl、--include-data）\n  backup list           利用可能なバックアップを一覧表示\n  backup delete FILE    バックアップアーカイブを削除\n  restore FILE          バックアップアーカイブから復元\n  update                バイナリを最新版に更新\n  mode {production|development|debug}  アプリケーションモードを設定\n  setup                 初回設定を初期化するか、root 専用の復旧案内を表示\n  pgp [ACTION]          セキュリティ報告用 PGP キーを管理\n  security export ID --output FILE  暗号化されたセキュリティ報告をエクスポート\n  tor [ACTION]          Tor 隠しサービスを管理\n  secret rotate NAME    許可された生成済みサーバーシークレットをローテーション\n  token                 マスクされた運用者トークンを表示\n  data export|delete --owner PREFIX  所有者データをエクスポートまたは削除\n  compliance report     コンプライアンス概要を表示\n  setup-token           保留中の初回トークンをローテーションして一度だけ表示\n  scheduler history ID  スケジュールタスクの実行履歴を表示\n  --help                このヘルプを表示",
       "compliance_usage": "{binary_name}: 使用方法: --maintenance compliance report",
       "unknown": "{binary_name}: 不明な --maintenance コマンド「{command}」（{binary_name} --maintenance --help を実行）",
       "mode_invalid": "{binary_name}: モードは production、development、debug のいずれかです",
       "mode_warning": "警告: モードを変更するとセキュリティ制御が緩和される場合があります。",
       "mode_set": "アプリケーションモードを {mode} に設定しました。適用するにはサーバーを再起動してください。",
-      "setup_done": "セットアップは完了しています。server.yml を編集してサーバーを再起動するか、root で setup を実行してください。",
-      "setup_cancelled": "セットアップをキャンセルしました。",
-      "setup_reset": "サーバー設定を既定値にリセットしました。"
+      "setup_done": "セットアップは完了しています。読み取り専用の復旧案内は root で --maintenance setup を実行してください。",
+      "setup_initialized": "初回設定を初期化しました。続行するにはサーバーを起動してください。",
+      "setup_recovery": "セットアップは完了しています。server.yml と secrets.yml を確認し、手動修復後にサービスを再起動してください。"
     },
     "pgp": {
       "help": "使用方法: {binary_name} --maintenance pgp ACTION [ARG]\n\nプロジェクトの OpenPGP キーペアを管理します。\n\n操作:\n  generate              署名/暗号化キーを生成して公開\n  rotate                現在のキーで署名した置換キーを生成\n  publish               設定済みの鍵サーバーに公開鍵を再公開\n  export public [PATH]  公開鍵を PATH に出力（省略時 stdout）\n  export private PATH   復号した秘密鍵を出力（モード 0600）\n  import FILE           ASCII-armored 秘密鍵をインポート\n  delete                両方の鍵を削除し、公開を停止",
@@ -905,7 +905,7 @@
       "invalid_token": "操作者トークンが無効です。"
     },
     "security": {
-      "security_usage": "使用方法: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_usage": "使用方法: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID --output FILE | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
       "security_invalid_status": "{binary_name}: 不正なセキュリティ報告ステータス「{status}」",
       "security_list_header": "追跡 ID\t状態\t深刻度\tコンポーネント\t作成日時\t更新日時",
       "security_details": "追跡 ID: {tracking_id}\n状態: {status}\n深刻度: {severity}\nコンポーネント: {component}\n作成日時: {created}\n更新日時: {updated}\n報告者コメント: {comment}\n公開日: {disclosure}",
@@ -1512,7 +1512,7 @@
     },
     "maintenance_recovered": {
       "subject": "メンテナンス状態から復旧 - {app_name}",
-      "body": "{app_name} はメンテナンスモードから復旧しました。\n\n復旧時刻: {recovery_time}\n状態: {status}\nサーバー: {app_url}"
+      "body": "{app_name} はメンテナンスモードから復旧しました。\n\n復旧時刻: {recovered_at}\n状態: {status}\nサーバー: {app_url}\n原因: {cause}"
     },
     "scheduler_error": {
       "subject": "スケジュール済みタスクの失敗 - {app_name}",
@@ -1556,7 +1556,7 @@
     },
     "update_failed": {
       "subject": "更新失敗 - {app_name}",
-      "body": "準備された更新 {new_version} をインストールできませんでした: {error}\nサーバーでは現在のバイナリが引き続き実行されています。\n\nupdate_failed 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}"
+      "body": "準備された更新 {version} をインストールできませんでした: {reason}\nサーバーでは現在のバイナリが引き続き実行されています。\n\nupdate_failed 通知が有効なため、このメールを受信しています。\n\n--\n{app_name}\n{app_url}\n\n失敗段階: {stage}"
     },
     "update_installed": {
       "subject": "更新をインストールしました - {app_name}",
@@ -1573,6 +1573,21 @@
     "database_recovered": {
       "subject": "データベース復旧 - {app_name}",
       "body": "リモートデータベースが復旧し、ローカルミラーが同期されました。\n\n停止開始: {since}\n縮退運転時間: {duration}\n再適用した書き込み: {replayed}\nリモート値を維持した競合: {conflicts}\n時刻: {timestamp}"
+    }
+  },
+  "notification_values": {
+    "channel": {
+      "stable": "安定版",
+      "beta": "ベータ版",
+      "devel": "開発版"
+    },
+    "stage": {
+      "checksum": "チェックサム検証",
+      "replace": "バイナリ置換"
+    },
+    "cause": {
+      "self_healing": "自動復旧",
+      "operator_restart": "運用者による再起動"
     }
   }
 }

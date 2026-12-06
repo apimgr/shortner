@@ -871,15 +871,15 @@
       "rotated": "El secreto {name} se rotó correctamente. Reinicie el servidor para aplicar el cambio."
     },
     "maintenance": {
-      "help": "Uso: {binary_name} --maintenance COMMAND [ARG]\n\nRealizar operaciones de mantenimiento del servidor.\n\nComandos:\n  backup [FILE]         Crear un archivo de copia (--include-ssl, --include-data)\n  backup list           Listar archivos de copia disponibles\n  backup delete FILE    Eliminar un archivo de copia\n  restore FILE          Restaurar desde un archivo de copia\n  update                Actualizar el binario a la versión más reciente\n  mode {production|development|debug}  Establecer el modo de aplicación\n  setup                 Restablecer la configuración del servidor\n  pgp [ACTION]          Administrar la clave PGP de informes de seguridad\n  security list|show|update|export  Administrar informes de divulgación\n  tor [ACTION]          Administrar el servicio oculto Tor\n  secret rotate NAME    Rotar un secreto de instalación o cifrado\n  token list|revoke <PREFIX>  Listar o revocar tokens de propietario\n  data export|delete --owner PREFIX  Exportar o eliminar datos\n  compliance report     Imprimir el resumen de cumplimiento\n  --help                Mostrar esta ayuda",
+      "help": "Uso: {binary_name} --maintenance COMMAND [ARG]\n\nRealizar operaciones de mantenimiento del servidor.\n\nComandos:\n  backup [FILE]         Crear un archivo de copia (--include-ssl, --include-data)\n  backup list           Listar archivos de copia disponibles\n  backup delete FILE    Eliminar un archivo de copia\n  restore FILE          Restaurar desde un archivo de copia\n  update                Actualizar el binario a la versión más reciente\n  mode {production|development|debug}  Establecer el modo de aplicación\n  setup                 Inicializar el primer inicio o mostrar instrucciones de recuperación solo para root\n  pgp [ACTION]          Administrar la clave PGP de informes de seguridad\n  security export ID --output FILE  Exportar un informe de seguridad cifrado\n  tor [ACTION]          Administrar el servicio oculto Tor\n  secret rotate NAME    Renovar un secreto de servidor generado permitido\n  token                 Mostrar el token de operador enmascarado\n  data export|delete --owner PREFIX  Exportar o eliminar datos\n  compliance report     Imprimir el resumen de cumplimiento\n  setup-token           Renovar y mostrar una vez el token inicial pendiente\n  scheduler history ID  Mostrar el historial de una tarea programada\n  --help                Mostrar esta ayuda",
       "compliance_usage": "{binary_name}: uso: --maintenance compliance report",
       "unknown": "{binary_name}: comando --maintenance desconocido «{command}» (ejecute «{binary_name} --maintenance --help»)",
       "mode_invalid": "{binary_name}: el modo debe ser production, development o debug",
       "mode_warning": "Advertencia: cambiar el modo puede relajar los controles de seguridad.",
       "mode_set": "Modo de aplicación establecido en {mode}. Reinicie el servidor para aplicar el cambio.",
-      "setup_done": "La configuración ya se completó. Edite server.yml y reinicie el servidor, o ejecute setup como root.",
-      "setup_cancelled": "Se canceló la configuración.",
-      "setup_reset": "La configuración del servidor se restableció a los valores predeterminados."
+      "setup_done": "La configuración está completa. Ejecute --maintenance setup como root para ver instrucciones de recuperación de solo lectura.",
+      "setup_initialized": "Configuración inicial creada. Inicie el servidor para continuar.",
+      "setup_recovery": "Configuración completa. Revise server.yml y secrets.yml y reinicie el servicio tras las reparaciones manuales."
     },
     "pgp": {
       "help": "Uso: {binary_name} --maintenance pgp ACTION [ARG]\n\nAdministrar el par de claves OpenPGP del proyecto.\n\nAcciones:\n  generate              Generar y publicar el par de firma y cifrado\n  rotate                Generar una clave de reemplazo firmada por la actual\n  publish               Publicar la clave pública en los servidores configurados\n  export public [PATH]  Escribir la clave pública en PATH (stdout si se omite)\n  export private PATH   Escribir la clave privada descifrada (modo 0600)\n  import FILE           Importar una clave privada ASCII-armored\n  delete                Eliminar ambas claves y dejar de anunciarlas",
@@ -911,7 +911,7 @@
       "invalid_token": "Token de operador no válido."
     },
     "security": {
-      "security_usage": "Uso: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_usage": "Uso: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID --output FILE | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
       "security_invalid_status": "{binary_name}: estado de informe de seguridad no válido «{status}»",
       "security_list_header": "ID DE SEGUIMIENTO\tESTADO\tGRAVEDAD\tCOMPONENTE\tCREADO\tACTUALIZADO",
       "security_details": "ID de seguimiento: {tracking_id}\nEstado: {status}\nGravedad: {severity}\nComponente: {component}\nCreado: {created}\nActualizado: {updated}\nComentario del investigador: {comment}\nFecha de divulgación: {disclosure}",
@@ -1518,7 +1518,7 @@
     },
     "maintenance_recovered": {
       "subject": "Servicio recuperado del modo de mantenimiento - {app_name}",
-      "body": "{app_name} salió del modo de mantenimiento.\n\nHora de recuperación: {recovery_time}\nEstado: {status}\nServidor: {app_url}"
+      "body": "{app_name} salió del modo de mantenimiento.\n\nHora de recuperación: {recovered_at}\nEstado: {status}\nServidor: {app_url}\nCausa: {cause}"
     },
     "scheduler_error": {
       "subject": "Falló una tarea programada - {app_name}",
@@ -1562,7 +1562,7 @@
     },
     "update_failed": {
       "subject": "Falló la actualización - {app_name}",
-      "body": "No se pudo instalar la actualización preparada {new_version}: {error}\nEl servidor continúa ejecutando el binario actual.\n\nRecibe este mensaje porque las notificaciones update_failed están habilitadas.\n\n--\n{app_name}\n{app_url}"
+      "body": "No se pudo instalar la actualización preparada {version}: {reason}\nEl servidor continúa ejecutando el binario actual.\n\nRecibe este mensaje porque las notificaciones update_failed están habilitadas.\n\n--\n{app_name}\n{app_url}\n\nEtapa del fallo: {stage}"
     },
     "update_installed": {
       "subject": "Actualización instalada - {app_name}",
@@ -1579,6 +1579,21 @@
     "database_recovered": {
       "subject": "Base de datos recuperada - {app_name}",
       "body": "La base de datos remota está disponible y la réplica local está sincronizada.\n\nInicio de la interrupción: {since}\nDuración degradada: {duration}\nEscrituras reproducidas: {replayed}\nConflictos que conservaron el valor remoto: {conflicts}\nHora: {timestamp}"
+    }
+  },
+  "notification_values": {
+    "channel": {
+      "stable": "Estable",
+      "beta": "Beta",
+      "devel": "Desarrollo"
+    },
+    "stage": {
+      "checksum": "Verificación de suma de comprobación",
+      "replace": "Reemplazo del binario"
+    },
+    "cause": {
+      "self_healing": "Recuperación automática",
+      "operator_restart": "Reinicio del operador"
     }
   }
 }

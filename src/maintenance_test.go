@@ -27,6 +27,39 @@ func TestRunMaintenanceHelp(t *testing.T) {
 	}
 }
 
+func TestSetupMaintenanceNeverResetsExistingConfiguration(t *testing.T) {
+	root := t.TempDir()
+	configFile := filepath.Join(root, "config", "server.yml")
+	dataDir := filepath.Join(root, "data", "db")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default(filepath.Join(dataDir, "server.db"))
+	cfg.Server.BaseURL = "https://short.example.test"
+	if _, err := config.EnsureToken(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.EnsureEncryptionKey(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(configFile, cfg); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := paths.Paths{ConfigFile: configFile, DB: dataDir}
+	_, _, _ = captureOutput(t, func() int { return runSetupMaintenance("shortner", paths) })
+	after, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("setup changed an existing server.yml")
+	}
+}
+
 func TestRunTokenMaintenanceListsMaskedAndRevokes(t *testing.T) {
 	root := t.TempDir()
 	configDir := filepath.Join(root, "config")

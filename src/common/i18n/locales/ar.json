@@ -889,15 +889,15 @@
       "rotated": "تم تدوير السر {name} بنجاح. أعد تشغيل الخادم لتطبيق التغيير."
     },
     "maintenance": {
-      "help": "الاستخدام: {binary_name} --maintenance COMMAND [ARG]\n\nتنفيذ عمليات صيانة الخادم.\n\nالأوامر:\n  backup [FILE]         إنشاء أرشيف نسخة احتياطية (--include-ssl, --include-data)\n  backup list           عرض النسخ الاحتياطية المتاحة\n  backup delete FILE    حذف أرشيف نسخة احتياطية\n  restore FILE          الاستعادة من أرشيف نسخة احتياطية\n  update                تحديث الملف التنفيذي إلى أحدث إصدار\n  mode {production|development|debug}  ضبط وضع التطبيق\n  setup                 إعادة إعدادات الخادم إلى الافتراضية\n  pgp [ACTION]          إدارة مفتاح PGP لتقارير الأمان\n  security list|show|update|export  إدارة تقارير الإفصاح\n  tor [ACTION]          إدارة خدمة Tor المخفية\n  secret rotate NAME    تدوير سر التثبيت أو التشفير\n  token list|revoke <PREFIX>  عرض رموز المالك أو إلغاؤها\n  data export|delete --owner PREFIX  تصدير بيانات المالك أو حذفها\n  compliance report     طباعة ملخص الامتثال\n  --help                عرض هذه المساعدة",
+      "help": "الاستخدام: {binary_name} --maintenance COMMAND [ARG]\n\nتنفيذ عمليات صيانة الخادم.\n\nالأوامر:\n  backup [FILE]         إنشاء أرشيف نسخة احتياطية (--include-ssl, --include-data)\n  backup list           عرض النسخ الاحتياطية المتاحة\n  backup delete FILE    حذف أرشيف نسخة احتياطية\n  restore FILE          الاستعادة من أرشيف نسخة احتياطية\n  update                تحديث الملف التنفيذي إلى أحدث إصدار\n  mode {production|development|debug}  ضبط وضع التطبيق\n  setup                 تهيئة التشغيل الأول أو عرض إرشادات الاسترداد للمدير فقط\n  pgp [ACTION]          إدارة مفتاح PGP لتقارير الأمان\n  security export ID --output FILE  تصدير تقرير أمني مشفّر واحد\n  tor [ACTION]          إدارة خدمة Tor المخفية\n  secret rotate NAME    تدوير سر خادم مولّد مسموح به\n  token                 عرض رمز المشغّل مع إخفاء قيمته\n  data export|delete --owner PREFIX  تصدير بيانات المالك أو حذفها\n  compliance report     طباعة ملخص الامتثال\n  setup-token           تدوير رمز التشغيل الأول المعلّق وعرضه مرة واحدة\n  scheduler history ID  عرض سجل تشغيل مهمة مجدولة\n  --help                عرض هذه المساعدة",
       "compliance_usage": "{binary_name}: الاستخدام: --maintenance compliance report",
       "unknown": "{binary_name}: أمر --maintenance غير معروف \"{command}\" (شغّل {binary_name} --maintenance --help)",
       "mode_invalid": "{binary_name}: يجب أن يكون الوضع production أو development أو debug",
       "mode_warning": "تحذير: قد يؤدي تغيير الوضع إلى تخفيف ضوابط الأمان.",
       "mode_set": "تم ضبط وضع التطبيق على {mode}. أعد تشغيل الخادم لتطبيق التغيير.",
-      "setup_done": "اكتمل الإعداد بالفعل. عدّل server.yml وأعد تشغيل الخادم، أو شغّل setup بصلاحية root.",
-      "setup_cancelled": "أُلغي الإعداد.",
-      "setup_reset": "أُعيد ضبط إعدادات الخادم إلى القيم الافتراضية."
+      "setup_done": "اكتمل الإعداد. شغّل --maintenance setup بصلاحية root لعرض إرشادات الاسترداد للقراءة فقط.",
+      "setup_initialized": "تمت تهيئة إعداد التشغيل الأول. ابدأ الخادم للمتابعة.",
+      "setup_recovery": "اكتمل الإعداد. تحقّق من server.yml وsecrets.yml ثم أعد تشغيل الخدمة بعد الإصلاح اليدوي."
     },
     "pgp": {
       "help": "الاستخدام: {binary_name} --maintenance pgp ACTION [ARG]\n\nإدارة زوج مفاتيح OpenPGP للمشروع.\n\nالإجراءات:\n  generate              إنشاء مفتاحي التوقيع والتشفير ونشرهما\n  rotate                إنشاء مفتاح بديل موقّع بالمفتاح الحالي\n  publish               إعادة نشر المفتاح العام على خوادم المفاتيح المحددة\n  export public [PATH]  كتابة المفتاح العام إلى PATH (أو stdout عند الإغفال)\n  export private PATH   كتابة المفتاح الخاص المفكوك (النمط 0600)\n  import FILE           استيراد مفتاح خاص ASCII-armored\n  delete                حذف المفتاحين وإيقاف الإعلان عنهما",
@@ -929,7 +929,7 @@
       "invalid_token": "رمز المشغّل غير صالح."
     },
     "security": {
-      "security_usage": "الاستخدام: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_usage": "الاستخدام: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID --output FILE | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
       "security_invalid_status": "{binary_name}: حالة تقرير أمني غير صالحة \"{status}\"",
       "security_list_header": "معرّف التتبع\tالحالة\tالخطورة\tالمكوّن\tالإنشاء\tالتحديث",
       "security_details": "معرّف التتبع: {tracking_id}\nالحالة: {status}\nالخطورة: {severity}\nالمكوّن: {component}\nتاريخ الإنشاء: {created}\nتاريخ التحديث: {updated}\nتعليق الباحث: {comment}\nتاريخ الإفصاح: {disclosure}",
@@ -1536,7 +1536,7 @@
     },
     "maintenance_recovered": {
       "subject": "التعافي من وضع الصيانة - {app_name}",
-      "body": "تعافى {app_name} من وضع الصيانة.\n\nوقت التعافي: {recovery_time}\nالحالة: {status}\nالخادم: {app_url}"
+      "body": "تعافى {app_name} من وضع الصيانة.\n\nوقت التعافي: {recovered_at}\nالحالة: {status}\nالخادم: {app_url}\nالسبب: {cause}"
     },
     "scheduler_error": {
       "subject": "فشل مهمة مجدولة - {app_name}",
@@ -1580,7 +1580,7 @@
     },
     "update_failed": {
       "subject": "فشل التحديث - {app_name}",
-      "body": "تعذر تثبيت التحديث المجهز {new_version}: {error}\nما زال الخادم يعمل بالملف التنفيذي الحالي.\n\nتتلقى هذه الرسالة لأن إشعارات update_failed مفعلة.\n\n--\n{app_name}\n{app_url}"
+      "body": "تعذر تثبيت التحديث المجهز {version}: {reason}\nما زال الخادم يعمل بالملف التنفيذي الحالي.\n\nتتلقى هذه الرسالة لأن إشعارات update_failed مفعلة.\n\n--\n{app_name}\n{app_url}\n\nمرحلة الفشل: {stage}"
     },
     "update_installed": {
       "subject": "تم تثبيت التحديث - {app_name}",
@@ -1597,6 +1597,21 @@
     "database_recovered": {
       "subject": "تم استرداد قاعدة البيانات - {app_name}",
       "body": "عادت قاعدة البيانات البعيدة وأصبحت النسخة المحلية متزامنة.\n\nبداية الانقطاع: {since}\nمدة التشغيل المتدهور: {duration}\nعمليات الكتابة المعاد تشغيلها: {replayed}\nالتعارضات التي أبقت القيمة البعيدة: {conflicts}\nالوقت: {timestamp}"
+    }
+  },
+  "notification_values": {
+    "channel": {
+      "stable": "مستقر",
+      "beta": "تجريبي",
+      "devel": "تطوير"
+    },
+    "stage": {
+      "checksum": "التحقق من المجموع الاختباري",
+      "replace": "استبدال الملف التنفيذي"
+    },
+    "cause": {
+      "self_healing": "استعادة تلقائية",
+      "operator_restart": "إعادة تشغيل بواسطة المشغل"
     }
   }
 }

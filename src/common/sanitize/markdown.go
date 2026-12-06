@@ -43,33 +43,34 @@ func RenderMarkdown(source, requestHost string) template.HTML {
 		return template.HTML(template.HTMLEscapeString(source))
 	}
 	safe := markdownPolicy().Sanitize(rendered.String())
-	fragments, err := html.ParseFragment(strings.NewReader(safe), &html.Node{Type: html.ElementNode, DataAtom: atom.Div, Data: "div"})
+	return template.HTML(relevelHeadings(safe, requestHost))
+}
+
+func relevelHeadings(content, requestHost string) string {
+	fragments, err := html.ParseFragment(strings.NewReader(content), &html.Node{Type: html.ElementNode, DataAtom: atom.Div, Data: "div"})
 	if err != nil {
-		return template.HTML(template.HTMLEscapeString(source))
+		return content
 	}
 	for _, fragment := range fragments {
-		demotePageHeadings(fragment)
+		relevelPageHeadings(fragment)
 		addExternalLinkRel(fragment, requestHost)
 	}
 	var output bytes.Buffer
 	for _, fragment := range fragments {
 		if err := html.Render(&output, fragment); err != nil {
-			return template.HTML(template.HTMLEscapeString(source))
+			return content
 		}
 	}
-	return template.HTML(output.String())
+	return output.String()
 }
 
-// demotePageHeadings keeps operator-authored Markdown inside the page's
-// existing section hierarchy instead of introducing another page title or
-// an unlabelled section heading.
-func demotePageHeadings(node *html.Node) {
-	if node.Type == html.ElementNode && (node.Data == "h1" || node.Data == "h2") {
-		node.Data = "h3"
-		node.DataAtom = atom.H3
+func relevelPageHeadings(root *html.Node) {
+	if root.Type == html.ElementNode && (root.Data == "h1" || root.Data == "h2") {
+		root.Data = "h3"
+		root.DataAtom = atom.H3
 	}
-	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		demotePageHeadings(child)
+	for child := root.FirstChild; child != nil; child = child.NextSibling {
+		relevelPageHeadings(child)
 	}
 }
 

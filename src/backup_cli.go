@@ -19,6 +19,7 @@ import (
 	"github.com/apimgr/shortner/src/backup"
 	"github.com/apimgr/shortner/src/common/version"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/scheduler"
 	"github.com/apimgr/shortner/src/svcmgr"
@@ -27,10 +28,25 @@ import (
 // backupEnv is the resolved state both backup subcommands need: paths from
 // the startup resolution and the loaded configuration.
 type backupEnv struct {
-	paths  paths.Paths
-	cfg    *config.Config
-	audit  backup.Auditor
-	dbPath string
+	paths    paths.Paths
+	cfg      *config.Config
+	audit    backup.Auditor
+	dbPath   string
+	database db.Handle
+	dbStore  *db.Store
+}
+
+func (e *backupEnv) openDatabase() error {
+	if e.database != nil {
+		return nil
+	}
+	store, err := db.OpenAt(e.cfg.Server.Database.URL, e.paths.DB, db.DefaultPool(), nil, e.cfg.Server.Database.Token)
+	if err != nil {
+		return err
+	}
+	e.dbStore = store
+	e.database = store
+	return nil
 }
 
 func requireStoppedService(manager interface{ Status() svcmgr.Status }) error {
@@ -105,12 +121,22 @@ func (e *backupEnv) resolvePassword(prompt string) (string, error) {
 }
 
 // runBackupCreate implements `--maintenance backup [FILE]`.
-func runBackupCreate(binaryName string, p paths.Paths, name string, includeSSL, includeData bool) int {
+func runBackupCreate(binaryName string, p paths.Paths, name string, includeSSL, includeData bool) (exitCode int) {
 	env, err := newBackupEnv(p)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
+	if err := env.openDatabase(); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
+	defer func() {
+		if err := env.dbStore.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			exitCode = 1
+		}
+	}()
 
 	encrypt := env.wantsEncryption()
 	var password string
@@ -133,21 +159,24 @@ func runBackupCreate(binaryName string, p paths.Paths, name string, includeSSL, 
 	}
 
 	opts := backup.Options{
-		Dir:         p.Backup,
-		Prefix:      paths.ProjectName,
-		Kind:        backup.KindManual,
-		Name:        name,
-		ConfigFile:  p.ConfigFile,
-		DBPath:      env.dbPath,
-		ConfigDir:   p.Config,
-		DataDir:     p.Data,
-		IncludeSSL:  includeSSL,
-		IncludeData: includeData,
-		Encrypt:     encrypt,
-		Password:    password,
-		Compliance:  len(env.cfg.Server.Compliance.EnabledStandards()) > 0,
-		CreatedBy:   "operator",
-		AppVersion:  version.String(),
+		Dir:          p.Backup,
+		Prefix:       paths.ProjectName,
+		Kind:         backup.KindManual,
+		Name:         name,
+		ConfigFile:   p.ConfigFile,
+		DBPath:       env.dbPath,
+		ConfigDir:    p.Config,
+		DataDir:      p.Data,
+		IncludeSSL:   includeSSL,
+		IncludeData:  includeData,
+		Encrypt:      encrypt,
+		Password:     password,
+		Compliance:   len(env.cfg.Server.Compliance.EnabledStandards()) > 0,
+		CreatedBy:    "operator",
+		AppVersion:   version.String(),
+		SourceDriver: env.cfg.Server.Database.Driver,
+		Database:     env.database,
+		InfoLog:      func(message string) { fmt.Fprintln(os.Stderr, "INFO", message) },
 	}
 
 	fmt.Println(cliT("cli.backup.creating"))
@@ -221,6 +250,96 @@ func runBackupDelete(binaryName string, p paths.Paths, name string) int {
 	return 0
 }
 
+func runBackupTest(binaryName string, p paths.Paths, name string) int {
+	files, err := backup.List(p.Backup, paths.ProjectName)
+	if err != nil {
+		return maintenanceError(binaryName, err)
+	}
+	selected := make(map[string]backup.File)
+	if name != "" {
+		candidate := name
+		if !filepath.IsAbs(candidate) {
+			candidate = filepath.Join(p.Backup, candidate)
+		}
+		for _, file := range files {
+			if file.Path == candidate || file.Name == name {
+				selected[file.Name] = file
+				if file.BaseBackup != "" {
+					for _, base := range files {
+						if base.Name == file.BaseBackup {
+							selected[base.Name] = base
+						}
+					}
+				}
+				break
+			}
+		}
+		if len(selected) == 0 {
+			return maintenanceError(binaryName, fmt.Errorf("backup %q was not found", name))
+		}
+	} else {
+		newest := backup.Newest(files)
+		if newest == nil {
+			return maintenanceError(binaryName, errors.New("no full backup is available to test"))
+		}
+		selected[newest.Name] = *newest
+		for _, file := range files {
+			if file.Kind != backup.KindDaily && file.Kind != backup.KindHourly {
+				continue
+			}
+			selected[file.Name] = file
+			if file.BaseBackup != "" {
+				for _, base := range files {
+					if base.Name == file.BaseBackup {
+						selected[base.Name] = base
+					}
+				}
+			}
+		}
+	}
+	ordered := make([]backup.File, 0, len(selected))
+	for _, file := range files {
+		if _, ok := selected[file.Name]; ok {
+			ordered = append(ordered, file)
+		}
+	}
+	if len(ordered) == 0 {
+		return maintenanceError(binaryName, errors.New("no backup archives selected"))
+	}
+	password := os.Getenv("SHORTNER_BACKUP_PASSWORD")
+	needsPassword := false
+	for _, file := range ordered {
+		if backup.IsEncryptedName(file.Name) {
+			needsPassword = true
+			break
+		}
+	}
+	if needsPassword && password == "" {
+		password, err = promptPassword(cliT("cli.backup.password_prompt"))
+		if err != nil {
+			return maintenanceError(binaryName, fmt.Errorf("encrypted backup password unavailable: %w", err))
+		}
+	}
+	failed := false
+	for _, file := range ordered {
+		if err := backup.Verify(file.Path, password); err != nil {
+			failed = true
+			var verificationErr *backup.VerificationError
+			if errors.As(err, &verificationErr) && verificationErr.Check == backup.CheckDecrypt {
+				fmt.Fprintf(os.Stderr, "FAIL %s: password_mismatch (%v)\n", file.Name, err)
+			} else {
+				fmt.Fprintf(os.Stderr, "FAIL %s: %v\n", file.Name, err)
+			}
+			continue
+		}
+		fmt.Printf("PASS %s\n", file.Name)
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+
 // applyRetention runs the retention sweep and audits what it deleted.
 func applyRetention(env *backupEnv, p paths.Paths) []backup.File {
 	deps := scheduler.BackupDeps{
@@ -244,7 +363,7 @@ func applyRetention(env *backupEnv, p paths.Paths) []backup.File {
 
 // runBackupRestore implements `--maintenance restore FILE`, enforcing the
 // AI.md PART 21 "Restore Authorization" table and password prompt.
-func runBackupRestore(binaryName string, p paths.Paths, file string) int {
+func runBackupRestore(binaryName string, p paths.Paths, file string) (exitCode int) {
 	if file == "" {
 		fmt.Fprintln(os.Stderr, cliTF("cli.backup.restore_file_required", map[string]string{"binary_name": binaryName}))
 		return 1
@@ -255,6 +374,16 @@ func runBackupRestore(binaryName string, p paths.Paths, file string) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
+	if err := env.openDatabase(); err != nil {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+		return 1
+	}
+	defer func() {
+		if err := env.dbStore.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+			exitCode = 1
+		}
+	}()
 
 	path := file
 	if !filepath.IsAbs(path) {
@@ -307,6 +436,8 @@ func runBackupRestore(binaryName string, p paths.Paths, file string) int {
 		NewBackupPassword: newBackupPassword,
 		ConfigFile:        p.ConfigFile,
 		DBPath:            env.dbPath,
+		Database:          env.database,
+		DatabaseDriver:    env.cfg.Server.Database.Driver,
 		ConfigDir:         p.Config,
 		DataDir:           p.Data,
 		PreserveToken:     env.cfg.Server.Token,
@@ -395,8 +526,12 @@ func printRestoreCompletion(out io.Writer, binaryName, newToken string, serviceI
 // an empty database restores freely, root restores after confirmation, the
 // service user must supply the operator token, and anyone else is denied.
 func authorizeRestore(binaryName string, env *backupEnv, p paths.Paths) int {
+	empty := backup.DatabaseEmpty(env.dbPath)
+	if env.cfg.Server.Database.Driver != "sqlite" {
+		empty = backup.DatabaseEmptyHandle(env.database)
+	}
 	auth := backup.Authorize(backup.AuthEnv{
-		DatabaseEmpty:  backup.DatabaseEmpty(env.dbPath),
+		DatabaseEmpty:  empty,
 		IsRoot:         paths.IsPrivileged(),
 		ConfigReadable: backup.ConfigReadable(p.ConfigFile),
 	})

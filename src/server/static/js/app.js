@@ -8,35 +8,35 @@
 
   var recoveryKey = "shortner_recovered";
 
+  function labelOf(button) {
+    return button.tagName === "INPUT" ? button.value : button.textContent;
+  }
+
+  function setLabel(button, text) {
+    if (button.tagName === "INPUT") button.value = text;
+    else button.textContent = text;
+  }
+
   function setFormBusy(form, busy) {
     Array.from(form.elements).filter(function (element) { return element.type === "submit"; }).forEach(function (button) {
       if (busy) {
-        if (button.dataset.idleMarkup === undefined && button.tagName !== "INPUT") {
-          button.dataset.idleMarkup = button.innerHTML;
-        }
-        if (button.dataset.idleValue === undefined && button.tagName === "INPUT") {
-          button.dataset.idleValue = button.value;
-        }
+        if (button.dataset.idleText === undefined) button.dataset.idleText = labelOf(button);
         var loadingScript = document.querySelector("script[data-loading-label]");
         var loadingText = button.dataset.loadingText || (loadingScript && loadingScript.dataset.loadingLabel) || "Loading...";
         button.dataset.loadingText = loadingText;
         var width = button.getBoundingClientRect().width;
-        if (width > 0) button.style.minWidth = Math.ceil(width) + "px";
+        if (width > 0) button.style.setProperty("--btn-hold-width", Math.ceil(width) + "px");
         button.setAttribute("aria-busy", "true");
         button.setAttribute("aria-disabled", "true");
-        if (button.tagName === "INPUT") button.value = loadingText;
-        else button.textContent = loadingText;
+        setLabel(button, loadingText);
       } else {
         button.removeAttribute("aria-busy");
         button.removeAttribute("aria-disabled");
-        if (button.tagName === "INPUT" && button.dataset.idleValue !== undefined) {
-          button.value = button.dataset.idleValue;
-          delete button.dataset.idleValue;
-        } else if (button.dataset.idleMarkup !== undefined) {
-          button.innerHTML = button.dataset.idleMarkup;
-          delete button.dataset.idleMarkup;
+        if (button.dataset.idleText !== undefined) {
+          setLabel(button, button.dataset.idleText);
+          delete button.dataset.idleText;
         }
-        button.style.minWidth = "";
+        button.style.removeProperty("--btn-hold-width");
       }
     });
     if (busy) form.dataset.submitting = "true";

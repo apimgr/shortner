@@ -20,7 +20,7 @@ __docker() {
 }
 
 __cleanup() {
-  __docker rm -f "$container_name" >/dev/null 2>&1 || true
+  __docker rm -fv "$container_name" >/dev/null 2>&1 || true
 }
 trap __cleanup EXIT INT TERM
 

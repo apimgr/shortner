@@ -28,6 +28,31 @@ func TestMCPRejectsLegacyInitialize(t *testing.T) {
 	}
 }
 
+func TestMCPRejectsNotificationBeforeRoutingHeaders(t *testing.T) {
+	fd := &frontendDeps{cfg: &config.Config{}}
+	for _, version := range []string{"", "2025-03-26", mcpProtocolVersion} {
+		t.Run("version="+version, func(t *testing.T) {
+			req := authenticatedMCPRequest(httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","method":"notifications/cancelled"}`)))
+			if version != "" {
+				req.Header.Set("MCP-Protocol-Version", version)
+			}
+			rec := httptest.NewRecorder()
+			mcpHandler(fd, httpNotFoundHandler()).ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("notification status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			var response map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				t.Fatalf("decode notification response: %v", err)
+			}
+			problem, _ := response["error"].(map[string]any)
+			if response["id"] != nil || problem["code"] != float64(-32600) || problem["message"] != "Invalid Request" || problem["data"] != nil {
+				t.Fatalf("unexpected notification response: %#v", response)
+			}
+		})
+	}
+}
+
 func TestMCPVersionValidationPrecedesContentType(t *testing.T) {
 	fd := &frontendDeps{cfg: &config.Config{}}
 	req := authenticatedMCPRequest(httptest.NewRequest("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)))
@@ -275,10 +300,15 @@ func TestMCPCallToolRejectsProtectedOperations(t *testing.T) {
 }
 
 func TestMCPOriginValidation(t *testing.T) {
-	fd := &frontendDeps{cfg: &config.Config{Server: config.Server{CORS: config.CORS{AllowedOrigins: []string{"https://trusted.example"}}}}, resolver: NewProxyResolver(nil)}
+	resolver := NewProxyResolver(nil)
+	resolver.SetStartupOrigin("http", "service.example", "80", "/")
+	fd := &frontendDeps{cfg: &config.Config{Server: config.Server{Port: "80", CORS: config.CORS{AllowedOrigins: []string{"https://trusted.example"}}}}, resolver: resolver}
 	req := httptest.NewRequest("POST", "http://service.example/mcp", nil)
 	if !mcpOriginAllowed(fd, req, "http://service.example") {
 		t.Fatal("request's own origin was rejected")
+	}
+	if mcpOriginAllowed(fd, req, "http://evil.example") {
+		t.Fatal("request Host echo authorized an untrusted origin")
 	}
 	if !mcpOriginAllowed(fd, req, "https://trusted.example") {
 		t.Fatal("explicit origin was rejected")

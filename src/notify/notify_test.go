@@ -135,6 +135,7 @@ func TestSendGates(t *testing.T) {
 					Events: tc.events,
 				},
 				AppName:    "shortner",
+				AppURL:     "https://example.com",
 				FQDN:       "example.com",
 				Recipients: tc.recipients,
 			})
@@ -182,25 +183,26 @@ func TestSendRawUsesConfiguredSender(t *testing.T) {
 		fromName  string
 		fromEmail string
 		appName   string
+		appURL    string
 		fqdn      string
 		wantName  string
 		wantEmail string
+		wantSent  bool
 	}{
 		{
 			name:    "falls back to the app name and no-reply@fqdn",
-			appName: "shortner", fqdn: "example.com",
+			appName: "shortner", appURL: "https://example.com", fqdn: "example.com", wantSent: true,
 			wantName: "shortner", wantEmail: "no-reply@example.com",
 		},
 		{
 			name:     "configured values win",
 			fromName: "Ops", fromEmail: "ops@example.net",
-			appName: "shortner", fqdn: "example.com",
+			appName: "shortner", appURL: "https://example.com", fqdn: "example.com", wantSent: true,
 			wantName: "Ops", wantEmail: "ops@example.net",
 		},
 		{
-			name:     "no fqdn falls back to localhost",
-			appName:  "shortner",
-			wantName: "shortner", wantEmail: "no-reply@localhost",
+			name:    "unresolved origin skips delivery",
+			appName: "shortner",
 		},
 	}
 
@@ -215,11 +217,19 @@ func TestSendRawUsesConfiguredSender(t *testing.T) {
 					From: config.EmailFrom{Name: tc.fromName, Email: tc.fromEmail},
 				},
 				AppName: tc.appName,
+				AppURL:  tc.appURL,
 				FQDN:    tc.fqdn,
 			})
 			n.ready = true
 
-			if err := n.SendRaw([]string{"a@example.com"}, "s", "b"); err != nil {
+			err := n.SendRaw([]string{"a@example.com"}, "s", "b")
+			if !tc.wantSent {
+				if !errors.Is(err, ErrUnresolvedOrigin) || len(rec.messages()) != 0 {
+					t.Fatalf("SendRaw = %v, delivered=%d; want unresolved-origin skip", err, len(rec.messages()))
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("SendRaw: %v", err)
 			}
 			msgs := rec.messages()

@@ -495,7 +495,7 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 			Date:   h.buildDate,
 		},
 		Uptime:    formatUptime(time.Since(h.startTime)),
-		Mode:      mode.GetCurrentAppMode().String(),
+		Mode:      mode.GetAppModeString(),
 		Timestamp: time.Now().UTC().Truncate(time.Second),
 		Features:  features,
 		Checks: ChecksInfo{

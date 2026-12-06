@@ -16,6 +16,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/fqdn"
+	"github.com/apimgr/shortner/src/mode"
 	"github.com/apimgr/shortner/src/notify"
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/pgp"
@@ -74,13 +75,10 @@ func runSecurityReportMaintenance(binaryName string, p paths.Paths, args []strin
 		fmt.Println(cliTF("cli.security.security_details", map[string]string{"tracking_id": rep.TrackingID, "status": rep.Status, "severity": rep.Severity, "component": rep.Component, "created": rep.ReceivedAt.Format(time.RFC3339), "updated": rep.UpdatedAt.Format(time.RFC3339), "comment": rep.Comments, "disclosure": formatDisclosureDate(rep.DisclosureAt)}))
 		return 0
 	case "export":
-		if len(args) != 2 && len(args) != 4 || (len(args) == 4 && args[2] != "--output") {
+		if len(args) != 4 || args[2] != "--output" || strings.TrimSpace(args[3]) == "" {
 			return securityReportUsage(binaryName)
 		}
 		output := args[3]
-		if len(args) == 2 {
-			output = args[1] + ".asc"
-		}
 		return runSecurityReportExport(binaryName, p, sqlDB, args[1], output)
 	case "update":
 		return runSecurityReportUpdate(binaryName, p, cfg, sqlDB, ctx, args[1:])
@@ -253,8 +251,9 @@ func sendSecurityReportStatusNotice(cfg *config.Config, p paths.Paths, rep *db.S
 		}
 		body = message
 	}
-	n := newNotifier(cfg, p, fqdn.GetFQDN(internalName))
-	if !n.Startup(fqdn.GetFQDN(internalName)).Enabled {
+	host := fqdn.GetDisplayHost(internalName, mode.IsAppModeDev())
+	n := newNotifier(cfg, p, host)
+	if !n.Startup(host).Enabled {
 		return
 	}
 	_ = n.SendRaw([]string{contact.Email}, subject, body)

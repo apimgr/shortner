@@ -17,6 +17,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/fqdn"
+	"github.com/apimgr/shortner/src/mode"
 	"github.com/apimgr/shortner/src/paths"
 )
 
@@ -206,7 +207,7 @@ func ownerLinks(ctx context.Context, h db.Handle, ownerID string, cfg *config.Co
 		}
 	}()
 	proto := []string{"http", "https"}[boolIndex(cfg.Server.TLS.Enabled)]
-	host := fqdn.GetFQDN(paths.ProjectName)
+	host := fqdn.GetDisplayHost(paths.ProjectName, mode.IsAppModeDev())
 	base := proto + "://" + host
 	if cfg.Server.Port != "" && cfg.Server.Port != "80" && cfg.Server.Port != "443" {
 		base += ":" + cfg.Server.Port

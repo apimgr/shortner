@@ -96,7 +96,7 @@ func (s *Server) applyReloadedConfig(loaded *config.Config) {
 			}
 		}
 		if s.runtimeDeps.notifier != nil && (previousConfig == nil || !reflect.DeepEqual(previousConfig.Server.Notifications.Email, loaded.Server.Notifications.Email) || !reflect.DeepEqual(previousConfig.Server.Contact, loaded.Server.Contact)) {
-			s.runtimeDeps.notifier.ReloadSettings(loaded.Server.Notifications.Email, loaded.Server.Contact, fqdn.GetFQDNOptional())
+			s.runtimeDeps.notifier.ReloadSettings(loaded.Server.Notifications.Email, loaded.Server.Contact, fqdn.GetDisplayHost(s.binaryName, mode.IsAppModeDev()))
 		}
 	}
 	if previousConfig != nil {

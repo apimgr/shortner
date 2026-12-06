@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/apimgr/shortner/src/db"
 	_ "modernc.org/sqlite"
 )
 
@@ -63,6 +64,9 @@ func newTestEnv(t *testing.T) testEnv {
 	if _, err := handle.Exec("CREATE TABLE links (id INTEGER PRIMARY KEY, slug TEXT)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
+	if _, err := handle.Exec(`CREATE TABLE app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create app_secrets table: %v", err)
+	}
 	if _, err := handle.Exec("INSERT INTO links (slug) VALUES ('abc')"); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
@@ -84,7 +88,7 @@ func writeFile(t *testing.T, path, content string) {
 
 func TestRedactOperatorTokenLeavesSourceAndBlanksBackupCopy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.yml")
-	original := "server:\n  token: adm_sensitive-value\n  security:\n    encryption_key: retained-secret\n"
+	original := "server:\n  token: adm_sensitive-value\n  backup:\n    encryption_password: backup-sensitive-value\n  security:\n    encryption_key: retained-secret\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +98,9 @@ func TestRedactOperatorTokenLeavesSourceAndBlanksBackupCopy(t *testing.T) {
 	}
 	if strings.Contains(string(copy), "adm_sensitive-value") || !strings.Contains(string(copy), "token:") {
 		t.Fatalf("backup copy did not blank server.token: %s", copy)
+	}
+	if strings.Contains(string(copy), "backup-sensitive-value") || !strings.Contains(string(copy), "encryption_password:") {
+		t.Fatalf("backup copy did not blank server.backup.encryption_password: %s", copy)
 	}
 	if !strings.Contains(string(copy), "retained-secret") {
 		t.Fatalf("backup copy unexpectedly changed another secret: %s", copy)
@@ -139,6 +146,9 @@ func TestCreateAndVerifyRoundTrip(t *testing.T) {
 	if res.Manifest.AppVersion != "1.2.3" {
 		t.Errorf("manifest app_version = %q, want 1.2.3", res.Manifest.AppVersion)
 	}
+	if res.Manifest.SourceDriver != "sqlite" {
+		t.Errorf("manifest source_driver = %q, want sqlite", res.Manifest.SourceDriver)
+	}
 
 	// PART 21 "Backup Contents": server.yml, server.db, template/ and
 	// theme/ are always included; ssl/ and data/ only with their flags.
@@ -175,6 +185,105 @@ func TestCreateAndVerifyRoundTrip(t *testing.T) {
 	}
 	if filename != res.Name || storedPath != res.Path || size != res.Size || kind != "auto" || !strings.HasPrefix(checksum, "sha256:") {
 		t.Errorf("backup metadata = %q, %q, %d, %q, %q", filename, storedPath, size, kind, checksum)
+	}
+}
+
+func TestBackupIncludesAppSecretsAndOmitsRemoteDatabase(t *testing.T) {
+	env := newTestEnv(t)
+	local, err := sql.Open("sqlite", "file:"+env.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := local.Exec(`INSERT INTO app_secrets(name,value,version,updated_at) VALUES(?,?,?,?)`, "installation_secret", "test-secret-value", 3, "2026-12-06T00:00:00Z"); err != nil {
+		_ = local.Close()
+		t.Fatal(err)
+	}
+	if err := local.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	localResult, err := Create(env.options())
+	if err != nil {
+		t.Fatalf("Create(local): %v", err)
+	}
+	if !contains(localResult.Manifest.Contents, "server.db") || !contains(localResult.Manifest.Contents, "app_secrets.json") {
+		t.Fatalf("local backup contents = %v", localResult.Manifest.Contents)
+	}
+	payload, err := readBackupPayload(localResult.Path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := t.TempDir()
+	if _, _, err := extractArchive(payload, stage); err != nil {
+		t.Fatal(err)
+	}
+	secretArchive, err := os.ReadFile(filepath.Join(stage, "app_secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(secretArchive), "test-secret-value") {
+		t.Fatal("app_secrets.json omitted the stored secret value")
+	}
+
+	remotePath := filepath.Join(env.root, "remote.db")
+	remote, err := db.OpenSQLite(remotePath, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Exec(`CREATE TABLE app_secrets(name TEXT PRIMARY KEY,value TEXT NOT NULL,version INTEGER NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
+		_ = remote.Close()
+		t.Fatal(err)
+	}
+	if _, err := remote.Exec(`CREATE TABLE backups(id INTEGER PRIMARY KEY AUTOINCREMENT,filename TEXT NOT NULL UNIQUE,filepath TEXT NOT NULL,size_bytes INTEGER NOT NULL,type TEXT NOT NULL,created_at INTEGER NOT NULL,checksum TEXT,notes TEXT)`); err != nil {
+		_ = remote.Close()
+		t.Fatal(err)
+	}
+	if _, err := remote.Exec(`INSERT INTO app_secrets(name,value,version,updated_at) VALUES(?,?,?,?)`, "cookie_signing_key", "remote-test-secret", 2, "2026-12-06T00:00:00Z"); err != nil {
+		_ = remote.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := remote.Close(); err != nil {
+			t.Errorf("close remote database: %v", err)
+		}
+	})
+	remoteOptions := env.options()
+	remoteOptions.Dir = filepath.Join(env.root, "remote-backups")
+	remoteOptions.SourceDriver = "libsql"
+	remoteOptions.Database = remote
+	remoteResult, err := Create(remoteOptions)
+	if err != nil {
+		t.Fatalf("Create(remote): %v", err)
+	}
+	if contains(remoteResult.Manifest.Contents, "server.db") || !contains(remoteResult.Manifest.Contents, "app_secrets.json") {
+		t.Fatalf("remote backup contents = %v", remoteResult.Manifest.Contents)
+	}
+
+	restoreDB, err := db.OpenSQLite(filepath.Join(env.root, "restore-remote.db"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := restoreDB.Close(); err != nil {
+			t.Errorf("close restore database: %v", err)
+		}
+	})
+	if _, err := restoreDB.Exec(`CREATE TABLE app_secrets(name TEXT PRIMARY KEY,value TEXT NOT NULL,version INTEGER NOT NULL,updated_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(RestoreOptions{
+		Path: remoteResult.Path, ConfigFile: env.configFile, DBPath: env.dbPath,
+		ConfigDir: env.configDir, DataDir: env.dataDir, Database: restoreDB,
+		DatabaseDriver: "libsql", AppVersion: "1.2.3",
+	}); err != nil {
+		t.Fatalf("Restore(remote): %v", err)
+	}
+	var restoredSecret string
+	if err := restoreDB.QueryRow(`SELECT value FROM app_secrets WHERE name=?`, "cookie_signing_key").Scan(&restoredSecret); err != nil {
+		t.Fatal(err)
+	}
+	if restoredSecret != "remote-test-secret" {
+		t.Fatal("remote restore did not import archived app_secrets")
 	}
 }
 

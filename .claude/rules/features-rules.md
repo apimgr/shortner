@@ -21,7 +21,7 @@
 - Release checksum manifests cover every other staged asset, excluding both checksum manifests, and are generated from one captured asset list.
 - Keep feature settings, localized UI, docs, and tests synchronized.
 - Render notification event values from server-side event records; translate the enumerated `channel`, `stage`, `cause`, and `status` values before display, preserve unknown values, and keep update/recovery template variables aligned in every locale.
-- `public_ip_refresh` obtains IPv4 from an external lookup and IPv6 from a local global-unicast interface address, with one source per family.
+- `public_ip_refresh` queries `ifcfg.us`, then `ifconfig.co`, `ifconfig.me`, `api.ipify.org`, `icanhazip.com`, and `checkip.amazonaws.com` over each address family. Accept only HTTP 200 responses containing a bare public IP; fall through on errors and use a local global-unicast IPv6 address only when external IPv6 lookup fails.
 - Every backup manifest records `source_driver`; an older archive without it counts as SQLite only when its contents list `server.db`.
 
 ## KEY DECISIONS (pre-answered)

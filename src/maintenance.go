@@ -6,6 +6,7 @@ package main
 
 import (
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -13,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/apimgr/shortner/src/config"
-	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/paths"
 	"github.com/apimgr/shortner/src/svcmgr"
 )
@@ -54,6 +54,8 @@ func runMaintenance(binaryName, command string, opts maintenanceOptions) int {
 			return runBackupList(binaryName, opts.paths)
 		} else if action == "delete" {
 			return runBackupDelete(binaryName, opts.paths, argAt(opts.args, 1))
+		} else if action == "test" {
+			return runBackupTest(binaryName, opts.paths, argAt(opts.args, 1))
 		}
 		return runBackupCreate(binaryName, opts.paths, opts.arg, opts.includeSSL, opts.includeData)
 	case "restore":
@@ -75,6 +77,12 @@ func runMaintenance(binaryName, command string, opts maintenanceOptions) int {
 		return runSecretMaintenance(binaryName, opts.paths, opts.args)
 	case "security":
 		return runSecurityReportMaintenance(binaryName, opts.paths, opts.args)
+	case "scheduler":
+		if argAt(opts.args, 0) != "history" || argAt(opts.args, 1) == "" || len(opts.args) != 2 {
+			fmt.Fprintln(os.Stderr, cliTF("cli.scheduler.id_required", map[string]string{"binary_name": binaryName, "command": "history"}))
+			return 2
+		}
+		return runSchedulerHistoryMaintenance(binaryName, opts.paths, argAt(opts.args, 1))
 	case "tor":
 		return runTor(binaryName, opts.paths, opts.args)
 	case "data":
@@ -135,8 +143,18 @@ func authorizeModeMaintenance(operatorToken string) error {
 }
 
 func runSetupMaintenance(binaryName string, p paths.Paths) int {
-	if err := paths.EnsureDir(p.DB); err != nil {
-		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
+	configInfo, statErr := os.Stat(p.ConfigFile)
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": statErr.Error()}))
+		return 1
+	}
+	firstRun := errors.Is(statErr, os.ErrNotExist)
+	if !firstRun && !configInfo.Mode().IsRegular() {
+		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": "server.yml is not a regular file"}))
+		return 1
+	}
+	if !firstRun && !maintenanceStartedElevated() {
+		fmt.Fprintln(os.Stderr, cliT("cli.maintenance.setup_done"))
 		return 1
 	}
 	cfg, err := config.Load(p.ConfigFile, filepath.Join(p.DB, "server.db"))
@@ -144,46 +162,25 @@ func runSetupMaintenance(binaryName string, p paths.Paths) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	sqlDB, err := db.Open(filepath.Join(p.DB, "server.db"), db.DefaultPool(), nil)
+	tokenGenerated, err := config.EnsureToken(cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	defer func() { reportCleanupError(binaryName, "close maintenance database", sqlDB.Close()) }()
-	var resources int64
-	if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM links`).Scan(&resources); err != nil {
+	keyGenerated, err := config.EnsureEncryptionKey(cfg)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
-	if resources > 0 && !maintenanceStartedElevated() {
-		fmt.Fprintln(os.Stderr, cliT("cli.maintenance.setup_done"))
-		return 1
-	}
-	if maintenanceStartedElevated() {
-		answer, promptErr := promptLine(cliT("cli.prompt.reset_config"))
-		if promptErr != nil || !isAffirmative(answer) {
-			fmt.Fprintln(os.Stderr, cliT("cli.maintenance.setup_cancelled"))
-			return 1
-		}
-	}
-	defaults := config.Default(filepath.Join(p.DB, "server.db"))
-	defaults.Server.Token = cfg.Server.Token
-	defaults.Server.Security.EncryptionKey = cfg.Server.Security.EncryptionKey
-	if defaults.Server.Token == "" {
-		if _, err := config.EnsureToken(defaults); err != nil {
+	if firstRun || tokenGenerated || keyGenerated {
+		if err := config.Save(p.ConfigFile, cfg); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
 		}
+		fmt.Println(cliT("cli.maintenance.setup_initialized"))
+		return 0
 	}
-	if _, err := config.EnsureEncryptionKey(defaults); err != nil {
-		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
-		return 1
-	}
-	if err := config.Save(p.ConfigFile, defaults); err != nil {
-		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
-		return 1
-	}
-	fmt.Println(cliT("cli.maintenance.setup_reset"))
+	fmt.Println(cliT("cli.maintenance.setup_recovery"))
 	return 0
 }
 

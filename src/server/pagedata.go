@@ -154,6 +154,7 @@ type frontendDeps struct {
 	// {security_id} the contact form validates, and audit records
 	// security.security_id_invalid.
 	resolver              *ProxyResolver
+	accessLog             *applog.Logger
 	installSecret         string
 	previousInstallSecret string
 	secretKeys            *security.SecretKeyring

@@ -15,6 +15,7 @@ import (
 var (
 	currentMode  = Production
 	debugEnabled = false
+	debugExplicit = false
 )
 
 // AppMode is the application's operational mode.
@@ -52,17 +53,25 @@ func SetAppMode(m string) {
 		currentMode = Development
 	case "debug":
 		currentMode = Debug
-		SetDebugEnabled(true)
+		setDebugDefault(true)
 	default:
 		currentMode = Production
 	}
 	updateAppModeProfilingSettings()
 }
 
-// SetDebugEnabled enables or disables debug mode.
+// SetDebugEnabled explicitly sets the debug flag, overriding the mode default.
 func SetDebugEnabled(enabled bool) {
+	debugExplicit = true
 	debugEnabled = enabled
 	updateAppModeProfilingSettings()
+}
+
+func setDebugDefault(enabled bool) {
+	if !debugExplicit {
+		debugEnabled = enabled
+		updateAppModeProfilingSettings()
+	}
 }
 
 // updateAppModeProfilingSettings enables/disables runtime profiling based on
@@ -83,9 +92,9 @@ func GetCurrentAppMode() AppMode {
 	return currentMode
 }
 
-// IsAppModeDev returns true if in development mode.
+// IsAppModeDev returns true in development and debug modes.
 func IsAppModeDev() bool {
-	return currentMode == Development
+	return currentMode == Development || currentMode == Debug
 }
 
 // IsAppModeProd returns true if in production mode.
@@ -100,7 +109,10 @@ func IsDebugEnabled() bool {
 
 // GetAppModeString returns the mode string with a debug suffix if enabled.
 func GetAppModeString() string {
-	s := currentMode.String()
+	s := "production"
+	if currentMode != Production {
+		s = "development"
+	}
 	if debugEnabled {
 		s += " [debugging]"
 	}

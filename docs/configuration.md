@@ -937,7 +937,7 @@ I2P health tasks are added when those networks are enabled:
 | `database_check` | every minute | Active — probes both database handles and triggers the database outage notification |
 | `ssl_renewal` | daily at 03:00 | Active — checks the renewal window and sends alerts |
 | `geoip_update` | weekly, Sunday at 03:00 | Active |
-| `public_ip_refresh` | on startup and every 12 hours | Active — refreshes interface-derived public addresses used for URL display |
+| `public_ip_refresh` | on startup and every 12 hours | Active — checks public IPv4 and IPv6 over their respective network families using `ifcfg.us`, `ifconfig.co`, `ifconfig.me`, `api.ipify.org`, `icanhazip.com`, and `checkip.amazonaws.com` in order; accepts only HTTP 200 bare addresses and falls through on failure. A local global-unicast IPv6 address is the fallback when external IPv6 lookup fails. |
 | `backup_daily` | daily at 02:00 | Active |
 | `backup_hourly` | hourly | Disabled by default |
 | `update_check` | daily at 06:00 | Active |

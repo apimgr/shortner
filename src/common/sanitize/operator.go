@@ -90,7 +90,8 @@ func SanitizeOperatorHTML(content, name string) template.HTML {
 	if name != "header" && name != "footer" {
 		policy.AllowElements("table", "thead", "tbody", "tr", "th", "td", "pre", "code", "blockquote", "hr", "dl", "dt", "dd", "sup", "sub")
 	}
-	return template.HTML(policy.Sanitize(content))
+	safe := policy.Sanitize(content)
+	return template.HTML(relevelHeadings(safe, ""))
 }
 
 // OperatorContentSource reads the selected source file for a public-page API

@@ -44,8 +44,10 @@ func (w *requestAwareResponseWriter) Push(target string, options *http.PushOptio
 }
 
 type errorPageData struct {
-	Base    PageData
-	Message string
+	Base       PageData
+	Message    string
+	StatusCode int
+	StatusText string
 }
 
 func frontendErrorContextMiddleware(fd *frontendDeps) func(http.Handler) http.Handler {
@@ -71,8 +73,10 @@ func renderFrontendError(w http.ResponseWriter, r *http.Request, err *apperr.App
 		status = http.StatusInternalServerError
 	}
 	data := errorPageData{
-		Base:    fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "errors.page_title"), fd.cfg.Server.Branding.Description),
-		Message: err.Message,
+		Base:       fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "errors.page_title"), fd.cfg.Server.Branding.Description),
+		Message:    err.Message,
+		StatusCode: status,
+		StatusText: http.StatusText(status),
 	}
 	if err := renderPage(w, status, "error", data); err != nil {
 		return true
@@ -109,5 +113,5 @@ func renderFallbackError(w http.ResponseWriter, r *http.Request, status int) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>%d %s</title></head><body><main><h1>%d %s</h1><p><a href=\"/\">Home</a></p></main></body></html>", status, http.StatusText(status), status, http.StatusText(status))
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>%d %s</title></head><body><main><section class=\"stack text-center\" aria-labelledby=\"error-title\"><header class=\"page-header\"><h1 class=\"page-title\" id=\"error-title\">%d</h1><p class=\"page-lead\">%s</p></header><p>%s</p><a href=\"/\" class=\"btn\">Go Home</a></section></main></body></html>", status, http.StatusText(status), status, http.StatusText(status), http.StatusText(status))
 }

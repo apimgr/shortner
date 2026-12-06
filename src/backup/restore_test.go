@@ -121,8 +121,14 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if len(restored.Warnings) != 0 {
 		t.Errorf("warnings = %v, want none", restored.Warnings)
 	}
-	if len(restored.Restored) != len(res.Manifest.Files) {
-		t.Errorf("restored %d file(s), want %d", len(restored.Restored), len(res.Manifest.Files))
+	wantRestored := len(res.Manifest.Files)
+	for _, archived := range res.Manifest.Files {
+		if archived.Path == "app_secrets.json" {
+			wantRestored--
+		}
+	}
+	if len(restored.Restored) != wantRestored {
+		t.Errorf("restored %d file(s), want %d", len(restored.Restored), wantRestored)
 	}
 
 	got, err := os.ReadFile(env.configFile)

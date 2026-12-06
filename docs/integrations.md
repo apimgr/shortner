@@ -208,7 +208,7 @@ order:
 2. `172.17.0.1` — the Docker bridge gateway
 3. The default gateway address (Linux)
 4. The detected FQDN
-5. The machine's global IPv4 address
+5. The last validated public IPv4 address from the scheduled external IP lookup
 6. `mail.{fqdn}`
 7. `smtp.{fqdn}`
 

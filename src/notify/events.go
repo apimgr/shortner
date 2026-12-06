@@ -81,13 +81,10 @@ var eventVariables = map[string][]string{
 	EventDiskLow:              {"path", "used_percent", "free_bytes"},
 	EventDatabaseError:        {"since", "error"},
 	EventDatabaseRecovered:    {"since", "duration", "replayed", "conflicts"},
-	EventMaintenanceRecovered: {"recovery_time", "status"},
-	// AI.md PART 17 "Sane Defaults": update_available "Includes current
-	// version, new version, and channel"; update_installed "Includes
-	// previous version and new version".
-	EventUpdateAvailable: {"current_version", "new_version", "channel", "manual_command"},
+	EventMaintenanceRecovered: {"cause", "recovered_at", "status"},
+	EventUpdateAvailable:      {"current_version", "new_version", "channel", "manual_command"},
 	EventUpdateInstalled: {"previous_version", "new_version"},
-	EventUpdateFailed:    {"new_version", "error"},
+	EventUpdateFailed:    {"version", "stage", "reason"},
 	EventUpdateStaged:    {"new_version"},
 	EventTest:            {},
 	EventStartup:         {"version", "mode"},

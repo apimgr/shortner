@@ -871,15 +871,15 @@
       "rotated": "Secret {name} rotated successfully. Restart the server to apply it."
     },
     "maintenance": {
-      "help": "Usage: {binary_name} --maintenance COMMAND [ARG]\n\nPerform server maintenance operations.\n\nCommands:\n  backup [FILE]         Create a backup archive (--include-ssl, --include-data)\n  backup list           List available backup archives\n  backup delete FILE    Delete one backup archive\n  restore FILE          Restore from a backup archive\n  update                Update the binary to the latest release\n  mode {production|development|debug}  Set application mode\n  setup                 Reset server configuration to defaults\n  pgp [ACTION]          Manage the security-report PGP key\n  security list|show|update|export  Manage disclosure reports\n  tor [ACTION]          Manage the Tor hidden service\n  secret rotate NAME    Rotate an installation or encryption secret\n  token list|revoke <PREFIX>  List or revoke owner tokens\n  data export|delete --owner PREFIX  Export or delete owner data\n  compliance report     Print the operator compliance summary\n  --help                Show this help",
+      "help": "Usage: {binary_name} --maintenance COMMAND [ARG]\n\nPerform server maintenance operations.\n\nCommands:\n  backup [FILE]         Create a backup archive (--include-ssl, --include-data)\n  backup list           List available backup archives\n  backup delete FILE    Delete one backup archive\n  restore FILE          Restore from a backup archive\n  update                Update the binary to the latest release\n  mode {production|development|debug}  Set application mode\n  setup                 Initialize first run or show root-only recovery guidance\n  pgp [ACTION]          Manage the security-report PGP key\n  security export ID --output FILE  Export one encrypted security report\n  tor [ACTION]          Manage the Tor hidden service\n  secret rotate NAME    Rotate an eligible generated server secret\n  token                 Show the masked operator token\n  data export|delete --owner PREFIX  Export or delete owner data\n  compliance report     Print the operator compliance summary\n  setup-token           Rotate and disclose the pending first-run token once\n  scheduler history ID  Show one scheduled task's run history\n  --help                Show this help",
       "compliance_usage": "{binary_name}: usage: --maintenance compliance report",
       "unknown": "{binary_name}: unknown --maintenance command \"{command}\" (run '{binary_name} --maintenance --help')",
       "mode_invalid": "{binary_name}: mode must be production, development, or debug",
       "mode_warning": "Warning: changing mode can relax security controls.",
       "mode_set": "Application mode set to {mode}. Restart the server to apply it.",
-      "setup_done": "Setup already completed. Edit server.yml directly and restart the server, or run setup as root.",
-      "setup_cancelled": "Setup cancelled.",
-      "setup_reset": "Server configuration reset to defaults."
+      "setup_done": "Setup is complete. Run --maintenance setup as root for read-only recovery guidance.",
+      "setup_initialized": "First-run configuration initialized. Start the server to continue setup.",
+      "setup_recovery": "Setup is complete. Check server.yml and secrets.yml, then restart the service after manual repairs."
     },
     "pgp": {
       "help": "Usage: {binary_name} --maintenance pgp ACTION [ARG]\n\nManage the project OpenPGP keypair.\n\nActions:\n  generate              Generate the signing/encryption keypair and publish it\n  rotate                Generate a replacement key, signed by the current key\n  publish               Publish the public key to configured keyservers\n  export public [PATH]  Write the public key to PATH (stdout when omitted)\n  export private PATH   Write the decrypted private key to PATH (mode 0600)\n  import FILE           Import an ASCII-armored private key\n  delete                Delete both keys and stop advertising them",
@@ -911,7 +911,7 @@
       "invalid_token": "Invalid operator token."
     },
     "security": {
-      "security_usage": "Usage: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_usage": "Usage: {binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID --output FILE | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
       "security_invalid_status": "{binary_name}: invalid security report status \"{status}\"",
       "security_list_header": "TRACKING ID\tSTATUS\tSEVERITY\tCOMPONENT\tCREATED AT\tUPDATED AT",
       "security_details": "Tracking ID: {tracking_id}\nStatus: {status}\nSeverity: {severity}\nComponent: {component}\nCreated at: {created}\nUpdated at: {updated}\nResearcher comment: {comment}\nDisclosure date: {disclosure}",
@@ -1518,7 +1518,7 @@
     },
     "maintenance_recovered": {
       "subject": "Maintenance Recovered - {app_name}",
-      "body": "{app_name} has recovered from maintenance mode.\n\nRecovery time: {recovery_time}\nStatus: {status}\nServer: {app_url}"
+      "body": "{app_name} has recovered from maintenance mode.\n\nCause: {cause}\nRecovery time: {recovered_at}\nStatus: {status}\nServer: {app_url}"
     },
     "scheduler_error": {
       "subject": "Scheduled Task Failed - {app_name}",
@@ -1562,7 +1562,7 @@
     },
     "update_failed": {
       "subject": "Update Failed - {app_name}",
-      "body": "The staged update {new_version} could not be installed: {error}\nThe current server binary is still running.\n\nYou are receiving this because update_failed email notifications are enabled.\n\n--\n{app_name}\n{app_url}"
+      "body": "The staged update {version} could not be installed: {reason}\nThe current server binary is still running.\n\nYou are receiving this because update_failed email notifications are enabled.\n\n--\n{app_name}\n{app_url}\n\nFailure stage: {stage}"
     },
     "update_installed": {
       "subject": "Update Installed - {app_name}",
@@ -1579,6 +1579,21 @@
     "database_recovered": {
       "subject": "Database Recovered - {app_name}",
       "body": "The remote database is back and the local mirror has synced.\n\nOutage began: {since}\nDegraded duration: {duration}\nReplayed writes: {replayed}\nConflicts kept remote values: {conflicts}\nTime: {timestamp}"
+    }
+  },
+  "notification_values": {
+    "channel": {
+      "stable": "Stable",
+      "beta": "Beta",
+      "devel": "Development"
+    },
+    "stage": {
+      "checksum": "Checksum verification",
+      "replace": "Binary replacement"
+    },
+    "cause": {
+      "self_healing": "Automatic recovery",
+      "operator_restart": "Operator restart"
     }
   }
 }

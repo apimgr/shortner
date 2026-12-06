@@ -156,7 +156,7 @@ func TestNewRejectsDualPortsWithoutTLS(t *testing.T) {
 }
 
 func TestDualPortRedirectPreservesRequestAndRejectsForgedHost(t *testing.T) {
-	t.Setenv("DOMAIN", "short.example,alias.example")
+	t.Setenv("DOMAIN", "short.example.com,alias.example.com")
 	called := false
 	handler := dualPortRedirectMiddleware("8443", "shortner", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
@@ -169,7 +169,7 @@ func TestDualPortRedirectPreservesRequestAndRejectsForgedHost(t *testing.T) {
 	if response.Code != http.StatusPermanentRedirect {
 		t.Fatalf("status = %d, want 308", response.Code)
 	}
-	if got, want := response.Header().Get("Location"), "https://short.example:8443/path?q=1"; got != want {
+	if got, want := response.Header().Get("Location"), "https://short.example.com:8443/path?q=1"; got != want {
 		t.Errorf("Location = %q, want %q", got, want)
 	}
 	if called {
@@ -178,11 +178,11 @@ func TestDualPortRedirectPreservesRequestAndRejectsForgedHost(t *testing.T) {
 }
 
 func TestDualPortRedirectAllowsConfiguredHostAndBypassesACMEAndLoopback(t *testing.T) {
-	t.Setenv("DOMAIN", "short.example,alias.example")
+	t.Setenv("DOMAIN", "short.example.com,alias.example.com")
 	for _, test := range []struct {
 		name, target, remote, wantLocation string
 	}{
-		{name: "configured host", target: "http://alias.example:8080/a", remote: "192.0.2.10:1234", wantLocation: "https://alias.example:8443/a"},
+		{name: "configured host", target: "http://alias.example.com:8080/a", remote: "192.0.2.10:1234", wantLocation: "https://alias.example.com:8443/a"},
 		{name: "acme", target: "http://attacker.example/.well-known/acme-challenge/token", remote: "192.0.2.10:1234"},
 		{name: "loopback", target: "http://attacker.example/server/healthz", remote: "[::1]:1234"},
 		{name: "overlay host", target: "http://service.onion/server/healthz", remote: "192.0.2.10:1234"},
@@ -211,13 +211,13 @@ func TestDualPortRedirectAllowsConfiguredHostAndBypassesACMEAndLoopback(t *testi
 }
 
 func TestDualPortRedirectKeepsDetectedOverlayHTTP(t *testing.T) {
-	t.Setenv("DOMAIN", "short.example")
+	t.Setenv("DOMAIN", "short.example.com")
 	called := false
 	handler := dualPortRedirectMiddleware("8443", "shortner", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	request := httptest.NewRequest(http.MethodGet, "http://short.example/health", nil)
+	request := httptest.NewRequest(http.MethodGet, "http://short.example.com/health", nil)
 	request.RemoteAddr = "192.0.2.10:1234"
 	request = request.WithContext(withOverlayNetwork(request.Context(), OverlayTor))
 	response := httptest.NewRecorder()

@@ -29,7 +29,8 @@ func newNotifier(cfg *config.Config, p paths.Paths, fqdnHost string) *notify.Not
 		Version:     version.String(),
 		ProjectName: internalName,
 		Language:    cfg.Server.I18N.EmailLanguage(),
-		Mode:        mode.GetCurrentAppMode().String(),
+		Timezone:    cfg.Server.Scheduler.Timezone,
+		Mode:        mode.GetAppModeString(),
 	})
 }
 
@@ -53,6 +54,9 @@ func appURL(cfg *config.Config, fqdnHost string) string {
 	scheme := "http"
 	if cfg.Server.TLS.Enabled {
 		scheme = "https"
+	}
+	if strings.TrimSpace(fqdnHost) == "" {
+		return ""
 	}
 	return scheme + "://" + fqdnHost
 }

@@ -73,6 +73,41 @@ func TestFormSubmitMiddlewareCompletesAndReplaysPanickingHandlerResponse(t *test
 	}
 }
 
+func TestFormSubmitMiddlewareReleasesWaiterWhenHandlerPanicsAfterWriting(t *testing.T) {
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	var calls atomic.Int32
+	handler := formSubmitMiddleware(NewProxyResolver(nil), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte("partial response"))
+		close(started)
+		<-finish
+		panic("test panic after response write")
+	}))
+	serve := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("theme=dark"))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "same-session"})
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	firstResult := make(chan *httptest.ResponseRecorder, 1)
+	go func() { firstResult <- serve() }()
+	<-started
+	secondResult := make(chan *httptest.ResponseRecorder, 1)
+	go func() { secondResult <- serve() }()
+	time.Sleep(25 * time.Millisecond)
+	close(finish)
+	first, second := <-firstResult, <-secondResult
+	if calls.Load() != 1 {
+		t.Fatalf("panicking form action ran %d times, want once", calls.Load())
+	}
+	if first.Code != http.StatusInternalServerError || second.Code != first.Code || second.Body.String() != first.Body.String() {
+		t.Fatalf("panic response did not release and replay: first=%d %q second=%d %q", first.Code, first.Body.String(), second.Code, second.Body.String())
+	}
+}
+
 func TestFormSubmitMiddlewareKeysIdentityMethodPathAndBody(t *testing.T) {
 	guard := &formSubmissionGuard{submissions: make(map[string]*formSubmission), resolver: NewProxyResolver(nil)}
 	request := httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader("theme=dark"))

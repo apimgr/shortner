@@ -17,6 +17,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/fqdn"
+	"github.com/apimgr/shortner/src/mode"
 )
 
 // Options contains the inputs required to configure TLS for a server.
@@ -30,14 +31,14 @@ type Options struct {
 }
 
 // BuildTLSConfig returns the TLS config and HTTP-01 challenge wrapper for the
-// configured listener. A manual certificate does not enable TLS by itself;
-// TLS starts only when server.ssl.enabled is true or port 443 is configured.
+// configured listener. TLS is active when server.ssl.enabled is true, on
+// port 443, or on the second port of a dual-port listener.
 func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler, error) {
 	cfg := opts.Config
 	if cfg == nil {
 		return nil, nil, fmt.Errorf("tls: configuration is required")
 	}
-	if !cfg.Server.TLS.Enabled && !portIncludes(cfg.Server.Port, 443) {
+	if !cfg.Server.TLS.Enabled && !portIncludes(cfg.Server.Port, 443) && len(strings.Split(cfg.Server.Port, ",")) != 2 {
 		return nil, nil, nil
 	}
 	if (cfg.Server.TLS.Cert == "") != (cfg.Server.TLS.Key == "") {
@@ -52,7 +53,7 @@ func BuildTLSConfig(opts Options) (*tls.Config, func(http.Handler) http.Handler,
 		return nil, nil, fmt.Errorf("tls: unsupported server.ssl.min_version %q", cfg.Server.TLS.MinVersion)
 	}
 	letsencrypt := cfg.Server.TLS.LetsEncrypt
-	domains := tlsDomains(letsencrypt.Domains, fqdn.GetFQDN(opts.InternalName))
+	domains := tlsDomains(letsencrypt.Domains, fqdn.GetFQDN(opts.InternalName, mode.IsAppModeDev()))
 	host := domains[0]
 	if cfg.Server.TLS.Cert != "" {
 		certPath, err := resolveConfigPath(opts.ConfigDir, cfg.Server.TLS.Cert)

@@ -76,7 +76,7 @@ __cleanup() {
     if ! docker stop --time 10 "$container_name" >/dev/null; then
       printf 'ERROR: could not stop performance container %s\n' "$container_name" >&2
       cleanup_failed=1
-    elif docker container inspect "$container_name" >/dev/null 2>&1 && ! docker rm "$container_name" >/dev/null; then
+    elif docker container inspect "$container_name" >/dev/null 2>&1 && ! docker rm -v "$container_name" >/dev/null; then
       printf 'ERROR: could not remove performance container %s\n' "$container_name" >&2
       cleanup_failed=1
     fi

@@ -10,6 +10,7 @@ import (
 	"github.com/apimgr/shortner/src/applog"
 	"github.com/apimgr/shortner/src/backup"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/notify"
 )
 
@@ -24,6 +25,9 @@ type BackupDeps struct {
 	ConfigDir  string
 	DataDir    string
 	AppVersion string
+	SourceDriver string
+	Database     db.Handle
+	Logger       *applog.Logger
 
 	Cfg           config.Backup
 	DiskThreshold int
@@ -78,7 +82,7 @@ func (b BackupDeps) Policy(status backup.DiskStatus) backup.Policy {
 // options builds the shared backup.Options for one archive of the given
 // kind.
 func (b BackupDeps) options(kind backup.Kind) backup.Options {
-	return backup.Options{
+	opts := backup.Options{
 		Dir:        b.Dir,
 		Prefix:     b.Prefix,
 		Kind:       kind,
@@ -91,10 +95,18 @@ func (b BackupDeps) options(kind backup.Kind) backup.Options {
 		Compliance: b.Compliance,
 		CreatedBy:  "scheduler",
 		AppVersion: b.AppVersion,
+		SourceDriver: b.SourceDriver,
+		Database:    b.Database,
 		// Pinned here rather than left to backup.Create so the failure
 		// audit event can name the file that would have been written.
 		Now: time.Now().UTC(),
 	}
+	if b.Logger != nil {
+		opts.InfoLog = func(message string) {
+			_ = b.Logger.WriteLine(applog.LevelInfo, message+"\n")
+		}
+	}
+	return opts
 }
 
 // backupDailyTask implements AI.md PART 21 "Backup Creation Flow

@@ -5,7 +5,9 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/db"
+	"github.com/apimgr/shortner/src/pgp"
 	"gopkg.in/yaml.v3"
 )
 
@@ -105,6 +108,64 @@ func DatabaseEmpty(dbPath string) bool {
 	return count == 0
 }
 
+// DatabaseEmptyHandle reports whether a configured database has any
+// persisted application state. Query failures fail closed.
+func DatabaseEmptyHandle(handle db.Handle) bool {
+	if handle == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := handle.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		return false
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil || !safeDatabaseIdentifier(name) {
+			_ = rows.Close()
+			return false
+		}
+		tables = append(tables, name)
+	}
+	if rows.Err() != nil || rows.Close() != nil {
+		return false
+	}
+	for _, table := range tables {
+		var count int
+		if err := handle.QueryRowContext(ctx, `SELECT COUNT(*) FROM "`+table+`"`).Scan(&count); err != nil || count != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func safeDatabaseIdentifier(name string) bool {
+	if name == "" {
+		return false
+	}
+	first := name[0]
+	if first != '_' && (first < 'A' || first > 'Z') && (first < 'a' || first > 'z') {
+		return false
+	}
+	for _, r := range name[1:] {
+		if r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func hasContent(contents []string, name string) bool {
+	for _, content := range contents {
+		if content == name {
+			return true
+		}
+	}
+	return false
+}
+
 // ConfigReadable reports whether the current process can read the config
 // file — see AuthEnv.ConfigReadable.
 func ConfigReadable(configFile string) bool {
@@ -125,11 +186,13 @@ type RestoreOptions struct {
 	// after restoring an encrypted archive.
 	NewBackupPassword string
 
-	ConfigFile    string
-	DBPath        string
-	ConfigDir     string
-	DataDir       string
-	PreserveToken string
+	ConfigFile     string
+	DBPath         string
+	Database       db.Handle
+	DatabaseDriver string
+	ConfigDir      string
+	DataDir        string
+	PreserveToken  string
 
 	AppVersion string
 	Limits     ArchiveLimits
@@ -268,6 +331,52 @@ func restoreVerified(opts RestoreOptions, limits ArchiveLimits) (result *Restore
 		return nil, fmt.Errorf("backup: enumerate staged restore: %w", err)
 	}
 	sort.Strings(names)
+	keepLiveKeys := false
+	if opts.DatabaseDriver != "" && opts.DatabaseDriver != "sqlite" {
+		if opts.Database == nil {
+			return nil, errors.New("backup: active database handle is required to restore remote app_secrets")
+		}
+		remoteEmpty := DatabaseEmptyHandle(opts.Database)
+		archiveIsSQLite := manifest.SourceDriver == "sqlite" || manifest.SourceDriver == "" && hasContent(manifest.Contents, "server.db")
+		if remoteEmpty && archiveIsSQLite {
+			sqliteArchive := filepath.Join(stage, "server.db")
+			if _, statErr := os.Stat(sqliteArchive); statErr == nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+				_, err := db.SeedEmptyFromSQLite(ctx, opts.Database, sqliteArchive)
+				cancel()
+				if err != nil {
+					return nil, fmt.Errorf("backup: seed remote database from SQLite archive: %w", err)
+				}
+			}
+		}
+		data, readErr := os.ReadFile(filepath.Join(stage, "app_secrets.json"))
+		if readErr != nil {
+			return nil, errors.New("backup: remote restore requires app_secrets.json")
+		}
+		var secrets []db.AppSecretRecord
+		if err := json.Unmarshal(data, &secrets); err != nil {
+			return nil, errors.New("backup: app_secrets.json is invalid")
+		}
+		if !remoteEmpty {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			keepLiveKeys, err = archivedKeyMaterialDiffers(ctx, stage, opts.Database, secrets)
+			cancel()
+			if err != nil {
+				return nil, err
+			}
+			if keepLiveKeys {
+				warnings = append(warnings, "restore.key_material_kept: live remote key material differs from the archive; archived secrets and PGP files were not installed")
+			}
+		}
+		if remoteEmpty {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_, err := db.ImportAppSecretsIfEmpty(ctx, opts.Database, secrets)
+			cancel()
+			if err != nil {
+				return nil, fmt.Errorf("backup: restore remote app_secrets: %w", err)
+			}
+		}
+	}
 
 	var restored []string
 	deleted := append([]string(nil), manifest.Deleted...)
@@ -278,6 +387,9 @@ func restoreVerified(opts RestoreOptions, limits ArchiveLimits) (result *Restore
 			return nil, err
 		}
 		if dest == "" {
+			continue
+		}
+		if keepLiveKeys && (name == "secrets.yml" || strings.HasPrefix(name, "security/")) {
 			continue
 		}
 		if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
@@ -303,6 +415,42 @@ func restoreVerified(opts RestoreOptions, limits ArchiveLimits) (result *Restore
 	}
 
 	return &RestoreResult{Manifest: *manifest, Warnings: warnings, Restored: restored}, nil
+}
+
+func archivedKeyMaterialDiffers(ctx context.Context, stage string, handle db.Handle, secrets []db.AppSecretRecord) (bool, error) {
+	archiveInstallation := ""
+	for _, secret := range secrets {
+		if secret.Name == db.SecretInstallation {
+			archiveInstallation = secret.Value
+			break
+		}
+	}
+	remoteInstallation, err := db.GetSecret(ctx, handle, db.SecretInstallation)
+	if errors.Is(err, db.ErrNotFound) {
+		remoteInstallation = ""
+	} else if err != nil {
+		return false, fmt.Errorf("backup: read remote installation secret: %w", err)
+	}
+	installationDiffers := subtle.ConstantTimeCompare([]byte(archiveInstallation), []byte(remoteInstallation)) != 1
+	archiveFingerprint := ""
+	publicPath := filepath.Join(stage, "security", pgp.PublicKeyName)
+	if armored, readErr := os.ReadFile(publicPath); readErr == nil {
+		entities, parseErr := pgp.ParsePublic(string(armored))
+		if parseErr != nil || len(entities) == 0 {
+			return false, errors.New("backup: archived PGP public key is invalid")
+		}
+		archiveFingerprint = pgp.FingerprintOf(entities[0])
+	} else if !errors.Is(readErr, os.ErrNotExist) {
+		return false, fmt.Errorf("backup: read archived PGP public key: %w", readErr)
+	}
+	remoteFingerprint := ""
+	remoteKey, err := db.LatestPGPKey(ctx, handle)
+	if err == nil {
+		remoteFingerprint = remoteKey.Fingerprint
+	} else if !errors.Is(err, db.ErrNotFound) {
+		return false, fmt.Errorf("backup: read remote PGP fingerprint: %w", err)
+	}
+	return installationDiffers || !strings.EqualFold(archiveFingerprint, remoteFingerprint), nil
 }
 
 func setRestoredBackupPassword(stage, password string) error {
@@ -503,7 +651,12 @@ func (o RestoreOptions) destinationFor(name string) (string, error) {
 		}
 		return filepath.Join(o.ConfigDir, "secrets.yml"), nil
 	case "server.db":
+		if o.DatabaseDriver != "" && o.DatabaseDriver != "sqlite" {
+			return "", nil
+		}
 		return o.DBPath, nil
+	case "app_secrets.json":
+		return "", nil
 	}
 
 	top, rest, found := strings.Cut(clean, "/")
@@ -521,6 +674,11 @@ func (o RestoreOptions) destinationFor(name string) (string, error) {
 			return filepath.Join(o.ConfigDir, "ssl", rel), nil
 		}
 		return filepath.Join(o.ConfigDir, top, rel), nil
+	case "security":
+		if o.ConfigDir == "" {
+			return "", nil
+		}
+		return filepath.Join(o.ConfigDir, "security", rel), nil
 	case "data", "assets":
 		if o.DataDir == "" {
 			return "", nil

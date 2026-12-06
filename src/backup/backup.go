@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -59,6 +60,8 @@ type Options struct {
 	DBPath     string
 	ConfigDir  string
 	DataDir    string
+	Database   db.Handle
+	InfoLog    func(string)
 
 	IncludeSSL  bool
 	IncludeData bool
@@ -74,6 +77,7 @@ type Options struct {
 
 	CreatedBy  string
 	AppVersion string
+	SourceDriver string
 	// Now is the archive timestamp; zero means time.Now().UTC().
 	Now time.Time
 	// Base is the full backup an incremental diffs against. Nil produces a
@@ -98,6 +102,14 @@ type Result struct {
 // "If ANY check fails: delete the failed backup immediately".
 func Create(opts Options) (result *Result, resultErr error) {
 	opts = opts.normalized()
+	if opts.SourceDriver != "sqlite" {
+		message := fmt.Sprintf("backup: remote database driver %s is provider-managed and is not included", opts.SourceDriver)
+		if opts.InfoLog != nil {
+			opts.InfoLog(message)
+		} else {
+			log.Printf("INFO %s", message)
+		}
+	}
 
 	if opts.Compliance && !opts.Encrypt {
 		return nil, ErrComplianceEncryptionRequired
@@ -112,29 +124,33 @@ func Create(opts Options) (result *Result, resultErr error) {
 		return nil, errors.New("backup: backup directory is required")
 	}
 	sourceDBPath := opts.DBPath
-	snapshot, err := os.CreateTemp(filepath.Dir(sourceDBPath), ".shortner-db-snapshot-*")
-	if err != nil {
-		return nil, fmt.Errorf("backup: create database snapshot path: %w", err)
-	}
-	snapshotPath := snapshot.Name()
-	if err := snapshot.Close(); err != nil {
-		return nil, errors.Join(err, removeIfExists(snapshotPath))
-	}
-	if err := os.Remove(snapshotPath); err != nil {
-		return nil, errors.Join(err, removeIfExists(snapshotPath))
-	}
-	defer func() {
-		if err := removeIfExists(snapshotPath); err != nil {
-			resultErr = errors.Join(resultErr, fmt.Errorf("backup: remove database snapshot: %w", err))
+	if opts.SourceDriver == "sqlite" {
+		snapshot, err := os.CreateTemp(filepath.Dir(sourceDBPath), ".shortner-db-snapshot-*")
+		if err != nil {
+			return nil, fmt.Errorf("backup: create database snapshot path: %w", err)
 		}
-	}()
-	snapshotCtx, snapshotCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	err = db.SnapshotSQLite(snapshotCtx, sourceDBPath, snapshotPath)
-	snapshotCancel()
-	if err != nil {
-		return nil, failed(sourceDBPath, CheckDBIntegrity, fmt.Errorf("snapshot server database: %w", err))
+		snapshotPath := snapshot.Name()
+		if err := snapshot.Close(); err != nil {
+			return nil, errors.Join(err, removeIfExists(snapshotPath))
+		}
+		if err := os.Remove(snapshotPath); err != nil {
+			return nil, errors.Join(err, removeIfExists(snapshotPath))
+		}
+		defer func() {
+			if err := removeIfExists(snapshotPath); err != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("backup: remove database snapshot: %w", err))
+			}
+		}()
+		snapshotCtx, snapshotCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err = db.SnapshotSQLite(snapshotCtx, sourceDBPath, snapshotPath)
+		snapshotCancel()
+		if err != nil {
+			return nil, failed(sourceDBPath, CheckDBIntegrity, fmt.Errorf("snapshot server database: %w", err))
+		}
+		opts.DBPath = snapshotPath
+	} else {
+		opts.DBPath = ""
 	}
-	opts.DBPath = snapshotPath
 
 	files, err := collectSources(opts)
 	if err != nil {
@@ -160,6 +176,7 @@ func Create(opts Options) (result *Result, resultErr error) {
 		SnapshotAt:  opts.Now,
 		CreatedBy:   opts.CreatedBy,
 		AppVersion:  opts.AppVersion,
+		SourceDriver: opts.SourceDriver,
 		Contents:    contentsOf(files),
 		Encrypted:   opts.Encrypt,
 		Checksum:    manifestSHA,
@@ -244,14 +261,19 @@ func Create(opts Options) (result *Result, resultErr error) {
 		backupType = "manual"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	err = db.RecordBackupAt(ctx, sourceDBPath, db.BackupMetadata{
+	record := db.BackupMetadata{
 		Filename:  filepath.Base(target),
 		Filepath:  target,
 		SizeBytes: info.Size(),
 		Type:      backupType,
 		CreatedAt: opts.Now,
 		Checksum:  checksum,
-	})
+	}
+	if opts.Database != nil {
+		err = db.RecordBackupOnHandle(ctx, opts.Database, record)
+	} else {
+		err = db.RecordBackupAt(ctx, sourceDBPath, record)
+	}
 	cancel()
 	if err != nil {
 		return nil, fmt.Errorf("backup: record backup metadata: %w", err)
@@ -303,6 +325,11 @@ func (o Options) normalized() Options {
 	}
 	if o.AppVersion == "" {
 		o.AppVersion = "unknown"
+	}
+	if strings.TrimSpace(o.SourceDriver) == "" {
+		o.SourceDriver = "sqlite"
+	} else {
+		o.SourceDriver = strings.ToLower(strings.TrimSpace(o.SourceDriver))
 	}
 	if o.Kind == "" {
 		o.Kind = KindFull

@@ -348,8 +348,9 @@ func splitHostPort(host string) (fqdn, port string) {
 // (80/443) are stripped.
 func (r *ProxyResolver) BuildURL(req *http.Request, reqPath string) string {
 	proto, fqdn, port := r.GetURLVars(req)
+	path := normalizeURLPath(reqPath)
 	if fqdn == "" {
-		return ""
+		return path
 	}
 	var b strings.Builder
 	b.WriteString(proto)
@@ -359,7 +360,6 @@ func (r *ProxyResolver) BuildURL(req *http.Request, reqPath string) string {
 		b.WriteByte(':')
 		b.WriteString(port)
 	}
-	path := normalizeURLPath(reqPath)
 	base := r.ResolveBaseURL(req)
 	if base != "/" && path != "/" {
 		path = base + path
@@ -368,6 +368,18 @@ func (r *ProxyResolver) BuildURL(req *http.Request, reqPath string) string {
 	}
 	b.WriteString(path)
 	return b.String()
+}
+
+// BuildAbsoluteURL constructs a public absolute URL when a safe host resolves.
+func (r *ProxyResolver) BuildAbsoluteURL(req *http.Request, reqPath string) (string, bool) {
+	proto, host, _ := r.GetURLVars(req)
+	if host == "" {
+		return "", false
+	}
+	if proto != "http" && proto != "https" {
+		return "", false
+	}
+	return r.BuildURL(req, reqPath), true
 }
 
 // ResolveBaseURL selects a trusted proxy prefix, then the configured prefix.

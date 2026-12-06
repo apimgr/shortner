@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +20,8 @@ import (
 	"time"
 
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/db"
+	"github.com/apimgr/shortner/src/pgp"
 	"gopkg.in/yaml.v3"
 )
 
@@ -75,6 +78,7 @@ type Manifest struct {
 	CreatedAt        time.Time         `json:"created_at"`
 	CreatedBy        string            `json:"created_by"`
 	AppVersion       string            `json:"app_version"`
+	SourceDriver     string            `json:"source_driver,omitempty"`
 	Contents         []string          `json:"contents"`
 	Encrypted        bool              `json:"encrypted"`
 	EncryptionMethod string            `json:"encryption_method,omitempty"`
@@ -122,6 +126,7 @@ func (m *Manifest) UnmarshalJSON(data []byte) error {
 		CreatedAt        time.Time       `json:"created_at"`
 		CreatedBy        string          `json:"created_by"`
 		AppVersion       string          `json:"app_version"`
+		SourceDriver     string          `json:"source_driver"`
 		Contents         []string        `json:"contents"`
 		Encrypted        bool            `json:"encrypted"`
 		EncryptionMethod string          `json:"encryption_method"`
@@ -154,6 +159,7 @@ func (m *Manifest) UnmarshalJSON(data []byte) error {
 		}
 	}
 	m.Version, m.CreatedAt, m.CreatedBy, m.AppVersion = wire.Version, wire.CreatedAt, wire.CreatedBy, wire.AppVersion
+	m.SourceDriver = wire.SourceDriver
 	m.Contents, m.Encrypted, m.EncryptionMethod = wire.Contents, wire.Encrypted, wire.EncryptionMethod
 	m.Type, m.SnapshotAt, m.SHA256 = wire.Type, wire.SnapshotAt, wire.SHA256
 	m.Checksum = wire.Checksum
@@ -275,13 +281,17 @@ type sourceFile struct {
 // "Backup Contents" prescribes, hashing each file as it goes. Missing
 // optional sources are skipped silently ("If exists"); a missing
 // server.yml or server.db is an error, since both are "Always" included.
-func collectSources(opts Options) ([]sourceFile, error) {
+func collectSources(opts Options) (result []sourceFile, resultErr error) {
 	var files []sourceFile
 
-	for _, required := range []struct{ name, path string }{
-		{"server.yml", opts.ConfigFile},
-		{"server.db", opts.DBPath},
-	} {
+	requiredFiles := []struct{ name, path string }{{"server.yml", opts.ConfigFile}}
+	if opts.SourceDriver == "sqlite" {
+		requiredFiles = append(requiredFiles, struct{ name, path string }{"server.db", opts.DBPath})
+	}
+	for _, required := range requiredFiles {
+		if required.path == "" {
+			return nil, fmt.Errorf("backup: %s: source path is required", required.name)
+		}
 		f, err := newSourceFile(required.name, required.path)
 		if err != nil {
 			return nil, fmt.Errorf("backup: %s: %w", required.name, err)
@@ -297,6 +307,47 @@ func collectSources(opts Options) ([]sourceFile, error) {
 			h := sha256.Sum256(content)
 			f.Digest = "sha256:" + hex.EncodeToString(h[:])
 			files[len(files)-1] = *f
+		}
+	}
+	secretsDB := opts.Database
+	var ownedDB *db.Store
+	if secretsDB == nil {
+		if opts.SourceDriver != "sqlite" || opts.DBPath == "" {
+			return nil, fmt.Errorf("backup: database handle is required to export app_secrets")
+		}
+		var err error
+		ownedDB, err = db.OpenReadOnlySQLite(opts.DBPath, 1)
+		if err != nil {
+			return nil, fmt.Errorf("backup: open app_secrets database: %w", err)
+		}
+		defer func() { resultErr = errors.Join(resultErr, ownedDB.Close()) }()
+		secretsDB = ownedDB
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	secrets, err := db.ExportAppSecrets(ctx, secretsDB)
+	cancel()
+	if err != nil {
+		return nil, fmt.Errorf("backup: export app_secrets: %w", err)
+	}
+	if secrets == nil {
+		secrets = []db.AppSecretRecord{}
+	}
+	secretContent, err := json.MarshalIndent(secrets, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("backup: encode app_secrets: %w", err)
+	}
+	secretContent = append(secretContent, '\n')
+	files = append(files, newContentSourceFile("app_secrets.json", secretContent, 0o600, opts.Now))
+	for _, name := range []string{pgp.PublicKeyName, pgp.PrivateKeyName, pgp.KeyserverStateName} {
+		securityPath := filepath.Join(opts.ConfigDir, "security", name)
+		if _, err := os.Lstat(securityPath); err == nil {
+			f, err := newSourceFile(filepath.ToSlash(filepath.Join("security", name)), securityPath)
+			if err != nil {
+				return nil, fmt.Errorf("backup: security file %s: %w", name, err)
+			}
+			files = append(files, *f)
+		} else if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("backup: inspect security file %s: %w", name, err)
 		}
 	}
 	secretPath := filepath.Join(opts.ConfigDir, "secrets.yml")
@@ -349,6 +400,14 @@ func collectSources(opts Options) ([]sourceFile, error) {
 	return files, nil
 }
 
+func newContentSourceFile(name string, content []byte, mode fs.FileMode, modified time.Time) sourceFile {
+	digest := sha256.Sum256(content)
+	return sourceFile{
+		Name: name, Mode: mode, ModTime: modified, Size: int64(len(content)),
+		Digest: "sha256:" + hex.EncodeToString(digest[:]), Content: content,
+	}
+}
+
 func redactOperatorToken(pathname string) ([]byte, error) {
 	data, err := os.ReadFile(pathname)
 	if err != nil {
@@ -373,6 +432,16 @@ func redactOperatorToken(pathname string) ([]byte, error) {
 				server.Content[j+1].Value = ""
 				server.Content[j+1].Tag = "!!str"
 				changed = true
+			}
+			if server.Content[j].Value == "backup" && server.Content[j+1].Kind == yaml.MappingNode {
+				backupNode := server.Content[j+1]
+				for k := 0; k+1 < len(backupNode.Content); k += 2 {
+					if backupNode.Content[k].Value == "encryption_password" {
+						backupNode.Content[k+1].Value = ""
+						backupNode.Content[k+1].Tag = "!!str"
+						changed = true
+					}
+				}
 			}
 		}
 	}
@@ -504,7 +573,11 @@ func collectConnectionTLS(files *[]sourceFile, opts Options) error {
 // capture a torn page).
 func (o Options) excludedRoots() []string {
 	var roots []string
-	for _, r := range []string{o.Dir, filepath.Dir(o.DBPath)} {
+	paths := []string{o.Dir}
+	if o.DBPath != "" {
+		paths = append(paths, filepath.Dir(o.DBPath))
+	}
+	for _, r := range paths {
 		if r == "" {
 			continue
 		}

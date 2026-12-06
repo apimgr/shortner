@@ -865,15 +865,15 @@
       "rotated": "密钥 {name} 已成功轮换。请重启服务器以应用更改。"
     },
     "maintenance": {
-      "help": "用法：{binary_name} --maintenance COMMAND [ARG]\n\n执行服务器维护操作。\n\n命令：\n  backup [FILE]         创建备份归档（--include-ssl、--include-data）\n  backup list           列出可用备份\n  backup delete FILE    删除备份归档\n  restore FILE          从备份归档恢复\n  update                将二进制文件更新至最新版本\n  mode {production|development|debug}  设置应用模式\n  setup                 将服务器配置重置为默认值\n  pgp [ACTION]          管理安全报告 PGP 密钥\n  security list|show|update|export  管理协调披露报告\n  tor [ACTION]          管理 Tor 隐藏服务\n  secret rotate NAME    轮换安装或加密密钥\n  token list|revoke <PREFIX>  列出或撤销所有者令牌\n  data export|delete --owner PREFIX  导出或删除所有者数据\n  compliance report     输出合规摘要\n  --help                显示此帮助",
+      "help": "用法：{binary_name} --maintenance COMMAND [ARG]\n\n执行服务器维护操作。\n\n命令：\n  backup [FILE]         创建备份归档（--include-ssl、--include-data）\n  backup list           列出可用备份\n  backup delete FILE    删除备份归档\n  restore FILE          从备份归档恢复\n  update                将二进制文件更新至最新版本\n  mode {production|development|debug}  设置应用模式\n  setup                 初始化首次启动或显示仅 root 可用的恢复说明\n  pgp [ACTION]          管理安全报告 PGP 密钥\n  security export ID --output FILE  导出一份加密安全报告\n  tor [ACTION]          管理 Tor 隐藏服务\n  secret rotate NAME    轮换允许的生成服务器密钥\n  token                 显示已遮蔽的运维令牌\n  data export|delete --owner PREFIX  导出或删除所有者数据\n  compliance report     输出合规摘要\n  setup-token           轮换并仅显示一次待处理的首次运行令牌\n  scheduler history ID  显示计划任务的运行历史\n  --help                显示此帮助",
       "compliance_usage": "{binary_name}：用法：--maintenance compliance report",
       "unknown": "{binary_name}：未知的 --maintenance 命令“{command}”（运行 {binary_name} --maintenance --help）",
       "mode_invalid": "{binary_name}：模式必须为 production、development 或 debug",
       "mode_warning": "警告：更改模式可能会放宽安全控制。",
       "mode_set": "应用模式已设置为 {mode}。请重启服务器以应用更改。",
-      "setup_done": "设置已完成。请直接编辑 server.yml 并重启服务器，或以 root 运行 setup。",
-      "setup_cancelled": "已取消设置。",
-      "setup_reset": "服务器配置已重置为默认值。"
+      "setup_done": "设置已完成。以 root 运行 --maintenance setup 可查看只读恢复说明。",
+      "setup_initialized": "首次运行配置已初始化。启动服务器以继续设置。",
+      "setup_recovery": "设置已完成。检查 server.yml 和 secrets.yml，手动修复后重启服务。"
     },
     "pgp": {
       "help": "用法：{binary_name} --maintenance pgp ACTION [ARG]\n\n管理项目 OpenPGP 密钥对。\n\n操作：\n  generate              生成签名/加密密钥并发布\n  rotate                生成由当前密钥签名的替换密钥\n  publish               向已配置的密钥服务器重新发布公钥\n  export public [PATH]  将公钥写入 PATH（省略时写入 stdout）\n  export private PATH   将解密后的私钥写入 PATH（权限模式 0600）\n  import FILE           导入 ASCII-armored 私钥\n  delete                删除两个密钥并停止发布",
@@ -905,7 +905,7 @@
       "invalid_token": "操作员令牌无效。"
     },
     "security": {
-      "security_usage": "用法：{binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID [--output FILE] | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
+      "security_usage": "用法：{binary_name} --maintenance security list [--status STATUS] | show TRACKING_ID | export TRACKING_ID --output FILE | update TRACKING_ID [--status STATUS] [--comment TEXT] [--disclosure-date YYYY-MM-DD] [--severity LEVEL]",
       "security_invalid_status": "{binary_name}：安全报告状态无效“{status}”",
       "security_list_header": "跟踪 ID\t状态\t严重性\t组件\t创建时间\t更新时间",
       "security_details": "跟踪 ID：{tracking_id}\n状态：{status}\n严重性：{severity}\n组件：{component}\n创建时间：{created}\n更新时间：{updated}\n研究者备注：{comment}\n披露日期：{disclosure}",
@@ -1512,7 +1512,7 @@
     },
     "maintenance_recovered": {
       "subject": "已从维护模式恢复 - {app_name}",
-      "body": "{app_name} 已从维护模式恢复。\n\n恢复时间：{recovery_time}\n状态：{status}\n服务器：{app_url}"
+      "body": "{app_name} 已从维护模式恢复。\n\n恢复时间：{recovered_at}\n状态：{status}\n服务器：{app_url}\n原因: {cause}"
     },
     "scheduler_error": {
       "subject": "计划任务失败 - {app_name}",
@@ -1556,7 +1556,7 @@
     },
     "update_failed": {
       "subject": "更新失败 - {app_name}",
-      "body": "无法安装已暂存的更新 {new_version}：{error}\n服务器仍在运行当前二进制文件。\n\n由于启用了 update_failed 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}"
+      "body": "无法安装已暂存的更新 {version}：{reason}\n服务器仍在运行当前二进制文件。\n\n由于启用了 update_failed 通知，您收到此邮件。\n\n--\n{app_name}\n{app_url}\n\n失败阶段: {stage}"
     },
     "update_installed": {
       "subject": "更新已安装 - {app_name}",
@@ -1573,6 +1573,21 @@
     "database_recovered": {
       "subject": "数据库已恢复 - {app_name}",
       "body": "远程数据库已恢复，且本地镜像已同步。\n\n中断开始时间：{since}\n降级运行时长：{duration}\n已重放写入：{replayed}\n保留远程值的冲突：{conflicts}\n时间：{timestamp}"
+    }
+  },
+  "notification_values": {
+    "channel": {
+      "stable": "稳定版",
+      "beta": "测试版",
+      "devel": "开发版"
+    },
+    "stage": {
+      "checksum": "校验和验证",
+      "replace": "替换二进制文件"
+    },
+    "cause": {
+      "self_healing": "自动恢复",
+      "operator_restart": "运维人员重启"
     }
   }
 }

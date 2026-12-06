@@ -131,7 +131,6 @@ func DocumentWithRegistry(registry *routecontract.Registry, serverURL string, la
 	doc := map[string]any{
 		"openapi": "3.0.3",
 		"info":    map[string]string{"title": "Shortner API", "version": "1.0.0", "description": "REST API for creating, resolving, and managing shortened links."},
-		"servers": []map[string]string{{"url": serverURL}},
 		"paths":   paths,
 		"components": map[string]any{
 			"securitySchemes": map[string]any{
@@ -202,6 +201,9 @@ func DocumentWithRegistry(registry *routecontract.Registry, serverURL string, la
 				"ReportPayload":                  map[string]any{"oneOf": []any{objectSchema(map[string]any{"csp-report": objectSchema(map[string]any{"document-uri": stringSchema(), "violated-directive": stringSchema(), "effective-directive": stringSchema(), "blocked-uri": stringSchema(), "disposition": stringSchema(), "status-code": integerSchema()})}), map[string]any{"type": "array", "items": objectSchema(map[string]any{"type": stringSchema(), "url": stringSchema(), "body": map[string]any{"type": "object", "nullable": true, "additionalProperties": true}}, "type", "url")}}},
 			},
 		},
+	}
+	if strings.TrimSpace(serverURL) != "" {
+		doc["servers"] = []map[string]string{{"url": serverURL}}
 	}
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -341,7 +343,11 @@ func HandlerWithRegistryAndMount(registry *routecontract.Registry, serverURL fun
 				}
 			}
 		}
-		document["servers"] = []any{map[string]string{"url": serverURL(r)}}
+		if resolvedURL := strings.TrimSpace(serverURL(r)); resolvedURL != "" && resolvedURL != "/" {
+			document["servers"] = []any{map[string]string{"url": resolvedURL}}
+		} else {
+			delete(document, "servers")
+		}
 		body, err := json.MarshalIndent(document, "", "  ")
 		if err != nil {
 			lang := i18n.LangFromRequest(r, i18n.CookieName, i18n.DefaultLanguage)
