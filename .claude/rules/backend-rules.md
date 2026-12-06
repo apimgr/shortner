@@ -28,6 +28,8 @@
 - Keep token views masked on ordinary GETs. Token issue, reveal, rotation, and revocation require their explicit POST actions; browser credentials use HttpOnly cookies and never JavaScript-readable storage.
 - Keep metrics bearer authentication enabled by default; the sole exception requires the explicit unauthenticated setting on a firewalled internal network.
 - Select display timezone from request context: Tor uses UTC; other requests use configured `TZ` (default `America/New_York`); requestless formatting takes an explicit IANA zone.
+- A local SQLite mirror of a remote database is one SQLite file with one shared namespace; server and users tables must have unique remote names, and colliding shared table names receive both schema prefixes. Scoped queries resolve through the same table-name function.
+- Include the active database driver as `source_driver` in full and incremental backup manifests; restore may use it only to decide whether to seed an empty remote database, never to skip validation.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |

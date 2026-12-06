@@ -20,6 +20,7 @@
 - Keep the rolling devel platform-binary artifacts in the standalone `devel.yml` workflow; the `:devel` container image is built only by the Docker workflow.
 - Implement the client as a complete API client with the specified token discovery, first-run, and context behavior.
 - Update help, man pages, completions, docs, and tests when commands or flags change.
+- Keep the server `--maintenance` allowlist and help output exact to PART 8; security report export uses `security export TRACKING_ID --output FILE`, and the specified setup-token, PGP, secret rotation, masked token, and scheduler-history operations retain their authorization and confirmation rules.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |

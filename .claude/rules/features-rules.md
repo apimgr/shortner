@@ -20,6 +20,9 @@
 - `server.update.branch` controls the server's update channel and the CLI release channel advertised by autodiscover; the client itself follows its configured server.
 - Release checksum manifests cover every other staged asset, excluding both checksum manifests, and are generated from one captured asset list.
 - Keep feature settings, localized UI, docs, and tests synchronized.
+- Render notification event values from server-side event records; translate the enumerated `channel`, `stage`, `cause`, and `status` values before display, preserve unknown values, and keep update/recovery template variables aligned in every locale.
+- `public_ip_refresh` obtains IPv4 from an external lookup and IPv6 from a local global-unicast interface address, with one source per family.
+- Every backup manifest records `source_driver`; an older archive without it counts as SQLite only when its contents list `server.db`.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |

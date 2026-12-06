@@ -29,6 +29,9 @@
 - Keep owner and operator credentials out of JavaScript-readable storage; token reveal is an explicit one-use POST flow, and HEAD must not issue, reveal, refresh, or rotate credentials.
 - Always generate and link `runtime.css`; it always carries toast-duration tokens and includes accent variables only for a valid configured accent. Never use inline styles to inject branding values.
 - Render `data-toast-duration` and `data-toast-warning-duration` on `#toast-container`; toast JavaScript reads that region and never reads duration settings from `<body>`.
+- The only runtime style write is CSSOM property `--btn-hold-width` for submit-button width stability; no script writes other inline styles. Named submit controls are `<button>` elements; unnamed `<input type="submit">` controls update their `value` and use busy styling without a pseudo-element spinner.
+- Shared component selectors style their own component classes only; never target a descendant component (for example `.search-form-row > .input`). Keep the cataloged `.search-form-input`, `.tag-link`, and `.tag-form` names synchronized across CSS, templates, and tests.
+- Error pages use the shared public layout structure from PART 16. Operator-provided Markdown/HTML heading levels are re-leveled without skipped heading ranks and never exceed `h6`.
 
 ## PAGE CONTENT SOURCING
 | Page | Source |
