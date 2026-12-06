@@ -192,7 +192,10 @@
     "next_retry": "Nächster Wiederholungsversuch",
     "status_value": "Status: {value}",
     "restart_required": "Neustart erforderlich",
-    "shutting_down": "Wird heruntergefahren"
+    "shutting_down": "Wird heruntergefahren",
+    "degraded_reasons": "Gründe für die Beeinträchtigung",
+    "reason_server_token_invalid": "Das Betreiber-Token ist ungültig; die Betreiberanmeldung ist nicht verfügbar.",
+    "reason_secrets_unreadable": "Die Geheimnisdatei ist nicht lesbar; konfigurierte Geheimnisse sind nicht verfügbar."
   },
   "status_values": {
     "online": "Online",

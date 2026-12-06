@@ -732,6 +732,10 @@ func (fd *frontendDeps) contactHandler(w http.ResponseWriter, r *http.Request) {
 		FormToken:    fd.contactToken(time.Now()),
 		Captcha:      captcha,
 	}
+	if r.URL.Query().Get("submitted") == "1" {
+		data.Submitted = true
+		data.SuccessMessage = fd.contactSuccessMessage(r)
+	}
 	_ = renderPage(w, http.StatusOK, "contact", data)
 }
 
@@ -877,8 +881,7 @@ func (fd *frontendDeps) contactPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.Contains(r.FormValue("review_token"), ".d.") {
-		data.Submitted, data.SuccessMessage = true, fd.contactSuccessMessage(r)
-		_ = renderPage(w, http.StatusOK, "contact", data)
+		http.Redirect(w, r, contactSuccessLocation(fd.resolver, r), http.StatusSeeOther)
 		return
 	}
 	if reason, blocked := fd.contactRateReason(r, email, now); blocked {
@@ -890,9 +893,7 @@ func (fd *frontendDeps) contactPost(w http.ResponseWriter, r *http.Request) {
 	if reason, blocked := fd.contactRecordAccepted(r, email, subject, message, now, true); blocked {
 		fd.contactSpamBlock(r, reason)
 		if reason == "duplicate" {
-			data.Submitted = true
-			data.SuccessMessage = fd.contactSuccessMessage(r)
-			_ = renderPage(w, http.StatusOK, "contact", data)
+			http.Redirect(w, r, contactSuccessLocation(fd.resolver, r), http.StatusSeeOther)
 			return
 		}
 		fd.setContactRetryAfter(w, r, reason)
@@ -902,9 +903,15 @@ func (fd *frontendDeps) contactPost(w http.ResponseWriter, r *http.Request) {
 
 	fd.relayReportMessage(r.PostForm)
 
-	data.Submitted = true
-	data.SuccessMessage = fd.contactSuccessMessage(r)
-	_ = renderPage(w, http.StatusOK, "contact", data)
+	http.Redirect(w, r, contactSuccessLocation(fd.resolver, r), http.StatusSeeOther)
+}
+
+func contactSuccessLocation(resolver *ProxyResolver, r *http.Request) string {
+	query := url.Values{"submitted": {"1"}}
+	if reportType := r.FormValue("type"); oneOf(reportType, contactReportTypes...) {
+		query.Set("type", reportType)
+	}
+	return resolver.BuildURL(r, "/server/contact?"+query.Encode())
 }
 
 func (fd *frontendDeps) consumeContactNonce(nonce string, now time.Time) bool {

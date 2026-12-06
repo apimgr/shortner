@@ -35,6 +35,8 @@ type Config struct {
 	cacheURLSeeded        bool
 	cacheFieldsSeeded     bool
 	firstRun              bool
+	secretsUnreadable     bool
+	serverTokenInvalid    bool
 	warningLocations      map[string]SettingLocation
 	saveSnapshot          []byte
 	saveLocations         map[string]SettingLocation
@@ -1408,30 +1410,38 @@ func Load(path, dbPath string) (*Config, error) {
 	secretsPath := filepath.Join(filepath.Dir(path), "secrets.yml")
 	secretData, secretErr := os.ReadFile(secretsPath)
 	if secretErr != nil && !os.IsNotExist(secretErr) {
-		log.Printf("config: ignoring unreadable secrets file %s: %v", secretsPath, secretErr)
+		log.Printf("ERROR: config: secrets file %s line 1 is unavailable: %v", secretsPath, secretErr)
+		cfg.secretsUnreadable = true
 	}
 	secretToken, secretKey, secretCVEAPIKey := "", "", ""
 	if secretErr == nil {
 		var secretValues Config
 		if err := yaml.Unmarshal(secretData, &secretValues); err != nil {
-			log.Printf("config: ignoring invalid secrets file %s: %v", secretsPath, err)
+			log.Printf("ERROR: config: secrets file %s is invalid: %v", secretsPath, err)
+			cfg.secretsUnreadable = true
 		} else {
 			secretToken = secretValues.Server.Token
 			secretKey = secretValues.Server.Security.EncryptionKey
 			secretCVEAPIKey = secretValues.Data.CVE.APIKey
 			merged, mergeErr := mergeYAML(data, secretData)
 			if mergeErr != nil {
-				log.Printf("config: ignoring unmergeable secrets file %s: %v", secretsPath, mergeErr)
+				log.Printf("ERROR: config: secrets file %s line 1 cannot be merged: %v", secretsPath, mergeErr)
+				cfg.secretsUnreadable = true
 			} else {
 				cfg = Default(dbPath)
 				if err := yaml.Unmarshal(merged, cfg); err != nil {
-					log.Printf("config: ignoring invalid merged secrets file %s: %v", secretsPath, err)
+					log.Printf("ERROR: config: secrets file %s is invalid: %v", secretsPath, err)
+					cfg = Default(dbPath)
+					cfg.secretsUnreadable = true
 				} else {
 					mergeSettingLocations(warningLocations, settingLocations(secretData, secretsPath))
 					cfg.Web.CSP.ModeExplicit = cspModeIsExplicit(data)
 				}
 			}
 		}
+	}
+	if cfg.secretsUnreadable {
+		clearConfigSecrets(cfg)
 	}
 	if strings.HasPrefix(cfg.Server.Backup.EncryptionPassword, dnsCredentialPrefix) {
 		key, keyErr := DecodeEncryptionKey(cfg)
@@ -1459,7 +1469,7 @@ func Load(path, dbPath string) (*Config, error) {
 		}
 		needsMigration = true
 	}
-	if needsMigration {
+	if needsMigration && !cfg.secretsUnreadable {
 		migration := &Config{}
 		if secretToken == "" {
 			migration.Server.Token = legacyToken
@@ -1479,6 +1489,7 @@ func Load(path, dbPath string) (*Config, error) {
 			return nil, fmt.Errorf("config: remove migrated secrets: %w", err)
 		}
 	}
+	cfg.serverTokenInvalid = cfg.Server.Token != "" && !validGeneratedToken(cfg.Server.Token, "adm")
 	if cfg.Web.UI.Theme == "" {
 		cfg.Web.UI.Theme = "dark"
 	}
@@ -2244,6 +2255,9 @@ func Save(path string, cfg *Config) (resultErr error) {
 // SaveSecrets atomically writes the server-generated credentials to the
 // private secrets.yml file beside server.yml.
 func SaveSecrets(configPath string, cfg *Config) error {
+	if cfg.secretsUnreadable {
+		return nil
+	}
 	dir := filepath.Dir(configPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("config: create secrets dir %s: %w", dir, err)
@@ -2499,6 +2513,33 @@ func SaveSecrets(configPath string, cfg *Config) error {
 	return writeAtomic(filepath.Join(dir, "secrets.yml"), []byte(strings.TrimRight(output.String(), "\n")+"\n"), 0o600)
 }
 
+func clearConfigSecrets(cfg *Config) {
+	cfg.Server.Token = ""
+	cfg.Server.Security.EncryptionKey = ""
+	cfg.Server.Database.Token = ""
+	if connectionHasCredentials(cfg.Server.Database.URL) {
+		cfg.Server.Database.URL = ""
+	}
+	if connectionHasCredentials(cfg.Server.Cache.URL) {
+		cfg.Server.Cache.URL = ""
+	}
+	cfg.Server.Cache.Password = ""
+	cfg.Server.Pages.Contact.CaptchaSecretKey = ""
+	cfg.Server.Notifications.Email.SMTP.Password = ""
+	cfg.Server.Backup.EncryptionPassword = ""
+	cfg.Server.Metrics.Auth.Tokens.Prometheus = ""
+	cfg.Server.Metrics.Auth.Tokens.Grafana = ""
+	cfg.Server.Metrics.Auth.Tokens.Loki = ""
+	cfg.Server.Logs.Remote.Loki.Auth.BearerToken = ""
+	cfg.Server.Logs.Remote.Loki.Auth.Username = ""
+	cfg.Server.Logs.Remote.Loki.Auth.Password = ""
+	cfg.Server.TLS.LetsEncrypt.DNSCredentials = nil
+	cfg.Data.CVE.APIKey = ""
+	for _, recipient := range []*ContactRecipient{&cfg.Server.Contact.Admin, &cfg.Server.Contact.General, &cfg.Server.Contact.Security, &cfg.Server.Contact.Abuse} {
+		recipient.Webhooks = nil
+	}
+}
+
 func hasWebhookCredentials(cfg *Config) bool {
 	for _, recipient := range []ContactRecipient{cfg.Server.Contact.Admin, cfg.Server.Contact.General, cfg.Server.Contact.Security, cfg.Server.Contact.Abuse} {
 		for _, value := range recipient.Webhooks {
@@ -2597,10 +2638,15 @@ func writeAtomic(path string, data []byte, perm os.FileMode) (resultErr error) {
 // chars) when cfg.Server.Token is empty, per AI.md PART 11 "API Token
 // Model". Returns true when a new token was generated.
 func EnsureToken(cfg *Config) (bool, error) {
+	if cfg.secretsUnreadable {
+		return false, nil
+	}
 	if cfg.Server.Token != "" {
 		if !validGeneratedToken(cfg.Server.Token, "adm") {
-			return false, fmt.Errorf("config: invalid server.token format")
+			cfg.serverTokenInvalid = true
+			return false, nil
 		}
+		cfg.serverTokenInvalid = false
 		return false, nil
 	}
 	tok, err := generateToken("adm")
@@ -2611,8 +2657,32 @@ func EnsureToken(cfg *Config) (bool, error) {
 	return true, nil
 }
 
+// SecretsUnreadable reports that secrets.yml could not be parsed or read.
+func (cfg *Config) SecretsUnreadable() bool { return cfg != nil && cfg.secretsUnreadable }
+
+// ServerTokenInvalid reports that a configured operator token is malformed.
+func (cfg *Config) ServerTokenInvalid() bool { return cfg != nil && cfg.serverTokenInvalid }
+
+// HealthDegradedReasons returns configuration failures safe to expose in health output.
+func (cfg *Config) HealthDegradedReasons() []string {
+	if cfg == nil {
+		return nil
+	}
+	var reasons []string
+	if cfg.serverTokenInvalid {
+		reasons = append(reasons, "server_token_invalid")
+	}
+	if cfg.secretsUnreadable {
+		reasons = append(reasons, "secrets_unreadable")
+	}
+	return reasons
+}
+
 // EnsureMetricsTokens creates missing bearer tokens for each metrics service.
 func EnsureMetricsTokens(cfg *Config) (bool, error) {
+	if cfg.secretsUnreadable {
+		return false, nil
+	}
 	generated := false
 	values := []*string{&cfg.Server.Metrics.Auth.Tokens.Prometheus, &cfg.Server.Metrics.Auth.Tokens.Grafana, &cfg.Server.Metrics.Auth.Tokens.Loki}
 	for _, value := range values {

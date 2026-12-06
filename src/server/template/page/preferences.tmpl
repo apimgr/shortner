@@ -2,6 +2,7 @@
 <div>
 <header class="page-header"><h1 class="page-title">{{t .Base.Lang "common.preferences"}}</h1><p class="page-lead">{{t .Base.Lang "preferences.page_description"}}</p></header>
 <form method="POST" action="{{path "/server/preferences"}}">
+
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="consent_form" value="1">
 <input type="hidden" name="redirect" value="{{.Base.CurrentPath}}">

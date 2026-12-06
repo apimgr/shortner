@@ -6,6 +6,7 @@
 <section class="section-card" aria-labelledby="ccpa-choice"><h2 class="section-card-title" id="ccpa-choice">{{t $lang "ccpa.title"}}</h2>
 {{if .OptedOut}}<p class="status status-ok" role="status">{{t $lang "ccpa.opted_out"}}</p>{{else}}<p>{{t $lang "ccpa.description"}}</p>{{end}}
 <form method="POST" action="{{path "/server/ccpa"}}" class="ccpa-form">
+
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="choice" value="{{if .OptedOut}}opt-in{{else}}opt-out{{end}}">
 <button type="submit" class="btn btn-primary">{{if .OptedOut}}{{t $lang "ccpa.opt_back_in"}}{{else}}{{t $lang "ccpa.opt_out"}}{{end}}</button>

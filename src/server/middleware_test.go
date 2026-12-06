@@ -66,7 +66,7 @@ func testDeps(t *testing.T) *deps {
 		stats:           NewStats(),
 		access:          logger,
 		accessLogFormat: cfg.Server.Logs.Access.Format,
-		operatorTok:     "adm_test-operator",
+		operatorTok:     "adm_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		secretKeys:      security.NewSecretKeyring(make([]byte, 32), nil, make([]byte, 32), nil),
 		cfgHeaders:      cfg.Web.Headers,
 		headers:         newHeaderDeps(cfg, resolver),
@@ -78,12 +78,12 @@ func testDeps(t *testing.T) *deps {
 }
 
 func TestRateLimitIdentityUsesValidTokensAndFallsBackToIPForInvalidTokens(t *testing.T) {
-	d := &deps{operatorTok: "adm_valid-token"}
-	first, _, failed := d.rateLimitIdentities(t.Context(), "192.0.2.1", "adm_valid-token")
+	d := &deps{operatorTok: "adm_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}
+	first, _, failed := d.rateLimitIdentities(t.Context(), "192.0.2.1", "adm_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
 	if failed {
 		t.Fatal("valid operator token was classified as failed authentication")
 	}
-	second, _, failed := d.rateLimitIdentities(t.Context(), "198.51.100.2", "adm_valid-token")
+	second, _, failed := d.rateLimitIdentities(t.Context(), "198.51.100.2", "adm_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
 	if failed || first != second {
 		t.Fatalf("valid token identities = (%q, %q), failed=%t; want same token identity across IPs", first, second, failed)
 	}

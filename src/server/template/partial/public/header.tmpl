@@ -6,6 +6,7 @@
 </header>{{end}}
 {{define "public/theme_toggle"}}
 <form method="POST" action="{{path "/server/preferences"}}" class="theme-toggle-form" data-theme-label-dark="{{t .Base.Lang "theme.dark"}}" data-theme-label-light="{{t .Base.Lang "theme.light"}}" data-theme-label-auto="{{t .Base.Lang "theme.auto"}}">
+
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="theme" value="{{nextTheme .Base.Theme}}">
 <button type="submit" class="theme-button" data-theme="{{.Base.Theme}}" aria-label="{{t .Base.Lang (printf "theme.%s" (nextTheme .Base.Theme))}}" title="{{t .Base.Lang (printf "theme.%s" (nextTheme .Base.Theme))}}"><span class="visually-hidden">{{t .Base.Lang (printf "theme.%s" (nextTheme .Base.Theme))}}</span><span data-theme-icon aria-hidden="true">{{if eq .Base.Theme "light"}}☀{{else if eq .Base.Theme "auto"}}🔄{{else}}☽{{end}}</span></button>

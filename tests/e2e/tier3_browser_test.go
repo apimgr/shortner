@@ -35,7 +35,7 @@ func TestTier3FullBrowser(t *testing.T) {
 	}
 	if err == nil {
 		stage = "submit link form"
-		err = chromedp.Run(ctx, chromedp.Click(`form[data-action="create-link-form"] button[type="submit"]`, chromedp.ByQuery))
+		err = chromedp.Run(ctx, chromedp.Click(`form[action="/"] button[type="submit"]`, chromedp.ByQuery))
 	}
 	if err == nil {
 		stage = "wait for server-rendered success card"
@@ -81,7 +81,7 @@ func TestTier3CustomSlugListAndAnalytics(t *testing.T) {
 		chromedp.WaitVisible(`input[name="url"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="url"]`, "https://example.com/tier3-feature", chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="slug"]`, slug, chromedp.ByQuery),
-		chromedp.Click(`form[data-action="create-link-form"] button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(`form[action="/"] button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`#home-success-title`, chromedp.ByQuery),
 		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
 	)
@@ -248,7 +248,11 @@ func TestTier3ServerPageCrawl(t *testing.T) {
 						const bounds = element.getBoundingClientRect();
 						return {tag: element.tagName, id: element.id, className: element.className, left: bounds.left, right: bounds.right, width: bounds.width};
 					});
-					return JSON.stringify({documentWidth: document.documentElement.scrollWidth, viewportWidth: width, elements, fractionalOverflow});
+					const scrollNodes = [...document.body.querySelectorAll("*")].filter((element) => element.scrollWidth > element.clientWidth + 1).slice(0, 12).map((element) => {
+						const css = getComputedStyle(element);
+						return {tag: element.tagName, id: element.id, className: element.className, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, overflowX: css.overflowX};
+					});
+					return JSON.stringify({documentWidth: document.documentElement.scrollWidth, viewportWidth: width, elements, fractionalOverflow, scrollNodes});
 				})()`, &overflowDetails),
 				chromedp.Evaluate(`document.documentElement.scrollWidth <= window.innerWidth`, &fits320),
 			)

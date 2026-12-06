@@ -1,7 +1,6 @@
 package server
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/apimgr/shortner/src/apperr"
 	"github.com/apimgr/shortner/src/config"
+	"github.com/apimgr/shortner/src/security"
 	"github.com/apimgr/shortner/src/tor"
 )
 
@@ -206,7 +206,7 @@ func validTorOperatorToken(req *http.Request, expected string) bool {
 		return false
 	}
 	provided := strings.TrimPrefix(header, prefix)
-	return len(provided) == len(expected) && subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
+	return security.CompareServerToken(provided, expected)
 }
 
 var errAmbiguousVanityCandidate = errors.New("multiple vanity candidates match")

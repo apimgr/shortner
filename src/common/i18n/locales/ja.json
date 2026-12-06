@@ -192,7 +192,10 @@
     "next_retry": "次回の再試行",
     "status_value": "ステータス：{value}",
     "restart_required": "再起動が必要",
-    "shutting_down": "シャットダウン中"
+    "shutting_down": "シャットダウン中",
+    "degraded_reasons": "劣化の理由",
+    "reason_server_token_invalid": "オペレータートークンが無効なため、オペレーター認証を利用できません。",
+    "reason_secrets_unreadable": "シークレットファイルを読み取れないため、設定済みのシークレットを利用できません。"
   },
   "status_values": {
     "online": "オンライン",

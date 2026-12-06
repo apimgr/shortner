@@ -52,12 +52,12 @@ func TestDebugCacheReportsScopedStats(t *testing.T) {
 	mode.SetDebugEnabled(true)
 	defer mode.SetDebugEnabled(false)
 	cfg := config.Default("")
-	cfg.Server.Token = "adm_test"
+	cfg.Server.Token = "adm_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
 	store := cache.NewMemory()
 	store.Set(context.Background(), "key", "value", time.Minute)
 	server := New(Options{Config: cfg, Cache: store})
 	req := httptest.NewRequest(http.MethodGet, "/debug/cache", nil)
-	req.Header.Set("Authorization", "Bearer adm_test")
+	req.Header.Set("Authorization", "Bearer adm_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF")
 	rec := httptest.NewRecorder()
 	server.httpServer.Handler.ServeHTTP(rec, req)
 	var result map[string]any

@@ -1,5 +1,6 @@
 {{define "confirm_dialog"}}<dialog id="cookie-preferences-modal" class="modal" aria-labelledby="consent-preferences-title">
 <form method="POST" action="{{path "/server/consent"}}">
+
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="choice" value="save">
 <section class="section-card" aria-labelledby="consent-preferences-title">

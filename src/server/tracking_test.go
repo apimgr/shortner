@@ -65,7 +65,7 @@ func TestTrackingNoscriptFollowsToastAndDialogs(t *testing.T) {
 	toast := strings.Index(body, `id="toast-container"`)
 	dialog := strings.Index(body, `<dialog`)
 	pixel := strings.Index(body, "queue.simpleanalyticscdn.com")
-	script := strings.Index(body, `<script src=`)
+	script := strings.Index(body, `<script data-loading-label=`)
 	if toast < 0 || toast >= dialog || dialog >= pixel || pixel >= script {
 		t.Fatalf("tracking noscript pixel order is invalid: toast=%d dialog=%d pixel=%d script=%d", toast, dialog, pixel, script)
 	}

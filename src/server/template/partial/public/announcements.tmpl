@@ -5,6 +5,7 @@
 <span>{{.Message}}</span>
 {{if .Dismissible}}<form method="post" action="{{path "/announcements/dismiss"}}" class="site-banner-dismiss">
 <input type="hidden" name="csrf_token" value="{{$.Base.CSRFToken}}">
+
 <input type="hidden" name="id" value="{{.ID}}">
 <input type="hidden" name="return_to" value="{{$.Base.CurrentPath}}">
 <button type="submit" class="site-banner-close" aria-label="{{t $.Base.Lang "common.close"}}">&times;</button>

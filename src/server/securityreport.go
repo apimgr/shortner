@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -116,7 +117,7 @@ func (fd *frontendDeps) securityMode(r *http.Request) bool {
 
 // securityReportPost handles a security-mode contact submission: it
 // re-validates the id server-side, seals the report, allocates a tracking
-// id, notifies both parties, and renders the canonical success message —
+// id, notifies both parties, and redirects to the canonical receipt —
 // AI.md PART 11 "Submission Flow" steps 1 through 7.
 //
 // Steps 4 and 5 are the email CC path AI.md subordinates to this primary
@@ -229,8 +230,7 @@ func (fd *frontendDeps) securityReportPost(w http.ResponseWriter, r *http.Reques
 			http.Error(w, t(r, "errors.server_error"), http.StatusInternalServerError)
 			return
 		}
-		data.Submitted, data.TrackingID = true, trackingID
-		_ = renderPage(w, http.StatusOK, "contact_security", data)
+		http.Redirect(w, r, securitySubmissionLocation(fd.resolver, r, trackingID), http.StatusSeeOther)
 		return
 	}
 	if reason, blocked := fd.contactRateReason(r, data.Form.Email, now); blocked {
@@ -281,9 +281,12 @@ func (fd *frontendDeps) securityReportPost(w http.ResponseWriter, r *http.Reques
 		})
 	}
 
-	data.Submitted = true
-	data.TrackingID = trackingID
-	_ = renderPage(w, http.StatusOK, "contact_security", data)
+	http.Redirect(w, r, securitySubmissionLocation(fd.resolver, r, trackingID), http.StatusSeeOther)
+}
+
+func securitySubmissionLocation(resolver *ProxyResolver, r *http.Request, trackingID string) string {
+	query := url.Values{"submitted": {"1"}, "tracking_id": {trackingID}}
+	return resolver.BuildURL(r, "/server/security/thanks?"+query.Encode())
 }
 
 func (fd *frontendDeps) renderSecurityContactFailure(w http.ResponseWriter, r *http.Request, status int, data *securityContactPageData, message string) {

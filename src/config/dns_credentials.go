@@ -212,6 +212,9 @@ func decodeLegacyDNSCredentialJSON(value string) (map[string]string, error) {
 // SealDNSCredentials encrypts plaintext DNS values in-place and validates
 // already encrypted entries. The caller persists cfg atomically when changed.
 func SealDNSCredentials(cfg *Config) (bool, error) {
+	if cfg.secretsUnreadable {
+		return false, nil
+	}
 	credentials := cfg.Server.TLS.LetsEncrypt.DNSCredentials
 	if len(credentials) == 0 {
 		return false, nil

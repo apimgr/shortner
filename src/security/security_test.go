@@ -76,6 +76,9 @@ func TestCompareServerToken(t *testing.T) {
 	if CompareServerToken("anything", "") {
 		t.Errorf("CompareServerToken with empty server token = true, want false")
 	}
+	if CompareServerToken("adm_test-token", "adm_test-token") {
+		t.Error("CompareServerToken accepted a malformed configured operator token")
+	}
 }
 
 func TestGenerateSecretLength(t *testing.T) {

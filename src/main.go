@@ -853,6 +853,9 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 		return 1
 	}
+	if cfg.ServerTokenInvalid() {
+		fmt.Fprintln(os.Stderr, "ERROR: invalid server.token; operator authentication is unavailable")
+	}
 	keyVersionWasMissing := cfg.Server.Security.EncryptionKey != "" && cfg.Server.Security.EncryptionKeyVersion == 0
 	// server.security.encryption_key is the canonical at-rest AES-256-GCM
 	// key (AI.md PART 11 "Cryptographic Keys"). It is stored in secrets.yml
@@ -914,7 +917,7 @@ func run(args []string) int {
 	if !paths.IsPrivileged() && cfg.Server.Logs.Audit.Group != "" {
 		fmt.Fprintln(os.Stderr, cliWarning(binaryName, "audit log reader groups are ignored outside system mode"))
 	}
-	if cfg.FirstRun() || generated || keyGenerated || keyVersionWasMissing || metricsTokensGenerated || len(webhookSecretsGenerated) > 0 || portWasGenerated || dnsCredentialsChanged || config.HasSeededConnection(cfg) {
+	if !cfg.SecretsUnreadable() && (cfg.FirstRun() || generated || keyGenerated || keyVersionWasMissing || metricsTokensGenerated || len(webhookSecretsGenerated) > 0 || portWasGenerated || dnsCredentialsChanged || config.HasSeededConnection(cfg)) {
 		if err := config.Save(p.ConfigFile, cfg); err != nil {
 			fmt.Fprintln(os.Stderr, cliTF("cli.error_detail", map[string]string{"binary_name": binaryName, "error": err.Error()}))
 			return 1
@@ -1570,6 +1573,7 @@ func run(args []string) int {
 		GeoIP:                geoManager,
 		Blocklists:           blocklistManager,
 		HealthRegistry:       datasetHealth,
+		DegradedReasons:      cfg.HealthDegradedReasons(),
 		Metrics:              appMetrics,
 
 		ConfigDir:             p.Config,

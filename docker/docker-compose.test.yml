@@ -1,7 +1,7 @@
 # shortner - automated testing compose (ephemeral cache, debug enabled)
 # MUST be copied to a temp directory before use - NEVER run from the project directory
 
-name: shortner
+name: ${TEST_RUN_NAME:?set by the test script}
 
 x-logging: &default-logging
   options:
@@ -13,7 +13,7 @@ services:
   shortner:
     image: ghcr.io/apimgr/shortner:${IMAGE_TAG:-devel}
     pull_policy: always
-    container_name: shortner-app
+    container_name: ${TEST_RUN_NAME:?set by the test script}-app
     hostname: shortner
     restart: 'no'
     logging: *default-logging
@@ -46,7 +46,7 @@ services:
   shortner-cache:
     image: valkey/valkey:alpine
     pull_policy: always
-    container_name: shortner-cache
+    container_name: ${TEST_RUN_NAME:?set by the test script}-cache
     restart: 'no'
     logging: *default-logging
     tmpfs:
@@ -62,5 +62,5 @@ services:
 
 networks:
   shortner:
-    name: shortner
+    name: ${TEST_RUN_NAME:?set by the test script}
     external: false

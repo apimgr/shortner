@@ -9,7 +9,7 @@ import (
 )
 
 func TestAuthTimingFloorAcrossValidAndInvalidTokens(t *testing.T) {
-	handler := (&deps{operatorTok: "timing-secret"}).authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := (&deps{operatorTok: "adm_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"}).authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if IsOperator(r.Context()) {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -18,7 +18,7 @@ func TestAuthTimingFloorAcrossValidAndInvalidTokens(t *testing.T) {
 	}))
 	latencies := map[string][]time.Duration{"valid": make([]time.Duration, 0, 200), "invalid": make([]time.Duration, 0, 200)}
 	for i := 0; i < 400; i++ {
-		outcome, token := "valid", "timing-secret"
+		outcome, token := "valid", "adm_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
 		if i%2 == 1 {
 			outcome, token = "invalid", "wrong-secret"
 		}
@@ -54,11 +54,11 @@ func TestAuthTimingFloorAcrossValidAndInvalidTokens(t *testing.T) {
 }
 
 func TestAuthTimingFloorSkipsRateLimitedResponse(t *testing.T) {
-	handler := (&deps{operatorTok: "timing-secret"}).authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := (&deps{operatorTok: "adm_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"}).authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/server/auth/check", nil)
-	req.Header.Set("Authorization", "Bearer timing-secret")
+	req.Header.Set("Authorization", "Bearer adm_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG")
 	start := time.Now()
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -71,7 +71,7 @@ func TestAuthTimingFloorSkipsRateLimitedResponse(t *testing.T) {
 }
 
 func TestAuthTimingFloorCoversMissingTokenUnauthorizedResponse(t *testing.T) {
-	handler := (&deps{operatorTok: "timing-secret"}).authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := (&deps{operatorTok: "adm_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"}).authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/server/auth/check", nil)

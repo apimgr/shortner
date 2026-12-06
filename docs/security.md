@@ -241,14 +241,11 @@ to CSRF. Individual paths can be exempted with
 The `secure` attribute defaults to `auto`, which sets the flag when the
 request arrives over HTTPS.
 
-State-changing HTML forms carry an HMAC-signed `submit_id` bound to that
-CSRF session. The server records the request and its encrypted response in
-the database, so a repeated submission replays the original response even
-after a restart. IDs are valid for 24 hours and are removed by the
-`token_cleanup` scheduler task. Expired forms are returned to the page with
-a notice; a request already being processed waits for its result and returns
-`409` if it is still running after the request timeout. Contact review and
-edit steps that commit no state do not use an ID.
+The server briefly guards duplicate form submissions in memory. Requests are
+matched by caller identity, method, path, and body; a duplicate that arrives
+while the first request runs receives the same response. Completed keys are
+dropped after five seconds, so retries after that window run normally and no
+submission state persists across restarts.
 
 ## IP Blocking and Abuse Detection
 

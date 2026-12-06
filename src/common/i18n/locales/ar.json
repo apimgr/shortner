@@ -192,7 +192,10 @@
     "next_retry": "إعادة المحاولة التالية",
     "status_value": "الحالة: {value}",
     "restart_required": "إعادة التشغيل مطلوبة",
-    "shutting_down": "جارٍ إيقاف التشغيل"
+    "shutting_down": "جارٍ إيقاف التشغيل",
+    "degraded_reasons": "أسباب التدهور",
+    "reason_server_token_invalid": "رمز المشغّل غير صالح؛ مصادقة المشغّل غير متاحة.",
+    "reason_secrets_unreadable": "تعذّرت قراءة ملف الأسرار؛ الأسرار المُعدّة غير متاحة."
   },
   "status_values": {
     "online": "متصل",

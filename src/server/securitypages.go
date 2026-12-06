@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/hex"
 	"errors"
 	"html/template"
 	"net/http"
@@ -104,8 +105,10 @@ type securityThanksEntry struct {
 }
 
 type securityThanksPageData struct {
-	Base   PageData
-	Thanks []securityThanksEntry
+	Base       PageData
+	Thanks     []securityThanksEntry
+	Submitted  bool
+	TrackingID string
 }
 
 // securityThanksHandler renders the acknowledgments page. Entries are
@@ -121,6 +124,15 @@ func (fd *frontendDeps) securityThanksHandler(w http.ResponseWriter, r *http.Req
 	data := securityThanksPageData{
 		Base:   fd.newPageData(r, requestCSRFToken(r, fd.cfg), t(r, "security.acknowledgments_title"), fd.cfg.Server.Branding.Description),
 		Thanks: entries,
+	}
+	if r.URL.Query().Get("submitted") == "1" {
+		trackingID := r.URL.Query().Get("tracking_id")
+		if len(trackingID) == len("sec_")+16 && strings.HasPrefix(trackingID, "sec_") {
+			if _, err := hex.DecodeString(strings.TrimPrefix(trackingID, "sec_")); err == nil {
+				data.Submitted = true
+				data.TrackingID = trackingID
+			}
+		}
 	}
 	_ = renderPage(w, http.StatusOK, "security_thanks", data)
 }

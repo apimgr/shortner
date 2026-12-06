@@ -434,6 +434,41 @@ func TestHealthHandlerText(t *testing.T) {
 	}
 }
 
+func TestDegradedReasonsAppearInEveryHealthFormat(t *testing.T) {
+	h := testHealthDeps(t, openTestDB(t))
+	h.degradedReasons = []string{"server_token_invalid", "secrets_unreadable"}
+
+	response := h.buildHealthResponse(context.Background())
+	if response.Status != "degraded" || strings.Join(response.DegradedReasons, ",") != "server_token_invalid,secrets_unreadable" {
+		t.Fatalf("health status/reasons = %q/%v", response.Status, response.DegradedReasons)
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := decoded["degraded_reasons"].([]any); !ok || len(got) != 2 {
+		t.Fatalf("JSON degraded_reasons = %#v", decoded["degraded_reasons"])
+	}
+	for name, body := range map[string]string{
+		"plain text": formatHealthText(response),
+		"HTML text":  formatHealthFrontendText(response),
+	} {
+		if !strings.Contains(body, "server_token_invalid") && name == "plain text" {
+			t.Errorf("%s missing machine reason", name)
+		}
+		if !strings.Contains(body, "Operator token is invalid") && name == "HTML text" {
+			t.Errorf("%s missing human reason", name)
+		}
+		if !strings.Contains(body, "Secrets file is unreadable") && name == "HTML text" {
+			t.Errorf("%s missing secrets reason", name)
+		}
+	}
+}
+
 // TestFormatHealthTextCanonicalOrder locks the flattened text output to the
 // canonical field order of AI.md PART 13 "Plain Text (Accept: text/plain)".
 func TestFormatHealthTextCanonicalOrder(t *testing.T) {

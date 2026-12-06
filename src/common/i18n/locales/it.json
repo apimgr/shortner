@@ -192,7 +192,10 @@
     "next_retry": "Prossimo tentativo",
     "status_value": "Stato: {value}",
     "restart_required": "Riavvio richiesto",
-    "shutting_down": "Arresto in corso"
+    "shutting_down": "Arresto in corso",
+    "degraded_reasons": "Motivi del degrado",
+    "reason_server_token_invalid": "Il token operatore non è valido; l’autenticazione operatore non è disponibile.",
+    "reason_secrets_unreadable": "Il file dei segreti non è leggibile; i segreti configurati non sono disponibili."
   },
   "status_values": {
     "online": "In linea",

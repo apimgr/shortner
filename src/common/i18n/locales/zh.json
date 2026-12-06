@@ -192,7 +192,10 @@
     "status_value": "状态：{value}",
     "geoip_active": "已启用",
     "restart_required": "需要重启",
-    "shutting_down": "正在关闭"
+    "shutting_down": "正在关闭",
+    "degraded_reasons": "降级原因",
+    "reason_server_token_invalid": "操作员令牌无效；操作员身份验证不可用。",
+    "reason_secrets_unreadable": "密钥文件无法读取；配置的密钥不可用。"
   },
   "status_values": {
     "online": "在线",

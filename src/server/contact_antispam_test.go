@@ -113,6 +113,22 @@ func TestContactShapeValidation(t *testing.T) {
 	}
 }
 
+func TestContactShapeValidation_APIRejectsBrowserCSRFField(t *testing.T) {
+	values := url.Values{
+		"name": {"Ada"}, "email": {"ada@example.com"}, "subject": {"Hello"},
+		"message": {"Message"}, "form_token": {"token"}, "captcha_id": {"id"},
+		"type": {"abuse"}, "reported_url": {"https://example.test/short"}, "reason": {"terms_violation"},
+		"captcha_answer": {"12"}, "website": {""},
+	}
+	if reason, ok := contactShapeValid(values, false, false); !ok {
+		t.Fatalf("valid browser form rejected: %s", reason)
+	}
+	values.Set("csrf_token", "browser-token")
+	if reason, ok := contactShapeValid(values, false, true); ok || reason != "shape" {
+		t.Fatalf("API form with browser CSRF field = (%q,%v), want (shape,false)", reason, ok)
+	}
+}
+
 func cloneURLValues(values url.Values) url.Values {
 	clone := make(url.Values, len(values))
 	for key, entries := range values {

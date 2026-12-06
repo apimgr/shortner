@@ -57,6 +57,23 @@ func (s *Server) applyReloadedConfig(loaded *config.Config) {
 	if loaded == nil {
 		return
 	}
+	if loaded.SecretsUnreadable() {
+		if s.healthDeps != nil {
+			s.healthDeps.setDegradedReason("secrets_unreadable", true)
+		}
+		return
+	}
+	if s.healthDeps != nil {
+		s.healthDeps.setDegradedReason("secrets_unreadable", false)
+		s.healthDeps.setDegradedReason("server_token_invalid", loaded.ServerTokenInvalid())
+	}
+	if s.runtimeDeps != nil {
+		if loaded.ServerTokenInvalid() {
+			s.runtimeDeps.setOperatorToken("")
+		} else {
+			s.runtimeDeps.setOperatorToken(loaded.Server.Token)
+		}
+	}
 	previous := s.brandingState.load(nil)
 	var previousConfig *config.Config
 	if previous != nil {

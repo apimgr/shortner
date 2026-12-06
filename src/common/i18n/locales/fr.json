@@ -192,7 +192,10 @@
     "next_retry": "Prochaine tentative",
     "status_value": "État : {value}",
     "restart_required": "Redémarrage requis",
-    "shutting_down": "Arrêt en cours"
+    "shutting_down": "Arrêt en cours",
+    "degraded_reasons": "Causes de dégradation",
+    "reason_server_token_invalid": "Le jeton opérateur est invalide ; l’authentification opérateur est indisponible.",
+    "reason_secrets_unreadable": "Le fichier de secrets est illisible ; les secrets configurés sont indisponibles."
   },
   "status_values": {
     "online": "En ligne",

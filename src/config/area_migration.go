@@ -558,10 +558,21 @@ func yamlMapEntry(mapping *yaml.Node, key string) *yaml.Node {
 // MigrateSecretsFiles moves supported credentials from server.yml and drop-ins
 // into secrets.yml before the merged config is loaded.
 func MigrateSecretsFiles(path string) error {
+	dir := filepath.Dir(path)
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	existingSecrets, secretsErr := os.ReadFile(secretsPath)
+	secretsExist := secretsErr == nil
+	if secretsErr != nil && !os.IsNotExist(secretsErr) {
+		return fmt.Errorf("config: read secrets.yml before credential migration: %w", secretsErr)
+	}
+	if secretsExist {
+		if _, err := parseConfigDocument(existingSecrets); err != nil {
+			return fmt.Errorf("config: parse secrets.yml before credential migration: %w", err)
+		}
+	}
 	if err := removeLegacyLokiMetricsConfig(path); err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
 	files := []string{path}
 	dropDir := configDropInDirectory(dir)
 	entries, err := os.ReadDir(dropDir)
@@ -601,15 +612,12 @@ func MigrateSecretsFiles(path string) error {
 	if len(sources) == 0 {
 		return nil
 	}
-	secretsPath := filepath.Join(dir, "secrets.yml")
-	if existing, readErr := os.ReadFile(secretsPath); readErr == nil {
-		doc, parseErr := parseConfigDocument(existing)
+	if secretsExist {
+		doc, parseErr := parseConfigDocument(existingSecrets)
 		if parseErr != nil {
 			return fmt.Errorf("config: parse secrets.yml: %w", parseErr)
 		}
 		mergeYAMLNode(extracted, doc.Content[0])
-	} else if !os.IsNotExist(readErr) {
-		return readErr
 	}
 	secretBytes, err := encodeYAML(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{extracted}})
 	if err != nil {

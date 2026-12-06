@@ -19,7 +19,7 @@ func TestTorControlRoutesLoopbackOnlyAndInternal(t *testing.T) {
 	dirs := tor.Dirs{Config: t.TempDir(), Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), config.DefaultTor(), dirs, nil, nil)
 	cfg := config.Default("/db")
-	cfg.Server.Token = "adm_test-token"
+	cfg.Server.Token = "adm_CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
 	router := chi.NewRouter()
 	registerTorControlRoutes(router, manager, newBrandingStateStore(cfg), dirs)
 
@@ -55,7 +55,7 @@ func TestTorControlRoutesRejectMethodMismatchAndUnknownJSON(t *testing.T) {
 	dirs := tor.Dirs{Config: t.TempDir(), Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), config.DefaultTor(), dirs, nil, nil)
 	cfg := config.Default("/db")
-	cfg.Server.Token = "adm_test-token"
+	cfg.Server.Token = "adm_CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
 	router := chi.NewRouter()
 	registerTorControlRoutes(router, manager, newBrandingStateStore(cfg), dirs)
 
@@ -85,7 +85,7 @@ func TestTorControlValidationIncludesWinningConfigLocation(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("server:\n  tor:\n    max_circuits: 10\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(configDir, "secrets.yml"), []byte("server:\n  token: adm_test-token\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "secrets.yml"), []byte("server:\n  token: adm_CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dbPath := filepath.Join(configDir, "server.db")
@@ -93,7 +93,7 @@ func TestTorControlValidationIncludesWinningConfigLocation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.Load() error = %v", err)
 	}
-	cfg.Server.Token = "adm_test-token"
+	cfg.Server.Token = "adm_CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
 	dirs := tor.Dirs{Config: configDir, Data: t.TempDir(), Log: t.TempDir()}
 	manager := tor.NewManager(context.Background(), cfg.Server.Tor, dirs, nil, nil)
 	state := newBrandingStateStore(cfg)

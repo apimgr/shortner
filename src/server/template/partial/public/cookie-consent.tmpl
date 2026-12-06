@@ -8,11 +8,13 @@
 </span>
 <div class="cookie-buttons">
 <form method="POST" action="{{path "/server/consent"}}">
+
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="choice" value="decline">
 <button type="submit" class="btn btn-secondary btn-sm">{{.Base.ConsentDeclineLabel}}</button>
 </form>
 <form method="POST" action="{{path "/server/consent"}}">
+
 <input type="hidden" name="csrf_token" value="{{.Base.CSRFToken}}">
 <input type="hidden" name="choice" value="accept">
 <button type="submit" class="btn btn-primary btn-sm">{{.Base.ConsentAcceptLabel}}</button>

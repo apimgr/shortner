@@ -192,7 +192,10 @@
     "next_retry": "Next retry",
     "status_value": "Status: {value}",
     "restart_required": "Restart required",
-    "shutting_down": "Shutting down"
+    "shutting_down": "Shutting down",
+    "degraded_reasons": "Degraded reasons",
+    "reason_server_token_invalid": "Operator token is invalid; operator authentication is unavailable.",
+    "reason_secrets_unreadable": "Secrets file is unreadable; configured secrets are unavailable."
   },
   "status_values": {
     "online": "Online",

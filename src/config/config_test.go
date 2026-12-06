@@ -1204,12 +1204,12 @@ func TestEnsureToken(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects nonempty malformed token without replacing it", func(t *testing.T) {
+	t.Run("preserves nonempty malformed token and marks it invalid", func(t *testing.T) {
 		cfg := Default("/db")
 		cfg.Server.Token = "legacy-token"
 		generated, err := EnsureToken(cfg)
-		if err == nil || generated || cfg.Server.Token != "legacy-token" {
-			t.Fatalf("EnsureToken() = (%v, %v), token unchanged=%t; want a redacted format error without replacement", generated, err, cfg.Server.Token == "legacy-token")
+		if err != nil || generated || cfg.Server.Token != "legacy-token" || !cfg.ServerTokenInvalid() {
+			t.Fatalf("EnsureToken() = (%v, %v), token unchanged=%t, invalid=%t; want preserved malformed token without error", generated, err, cfg.Server.Token == "legacy-token", cfg.ServerTokenInvalid())
 		}
 	})
 
@@ -1226,6 +1226,36 @@ func TestEnsureToken(t *testing.T) {
 			t.Errorf("expected unique tokens, both = %q", a.Server.Token)
 		}
 	})
+}
+
+func TestLoadMalformedSecretsFileFailsClosedWithoutReplacingIt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	if err := os.WriteFile(path, []byte("server:\n  port: 8090\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secrets := []byte("server:\n  token: [unterminated\n")
+	if err := os.WriteFile(secretsPath, secrets, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path, filepath.Join(dir, "server.db"))
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.SecretsUnreadable() || cfg.Server.Token != "" {
+		t.Fatalf("Load() unreadable=%t token=%q; want unavailable secrets and no generated token", cfg.SecretsUnreadable(), cfg.Server.Token)
+	}
+	if generated, err := EnsureToken(cfg); err != nil || generated || cfg.Server.Token != "" {
+		t.Fatalf("EnsureToken() = (%t, %v), token=%q; want no generation", generated, err, cfg.Server.Token)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	stored, err := os.ReadFile(secretsPath)
+	if err != nil || string(stored) != string(secrets) {
+		t.Fatalf("secrets.yml was changed: contents=%q error=%v", stored, err)
+	}
 }
 
 func TestEnsureMetricsTokensAndSaveSecrets(t *testing.T) {
@@ -1346,6 +1376,59 @@ func TestMigrateSecretsFilesPreservesLokiStatusTokenAsSecret(t *testing.T) {
 	}
 	if !strings.Contains(string(secretData), "old-secret-token") || strings.Contains(string(secretData), "obsolete-token") {
 		t.Fatal("Loki status service token was not preserved in secrets.yml")
+	}
+}
+
+func TestMalformedSecretsFileLeavesNoCredentialsFromServerConfigAvailable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	serverConfig := "server:\n  database:\n    driver: libsql\n    url: libsql://alice:db-secret@db.example/app\n  cache:\n    url: redis://cache-user:cache-secret@cache.example:6379/0\n  pages:\n    contact:\n      captcha_secret_key: captcha-secret\n  contact:\n    admin:\n      webhooks:\n        notify_url: https://hooks.example/webhook-secret\n"
+	if err := os.WriteFile(path, []byte(serverConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), []byte("server: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path, "")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.SecretsUnreadable() {
+		t.Fatal("malformed secrets file was not reported")
+	}
+	if cfg.Server.Database.URL != "" || cfg.Server.Cache.URL != "" || cfg.Server.Pages.Contact.CaptchaSecretKey != "" || len(cfg.Server.Contact.Admin.Webhooks) != 0 {
+		t.Fatalf("credentials remained available after secrets parse failure: database=%q cache=%q captcha=%q webhooks=%v", cfg.Server.Database.URL, cfg.Server.Cache.URL, cfg.Server.Pages.Contact.CaptchaSecretKey, cfg.Server.Contact.Admin.Webhooks)
+	}
+}
+
+func TestMigrateSecretsFilesDoesNotRewriteConfigWhenSecretsFileIsMalformed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.yml")
+	original := []byte("server:\n  metrics:\n    loki:\n      max_entries: 1000\n      max_age: 1h\n")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	malformed := []byte("server: [")
+	if err := os.WriteFile(secretsPath, malformed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateSecretsFiles(path); err == nil {
+		t.Fatal("MigrateSecretsFiles() succeeded with a malformed secrets file")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(original) {
+		t.Fatalf("server.yml changed while secrets.yml was malformed: %s", got)
+	}
+	got, err = os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(malformed) {
+		t.Fatalf("secrets.yml changed while malformed: %s", got)
 	}
 }
 

@@ -161,13 +161,14 @@ type frontendDeps struct {
 	configDir             string
 	// notifier sends the AI.md PART 17 email events the frontend raises.
 	// Nil-safe: every notify.Notifier method is inert on a nil receiver.
-	notifier   *notify.Notifier
-	metrics    *metrics.Metrics
-	antispam   atomic.Pointer[config.ContactAntispam]
-	store      *db.Store
-	branding   *brandingStateStore
-	routes     *routecontract.Registry
-	routeMatch func(string) (string, map[string]string, bool)
+	notifier      *notify.Notifier
+	metrics       *metrics.Metrics
+	antispam      atomic.Pointer[config.ContactAntispam]
+	store         *db.Store
+	branding      *brandingStateStore
+	operatorToken func() string
+	routes        *routecontract.Registry
+	routeMatch    func(string) (string, map[string]string, bool)
 }
 
 func (fd *frontendDeps) contactAntispam() config.ContactAntispam {

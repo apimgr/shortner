@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash"
+	"io"
 	"net"
 	"net/http"
 	"path"
@@ -26,6 +27,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,6 +59,7 @@ type deps struct {
 	remoteLogs      *remotelog.RemoteLogs
 	accessLogFormat string
 	operatorTok     string
+	operatorTokenMu sync.RWMutex
 	tokenKey        []byte
 	secretKeys      *security.SecretKeyring
 	cors            config.CORS
@@ -86,6 +89,18 @@ type deps struct {
 	// i18n is the operator's `server.i18n` block, used by
 	// languageMiddleware to resolve every request's language.
 	i18n config.I18N
+}
+
+func (d *deps) operatorToken() string {
+	d.operatorTokenMu.RLock()
+	defer d.operatorTokenMu.RUnlock()
+	return d.operatorTok
+}
+
+func (d *deps) setOperatorToken(token string) {
+	d.operatorTokenMu.Lock()
+	d.operatorTok = token
+	d.operatorTokenMu.Unlock()
 }
 
 const csrfCookieName = "csrf_token"
@@ -335,6 +350,16 @@ func (d *deps) csrfMiddleware(next http.Handler) http.Handler {
 			d.logCSRFFailure(r, "missing cookie")
 			sendError(w, r, apperr.New(apperr.CodeCSRFFailed))
 			return
+		}
+		if stateChangingFormPost(r) {
+			body, readErr := io.ReadAll(r.Body)
+			if readErr != nil {
+				sendError(w, r, requestBodyDecodeError(readErr))
+				return
+			}
+			bodyHash := sha256.Sum256(body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r = r.WithContext(context.WithValue(r.Context(), formSubmissionBodyHashContextKey{}, bodyHash))
 		}
 
 		submitted := r.Header.Get(csrfHeaderName)
@@ -625,7 +650,7 @@ func (d *deps) rateLimitIdentities(ctx context.Context, ip, raw string) (identit
 	if raw == "" {
 		return identity, ownerIdentity, false
 	}
-	if strings.HasPrefix(raw, "adm_") && security.CompareServerToken(raw, d.operatorTok) {
+	if strings.HasPrefix(raw, "adm_") && security.CompareServerToken(raw, d.operatorToken()) {
 		identity = "token:" + security.HashToken(raw)
 		return identity, identity, false
 	}
@@ -735,7 +760,7 @@ func (d *deps) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		token := ExtractToken(r)
-		isOperator := security.CompareServerToken(token, d.operatorTok)
+		isOperator := security.CompareServerToken(token, d.operatorToken())
 		var ownerToken *db.APIToken
 		if token != "" && !isOperator && d.sqlDB != nil {
 			if requestWasHEAD(r) {

@@ -543,6 +543,9 @@ func DefaultLLMs() LLMs {
 // on first run)". Returns true when a new key was generated so the caller
 // knows the config needs saving.
 func EnsureEncryptionKey(cfg *Config) (bool, error) {
+	if cfg.secretsUnreadable {
+		return false, nil
+	}
 	if cfg.Server.Security.EncryptionKey != "" {
 		if cfg.Server.Security.EncryptionKeyVersion == 0 {
 			cfg.Server.Security.EncryptionKeyVersion = 1

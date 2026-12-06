@@ -22,6 +22,7 @@ import (
 	"github.com/apimgr/shortner/src/config"
 	"github.com/apimgr/shortner/src/fqdn"
 	"github.com/apimgr/shortner/src/paths"
+	"github.com/apimgr/shortner/src/security"
 )
 
 var cliBinaryName = regexp.MustCompile(`^shortner-cli-(linux|darwin|windows|freebsd)-(amd64|arm64)(\.exe)?$`)
@@ -46,6 +47,7 @@ type cliAutodiscoverDocument struct {
 
 type cliUpdateDeps struct {
 	cfg               *config.Config
+	operatorToken     func() string
 	version           string
 	binaryDir         string
 	tor               TorReporter
@@ -233,7 +235,11 @@ func (d *cliUpdateDeps) binaryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.cfg != nil && d.cfg.CLI.BinaryDownload.RequireAuth {
 		provided := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-		if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(d.cfg.Server.Token)) != 1 {
+		expected := d.cfg.Server.Token
+		if d.operatorToken != nil {
+			expected = d.operatorToken()
+		}
+		if !security.CompareServerToken(provided, expected) {
 			d.auditRejectedCLIToken(r, provided)
 			http.Error(w, t(r, "errors.unauthorized"), http.StatusUnauthorized)
 			return

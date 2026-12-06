@@ -31,13 +31,14 @@
 </div>
 {{else}}
 <form method="POST" action="{{path "/"}}">
+
 <input type="hidden" name="csrf_token" value="{{$.Base.CSRFToken}}">
 {{if $.Error}}<p class="form-group-error" role="alert">{{$.Error}}</p>{{end}}
 {{if $.OwnerTokenMasked}}
 <div class="form-group"><span class="form-group-label">{{t $.Base.Lang "home.owner_token_label"}}</span><span class="copy-value api-token">{{$.OwnerTokenMasked}}</span><span class="status status-ok">{{t $.Base.Lang "token_page.saved_in_browser"}}</span><a href="{{path "/server/preferences/tokens"}}">{{t $.Base.Lang "header.manage_tokens"}}</a></div>
 {{else}}<p class="form-group-help">{{t $.Base.Lang "home.token_created_note"}}</p>{{end}}
 <div class="form-group"><label for="url">{{t $.Base.Lang "home.url_label"}} <span class="text-muted">{{t $.Base.Lang "form.required_field"}}</span></label><input type="url" id="url" name="url" required aria-required="true" placeholder="{{t $.Base.Lang "home.url_placeholder"}}" value="{{$.Destination}}" class="input" aria-describedby="url-help"><p id="url-help" class="form-group-help">{{t $.Base.Lang "home.url_hint"}}</p></div>
-<div class="form-group"><label for="slug">{{t $.Base.Lang "home.slug_label"}}</label><input type="text" id="slug" name="slug" pattern="[A-Za-z0-9-]{3,20}" minlength="3" maxlength="20" placeholder="{{t $.Base.Lang "home.slug_placeholder"}}" value="{{$.CustomSlug}}" class="input" aria-describedby="slug-help"><p id="slug-help" class="form-group-help">{{t $.Base.Lang "home.slug_hint"}}</p></div>
+<div class="form-group"><label for="slug">{{t $.Base.Lang "home.slug_label"}}</label><input type="text" id="slug" name="slug" pattern="[A-Za-z0-9\-]{3,20}" minlength="3" maxlength="20" placeholder="{{t $.Base.Lang "home.slug_placeholder"}}" value="{{$.CustomSlug}}" class="input" aria-describedby="slug-help"><p id="slug-help" class="form-group-help">{{t $.Base.Lang "home.slug_hint"}}</p></div>
 <button type="submit" class="btn btn-primary">{{t $.Base.Lang "home.submit"}}</button>
 </form>
 {{end}}

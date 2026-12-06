@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
@@ -81,18 +82,22 @@ func TestTier2NoJavaScript(t *testing.T) {
 func TestTier2NativeCreateResolveAndStats(t *testing.T) {
 	ctx, _ := browserContext(t)
 	var html string
-	err := chromedp.Run(ctx,
+	actionCtx, cancelAction := context.WithTimeout(ctx, 30*time.Second)
+	err := chromedp.Run(actionCtx,
 		emulation.SetScriptExecutionDisabled(true),
 		chromedp.Navigate(browserBaseURL+"/"),
 		chromedp.WaitVisible(`input[name="url"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="url"]`, "https://example.com/tier2-feature", chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="slug"]`, "tier2feature", chromedp.ByQuery),
-		chromedp.Click(`form[data-action="create-link-form"] button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(`form[action="/"] button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`#home-success-title`, chromedp.ByQuery),
 		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
 	)
+	cancelAction()
 	if err != nil {
-		t.Fatalf("creating a custom link without JavaScript: %v", err)
+		_ = chromedp.Run(ctx, chromedp.OuterHTML("html", &html, chromedp.ByQuery))
+		saveArtifacts(t, "tier2-create-timeout", html, nil)
+		t.Fatalf("creating a custom link without JavaScript within 30 seconds: %v", err)
 	}
 	if !strings.Contains(html, "tier2feature") || !strings.Contains(html, "Success!") {
 		saveArtifacts(t, "tier2-create", html, nil)
@@ -131,7 +136,7 @@ func TestTier2ServerRenderedSlugErrors(t *testing.T) {
 		chromedp.WaitVisible(`input[name="url"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="url"]`, "https://example.com/rejected", chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="slug"]`, "server", chromedp.ByQuery),
-		chromedp.Click(`form[data-action="create-link-form"] button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(`form[action="/"] button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`[role="alert"]`, chromedp.ByQuery),
 		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
 	)

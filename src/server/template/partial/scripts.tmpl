@@ -1,2 +1,2 @@
-{{define "scripts"}}<script src="{{asset "/static/js/app.js" .Base.AssetStamp}}" defer></script>
+{{define "scripts"}}<script data-loading-label="{{t .Base.Lang "common.loading"}}" src="{{asset "/static/js/app.js" .Base.AssetStamp}}" defer></script>
 {{end}}

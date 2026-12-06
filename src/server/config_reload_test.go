@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -86,6 +87,58 @@ func TestApplyReloadedConfigUpdatesLiveRateLimitAndRequestLimits(t *testing.T) {
 	}
 	if got := state.load(nil).Config.Server.RateLimit.Read.Requests; got != 1 {
 		t.Fatalf("runtime config read limit = %d, want 1", got)
+	}
+}
+
+func TestApplyReloadedConfigKeepsLastGoodSecretsUntilRepair(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "server.yml")
+	if err := os.WriteFile(configPath, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secretsPath := filepath.Join(dir, "secrets.yml")
+	brokenSecrets := []byte("server:\n  token: [broken\n")
+	if err := os.WriteFile(secretsPath, brokenSecrets, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lastGood := config.Default("/db")
+	lastGood.Server.Token = "adm_" + strings.Repeat("A", 32)
+	state := newBrandingStateStore(lastGood)
+	health := &healthDeps{degradedReasons: []string{"server_token_invalid"}}
+	server := &Server{brandingState: state, healthDeps: health, runtimeDeps: &deps{operatorTok: lastGood.Server.Token}}
+
+	broken, err := config.Load(configPath, "/db")
+	if err != nil {
+		t.Fatalf("Load() with malformed secrets error = %v", err)
+	}
+	server.applyReloadedConfig(broken)
+	if got := state.load(nil).Config.Server.Token; got != lastGood.Server.Token {
+		t.Fatalf("active token = %q, want last good credential retained", got)
+	}
+	if got := server.runtimeDeps.operatorToken(); got != lastGood.Server.Token {
+		t.Fatalf("operator token = %q, want last good credential retained", got)
+	}
+	if got := strings.Join(health.degradedReasonSnapshot(), ","); got != "server_token_invalid,secrets_unreadable" {
+		t.Fatalf("health degraded reasons = %q", got)
+	}
+
+	fixedSecrets := []byte("server:\n  token: adm_" + strings.Repeat("B", 32) + "\n")
+	if err := os.WriteFile(secretsPath, fixedSecrets, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := config.Load(configPath, "/db")
+	if err != nil {
+		t.Fatalf("Load() after secrets repair error = %v", err)
+	}
+	server.applyReloadedConfig(repaired)
+	if got := state.load(nil).Config.Server.Token; got != "adm_"+strings.Repeat("B", 32) {
+		t.Fatalf("repaired token = %q", got)
+	}
+	if got := server.runtimeDeps.operatorToken(); got != "adm_"+strings.Repeat("B", 32) {
+		t.Fatalf("runtime operator token = %q", got)
+	}
+	if got := strings.Join(health.degradedReasonSnapshot(), ","); got != "" {
+		t.Fatalf("health degraded reasons after repair = %q", got)
 	}
 }
 

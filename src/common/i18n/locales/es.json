@@ -192,7 +192,10 @@
     "next_retry": "Próximo reintento",
     "status_value": "Estado: {value}",
     "restart_required": "Se requiere reiniciar",
-    "shutting_down": "Apagando"
+    "shutting_down": "Apagando",
+    "degraded_reasons": "Motivos de degradación",
+    "reason_server_token_invalid": "El token de operador no es válido; la autenticación de operador no está disponible.",
+    "reason_secrets_unreadable": "El archivo de secretos no se puede leer; los secretos configurados no están disponibles."
   },
   "status_values": {
     "online": "En línea",

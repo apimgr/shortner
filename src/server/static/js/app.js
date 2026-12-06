@@ -8,6 +8,61 @@
 
   var recoveryKey = "shortner_recovered";
 
+  function setFormBusy(form, busy) {
+    Array.from(form.elements).filter(function (element) { return element.type === "submit"; }).forEach(function (button) {
+      if (busy) {
+        if (button.dataset.idleMarkup === undefined && button.tagName !== "INPUT") {
+          button.dataset.idleMarkup = button.innerHTML;
+        }
+        if (button.dataset.idleValue === undefined && button.tagName === "INPUT") {
+          button.dataset.idleValue = button.value;
+        }
+        var loadingScript = document.querySelector("script[data-loading-label]");
+        var loadingText = button.dataset.loadingText || (loadingScript && loadingScript.dataset.loadingLabel) || "Loading...";
+        button.dataset.loadingText = loadingText;
+        var width = button.getBoundingClientRect().width;
+        if (width > 0) button.style.minWidth = Math.ceil(width) + "px";
+        button.setAttribute("aria-busy", "true");
+        button.setAttribute("aria-disabled", "true");
+        if (button.tagName === "INPUT") button.value = loadingText;
+        else button.textContent = loadingText;
+      } else {
+        button.removeAttribute("aria-busy");
+        button.removeAttribute("aria-disabled");
+        if (button.tagName === "INPUT" && button.dataset.idleValue !== undefined) {
+          button.value = button.dataset.idleValue;
+          delete button.dataset.idleValue;
+        } else if (button.dataset.idleMarkup !== undefined) {
+          button.innerHTML = button.dataset.idleMarkup;
+          delete button.dataset.idleMarkup;
+        }
+        button.style.minWidth = "";
+      }
+    });
+    if (busy) form.dataset.submitting = "true";
+    else delete form.dataset.submitting;
+  }
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.method === "dialog") return;
+    if (form.dataset.submitting) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    setFormBusy(form, true);
+  }, true);
+
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) {
+      document.querySelectorAll("form[data-submitting]").forEach(function (form) {
+        setFormBusy(form, false);
+      });
+    }
+  });
+
   function cacheOfflineStrings() {
     var element = document.getElementById("offline-strings");
     if (!element || !window.caches || typeof window.Response !== "function") return;
@@ -482,10 +537,12 @@
         applyTheme(target);
       }).catch(function () {
         HTMLFormElement.prototype.submit.call(form);
+      }).finally(function () {
+        setFormBusy(form, false);
       });
     });
     updateThemeToggle(currentThemeClass(document.documentElement));
-  }
+  });
 
   function openDialog(id) {
     var dialog = document.getElementById(id);

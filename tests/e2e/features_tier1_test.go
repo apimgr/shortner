@@ -352,8 +352,10 @@ func postFormWithCookie(t *testing.T, client *http.Client, path string, values u
 // duplicate vanity slugs fail as complete server-rendered form responses.
 func TestTier1SlugValidationErrors(t *testing.T) {
 	client := newClient(t)
+	attempt := 0
 	create := func(slug string) *http.Response {
 		t.Helper()
+		attempt++
 		_, html := get(t, client, "/")
 		csrf := csrfPattern.FindStringSubmatch(html)
 		if csrf == nil {
@@ -361,7 +363,7 @@ func TestTier1SlugValidationErrors(t *testing.T) {
 		}
 		return postForm(t, client, "/", url.Values{
 			"csrf_token": {csrf[1]},
-			"url":        {"https://example.com/validation"},
+			"url":        {fmt.Sprintf("https://example.com/validation?attempt=%d", attempt)},
 			"slug":       {slug},
 		})
 	}

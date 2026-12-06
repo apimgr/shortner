@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -221,7 +222,8 @@ func browserContext(t *testing.T) (context.Context, *consoleErrors) {
 	if err := chromedp.Run(timeoutCtx, network.Enable()); err != nil {
 		errs.add("enable network monitoring: " + err.Error())
 	}
-	if err := chromedp.Run(timeoutCtx, network.SetCookie("cookie_consent", "eyJlc3NlbnRpYWwiOnRydWUsInByZWZlcmVuY2VzIjp0cnVlLCJhbmFseXRpY3MiOmZhbHNlfQ").WithDomain(envOr("E2E_SELF_HOST", "127.0.0.1")).WithPath("/")); err != nil {
+	consent := url.QueryEscape(`{"essential":true,"preferences":true,"analytics":false}`)
+	if err := chromedp.Run(timeoutCtx, network.SetCookie("cookie_consent", consent).WithDomain(envOr("E2E_SELF_HOST", "127.0.0.1")).WithPath("/")); err != nil {
 		errs.add("set test consent cookie: " + err.Error())
 	}
 	return timeoutCtx, errs

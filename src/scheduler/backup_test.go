@@ -250,6 +250,7 @@ func TestBackupDailyTaskEncrypted(t *testing.T) {
 func TestBackupDailyTaskAppliesRetention(t *testing.T) {
 	rec := &recorder{}
 	deps := newBackupDeps(t, rec)
+	deps.Cfg.Retention.KeepWeekly = 0
 
 	// A stale full from an earlier day that the default max_backups=1
 	// policy must sweep away.
@@ -262,7 +263,9 @@ func TestBackupDailyTaskAppliesRetention(t *testing.T) {
 		t.Fatalf("backup_daily: %v", err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Errorf("stale backup survived retention: %v", err)
+		files, listErr := backup.List(deps.Dir, deps.Prefix)
+		_, plannedRemoval := backup.Plan(files, deps.Policy(backup.DiskStatus{TotalBytes: 1_000_000}))
+		t.Errorf("stale backup survived retention: %v; files=%+v planned_removal=%+v list_error=%v", err, files, plannedRemoval, listErr)
 	}
 	if !rec.has(backup.EventRetentionCleanup) {
 		t.Errorf("audit events = %v, want backup.retention_cleanup", rec.events())

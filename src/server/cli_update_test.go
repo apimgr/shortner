@@ -181,11 +181,11 @@ func TestCLIBinaryHandlerAuditsRejectedCLIAuthWithoutLoggingToken(t *testing.T) 
 	})
 	cfg := config.Default("")
 	cfg.CLI.BinaryDownload.RequireAuth = true
-	cfg.Server.Token = "adm_expected-secret"
+	cfg.Server.Token = "adm_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
 	router := chi.NewRouter()
 	router.Handle("/cli/binaries/{name}", http.HandlerFunc((&cliUpdateDeps{cfg: cfg, audit: audit}).binaryHandler))
 	request := httptest.NewRequest(http.MethodGet, "/cli/binaries/shortner-cli-linux-amd64", nil)
-	request.Header.Set("Authorization", "Bearer adm_rejected-secret")
+	request.Header.Set("Authorization", "Bearer adm_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE")
 	request.Header.Set("User-Agent", "shortner-cli/1.2.3")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, request)
@@ -197,7 +197,7 @@ func TestCLIBinaryHandlerAuditsRejectedCLIAuthWithoutLoggingToken(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "adm_rejected-secret") {
+	if strings.Contains(string(data), "adm_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE") {
 		t.Fatalf("audit log contains raw token: %s", data)
 	}
 	var entry map[string]any
@@ -208,7 +208,7 @@ func TestCLIBinaryHandlerAuditsRejectedCLIAuthWithoutLoggingToken(t *testing.T) 
 		t.Fatalf("audit entry = %v", entry)
 	}
 	details, ok := entry["details"].(map[string]any)
-	if !ok || details["token_prefix"] != "adm_reje..." {
+	if !ok || details["token_prefix"] != "adm_EEEE..." {
 		t.Fatalf("audit details = %v, want masked token prefix", entry["details"])
 	}
 }
@@ -222,7 +222,7 @@ func TestCLIBinaryHandlerDoesNotAuditRejectedBrowserAuth(t *testing.T) {
 	t.Cleanup(func() { _ = audit.Close() })
 	cfg := config.Default("")
 	cfg.CLI.BinaryDownload.RequireAuth = true
-	cfg.Server.Token = "adm_expected-secret"
+	cfg.Server.Token = "adm_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
 	d := &cliUpdateDeps{cfg: cfg, audit: audit}
 	request := httptest.NewRequest(http.MethodGet, "/cli/binaries/shortner-cli-linux-amd64", nil)
 	request.Header.Set("User-Agent", "Mozilla/5.0")

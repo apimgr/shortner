@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"expvar"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"github.com/apimgr/shortner/src/apperr"
 	"github.com/apimgr/shortner/src/db"
 	"github.com/apimgr/shortner/src/mode"
+	"github.com/apimgr/shortner/src/security"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -30,7 +30,7 @@ func registerDebugRoutes(r chi.Router, deps *deps, scheduler SchedulerReporter, 
 		debug.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				token, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-				if !ok || deps.operatorTok == "" || len(token) != len(deps.operatorTok) || subtle.ConstantTimeCompare([]byte(token), []byte(deps.operatorTok)) != 1 {
+				if !ok || !security.CompareServerToken(token, deps.operatorToken()) {
 					sendError(w, req, apperr.New(apperr.CodeUnauthorized))
 					return
 				}
@@ -173,7 +173,7 @@ func (d *deps) debugAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if mode.IsDebugEnabled() && (req.URL.Path == "/debug" || strings.HasPrefix(req.URL.Path, "/debug/")) {
 			token, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-			if !ok || d.operatorTok == "" || len(token) != len(d.operatorTok) || subtle.ConstantTimeCompare([]byte(token), []byte(d.operatorTok)) != 1 {
+			if !ok || !security.CompareServerToken(token, d.operatorToken()) {
 				sendError(w, req, apperr.New(apperr.CodeUnauthorized))
 				return
 			}

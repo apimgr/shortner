@@ -49,6 +49,7 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 			}
 			req := httptest.NewRequest(http.MethodGet, requestPath, nil)
 			req.Header.Set("Accept", "text/html")
+			req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "test-csrf-session"})
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, req)
 			if rec.Header().Get("Content-Type") == "" || !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
@@ -65,6 +66,7 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 				t.Fatalf("parse %s: %v", path, err)
 			}
 			assertPageConformance(t, router, root, path)
+			assertNoSubmitIDFields(t, root, path)
 			if path == "/server/contact" {
 				assertContactHoneypotConformance(t, root)
 			}
@@ -103,6 +105,20 @@ func TestRegisteredServerPagesConform(t *testing.T) {
 			}
 		}
 	}
+}
+
+func assertNoSubmitIDFields(t *testing.T, root *html.Node, path string) {
+	t.Helper()
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node.Type == html.ElementNode && node.Data == "input" && attrValue(node, "name") == "submit_id" {
+			t.Errorf("%s rendered a forbidden submit_id field", path)
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(root)
 }
 
 func assertContactHoneypotConformance(t *testing.T, root *html.Node) {

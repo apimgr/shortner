@@ -6,7 +6,7 @@ version: 2
 
 build:
   # Use latest Ubuntu LTS
-  os: ubuntu-24.04
+  os: ubuntu-lts-latest
   tools:
     # Use the Python version currently supported by Read the Docs.
     python: "3.14"

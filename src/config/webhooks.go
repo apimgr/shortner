@@ -11,6 +11,9 @@ import (
 // webhook that does not already have one. Returned names are safe for audit
 // records; secret values are never included.
 func EnsureWebhookSecrets(cfg *Config) ([]string, error) {
+	if cfg.secretsUnreadable {
+		return nil, nil
+	}
 	generated := []string{}
 	roles := map[string]*ContactRecipient{
 		"admin":    &cfg.Server.Contact.Admin,

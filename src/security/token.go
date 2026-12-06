@@ -132,10 +132,22 @@ func CompareTokenHash(raw, storedHash string) bool {
 // token and comparing against SHA-256(server.token) with
 // subtle.ConstantTimeCompare."
 func CompareServerToken(raw, serverToken string) bool {
-	if serverToken == "" {
+	if !validOperatorToken(serverToken) || !validOperatorToken(raw) {
 		return false
 	}
 	return CompareTokenHash(raw, HashToken(serverToken))
+}
+
+func validOperatorToken(token string) bool {
+	if len(token) != len("adm_")+TokenLength || !strings.HasPrefix(token, "adm_") {
+		return false
+	}
+	for _, char := range token[len("adm_"):] {
+		if !strings.ContainsRune(tokenAlphabet, char) {
+			return false
+		}
+	}
+	return true
 }
 
 // GenerateSecret returns n cryptographically random bytes, for use as a

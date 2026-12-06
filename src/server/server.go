@@ -131,9 +131,10 @@ type Options struct {
 	// GeoIP is the shared lookup manager for country policy, content
 	// restrictions, and click analytics (AI.md PART 19). Missing datasets
 	// fail open; production always starts the manager.
-	GeoIP          *geoip.Manager
-	Blocklists     *blocklist.Manager
-	HealthRegistry *health.Registry
+	GeoIP           *geoip.Manager
+	Blocklists      *blocklist.Manager
+	HealthRegistry  *health.Registry
+	DegradedReasons []string
 	// Metrics is nil when server.metrics.enabled is false (AI.md PART 20).
 	// When set, its handlers are attached to the shared route contract and
 	// the middleware chain records HTTP/rate-limit/auth metrics.
@@ -202,6 +203,10 @@ func New(opts Options) *Server {
 	resolver.SetStartupOrigin(startupScheme, startupHost, startupPort, cfg.Server.BaseURL)
 	allowlist := NewAllowlistLookup(cfg.Server.Security.Allowlist)
 	blocks := NewBlockStore(cfg.Server.Security.BlockedIPs, opts.AuditLog)
+	operatorToken := cfg.Server.Token
+	if !security.CompareServerToken(operatorToken, operatorToken) {
+		operatorToken = ""
+	}
 	d := &deps{
 		sqlDB:           opts.DB,
 		store:           opts.Store,
@@ -213,7 +218,7 @@ func New(opts Options) *Server {
 		serverLog:       opts.ServerLog,
 		remoteLogs:      opts.RemoteLogs,
 		accessLogFormat: cfg.Server.Logs.Access.Format,
-		operatorTok:     cfg.Server.Token,
+		operatorTok:     operatorToken,
 		secretKeys:      secretKeys,
 		cors:            cfg.Server.CORS,
 		csrf:            cfg.Server.CSRF,
@@ -251,6 +256,7 @@ func New(opts Options) *Server {
 		branding:        brandState,
 		torExpose:       cfg.Server.Tor.Expose,
 		i2pExpose:       cfg.Server.I2P.Expose,
+		degradedReasons: append([]string(nil), opts.DegradedReasons...),
 	}
 	hd.refreshHealthChecks(context.Background(), true)
 
@@ -279,9 +285,10 @@ func New(opts Options) *Server {
 		metrics:               opts.Metrics,
 		store:                 opts.Store,
 		branding:              brandState,
+		operatorToken:         d.operatorToken,
 	}
 	fd.setContactAntispam(cfg.Server.Pages.Contact.Antispam)
-	apiHandler := d.setupMiddleware(r)
+	apiHandler := d.setupMiddleware(formSubmitMiddleware(resolver, r))
 	apiHandler = d.debugAuthMiddleware(apiHandler)
 	if cfg.Server.Compression.Enabled {
 		r.Use(chimw.Compress(cfg.Server.Compression.Level, cfg.Server.Compression.Types...))
@@ -602,7 +609,7 @@ func apiRouteHandlers(fd *frontendDeps, hd *healthDeps, ld *linkDeps, rd *report
 	if binaryDir == "" {
 		binaryDir = filepath.Join(opts.DataDir, "cli")
 	}
-	cli := &cliUpdateDeps{cfg: cfg, version: opts.Version, binaryDir: binaryDir, resolver: fd.resolver, audit: opts.AuditLog}
+	cli := &cliUpdateDeps{cfg: cfg, version: opts.Version, binaryDir: binaryDir, resolver: fd.resolver, audit: opts.AuditLog, operatorToken: fd.operatorToken}
 	cli.tor = opts.Tor
 	cli.i2p = opts.I2P
 	mcpEndpoint := mcpHandler(fd, middlewareHandler)

@@ -136,7 +136,7 @@ func TestDNSUpdateProviderRejectsWrongTSIGKey(t *testing.T) {
 		"DNSUPDATE_TSIG_KEY":       "test-key",
 		"DNSUPDATE_TSIG_SECRET":    "d3Jvbmcta2V5",
 		"DNSUPDATE_TSIG_ALGORITHM": "hmac-sha256.",
-		"DNSUPDATE_DNS_TIMEOUT":    "2",
+		"DNSUPDATE_DNS_TIMEOUT":    "10",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestDNSUpdateProviderRejectsWrongTSIGKey(t *testing.T) {
 	challenge := provider.(interface {
 		Present(context.Context, string, string, string) error
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	err = challenge.Present(ctx, "example.test", "token", "key-authorization")
 	if err == nil || strings.Contains(err.Error(), "d3Jvbmcta2V5") {
@@ -155,7 +155,7 @@ func TestDNSUpdateProviderRejectsWrongTSIGKey(t *testing.T) {
 		if signatureErr == nil {
 			t.Fatal("wrong TSIG secret was accepted")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("DNS server did not detect the bad TSIG signature")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,10 +32,11 @@ import (
 type HealthResponse struct {
 	Project ProjectInfo `json:"project"`
 
-	Status         string           `json:"status"`
-	PendingRestart bool             `json:"pending_restart,omitempty"`
-	RestartReason  []string         `json:"restart_reason,omitempty"`
-	Maintenance    *MaintenanceInfo `json:"maintenance,omitempty"`
+	Status          string           `json:"status"`
+	DegradedReasons []string         `json:"degraded_reasons,omitempty"`
+	PendingRestart  bool             `json:"pending_restart,omitempty"`
+	RestartReason   []string         `json:"restart_reason,omitempty"`
+	Maintenance     *MaintenanceInfo `json:"maintenance,omitempty"`
 
 	Version   string    `json:"version"`
 	GoVersion string    `json:"go_version"`
@@ -237,6 +239,7 @@ type healthDeps struct {
 	i2p              I2PReporter
 	scheduler        SchedulerReporter
 	branding         *brandingStateStore
+	degradedReasons  []string
 	torExpose        bool
 	i2pExpose        bool
 	healthMu         sync.RWMutex
@@ -455,6 +458,13 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 	if hasCriticalDatasetError(datasetChecks) && status != "maintenance" {
 		status = "unhealthy"
 	}
+	degradedReasons := h.degradedReasonSnapshot()
+	if len(degradedReasons) > 0 && status == "healthy" {
+		status = "degraded"
+	}
+	if status != "degraded" {
+		degradedReasons = nil
+	}
 
 	total, last24h, active := h.stats.Snapshot()
 
@@ -475,10 +485,11 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 		features.Database = &DatabaseFeatureInfo{Fallback: h.store.MirrorFallback()}
 	}
 	return HealthResponse{
-		Project:   project,
-		Status:    status,
-		Version:   h.version,
-		GoVersion: runtime.Version(),
+		Project:         project,
+		Status:          status,
+		DegradedReasons: degradedReasons,
+		Version:         h.version,
+		GoVersion:       runtime.Version(),
 		Build: BuildInfo{
 			Commit: h.commit,
 			Date:   h.buildDate,
@@ -502,6 +513,41 @@ func (h *healthDeps) buildHealthResponse(ctx context.Context) HealthResponse {
 			ActiveConns:   active,
 		},
 		Maintenance: maintenance,
+	}
+}
+
+func (h *healthDeps) degradedReasonSnapshot() []string {
+	h.healthMu.RLock()
+	defer h.healthMu.RUnlock()
+	return append([]string(nil), h.degradedReasons...)
+}
+
+func (h *healthDeps) setDegradedReason(reason string, enabled bool) {
+	h.healthMu.Lock()
+	defer h.healthMu.Unlock()
+	filtered := h.degradedReasons[:0]
+	for _, existing := range h.degradedReasons {
+		if existing != reason {
+			filtered = append(filtered, existing)
+		}
+	}
+	h.degradedReasons = filtered
+	if enabled {
+		h.degradedReasons = append(h.degradedReasons, reason)
+		sort.Slice(h.degradedReasons, func(i, j int) bool {
+			return degradedReasonOrder(h.degradedReasons[i]) < degradedReasonOrder(h.degradedReasons[j])
+		})
+	}
+}
+
+func degradedReasonOrder(reason string) int {
+	switch reason {
+	case "server_token_invalid":
+		return 0
+	case "secrets_unreadable":
+		return 1
+	default:
+		return 2
 	}
 }
 
@@ -669,6 +715,9 @@ func formatHealthText(resp HealthResponse) string {
 	fmt.Fprintf(&b, "project.tagline: %s\n", resp.Project.Tagline)
 	fmt.Fprintf(&b, "project.description: %s\n", resp.Project.Description)
 	fmt.Fprintf(&b, "status: %s\n", resp.Status)
+	if resp.Status == "degraded" && len(resp.DegradedReasons) > 0 {
+		fmt.Fprintf(&b, "degraded_reasons: %s\n", strings.Join(resp.DegradedReasons, ", "))
+	}
 	if resp.PendingRestart {
 		fmt.Fprintf(&b, "pending_restart: %s\n", strconv.FormatBool(resp.PendingRestart))
 		fmt.Fprintf(&b, "restart_reason: %s\n", strings.Join(resp.RestartReason, ", "))
@@ -729,6 +778,11 @@ func formatHealthFrontendText(resp HealthResponse) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s - %s\n\n", resp.Project.Name, resp.Project.Tagline)
 	fmt.Fprintf(&b, "Status:    %s\n", titleHealthStatus(resp.Status))
+	if resp.Status == "degraded" {
+		for _, reason := range resp.DegradedReasons {
+			fmt.Fprintf(&b, "Degraded reason: %s\n", healthDegradedReasonLabel(reason))
+		}
+	}
 	if resp.Maintenance != nil {
 		fmt.Fprintf(&b, "Maintenance: %s\n", resp.Maintenance.Message)
 		fmt.Fprintf(&b, "Retry attempts: %d\n", resp.Maintenance.SelfHealing.Attempts)
@@ -766,6 +820,17 @@ func formatHealthFrontendText(resp HealthResponse) string {
 	}
 	fmt.Fprintf(&b, "\nStatistics\n  Total requests:      %s\n  Requests (24 hours): %s\n  Active connections:  %s\n", groupHealthCount(resp.Stats.RequestsTotal), groupHealthCount(resp.Stats.Requests24h), groupHealthCount(int64(resp.Stats.ActiveConns)))
 	return b.String()
+}
+
+func healthDegradedReasonLabel(reason string) string {
+	switch reason {
+	case "server_token_invalid":
+		return "Operator token is invalid; operator authentication is unavailable."
+	case "secrets_unreadable":
+		return "Secrets file is unreadable; configured secrets are unavailable."
+	default:
+		return "A configuration issue is degrading service."
+	}
 }
 
 func humanHealthTimestamp(value string) string {

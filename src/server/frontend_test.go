@@ -606,6 +606,51 @@ func TestContactHandler_POSTSuccess(t *testing.T) {
 	}
 }
 
+func TestContactHandlerFinalSubmitUsesPostRedirectGet(t *testing.T) {
+	fd, _ := testFrontendDeps(t)
+	fd.installSecret = "contact-prg-" + t.Name()
+	fd.cfg.Server.Pages.Contact.Antispam.ReviewMinSeconds = 0
+	fd.setContactAntispam(fd.cfg.Server.Pages.Contact.Antispam)
+	form := contactTestForm(t, fd, "prg@example.com")
+	form.Set("name", "Jane")
+	form.Set("subject", "Hello")
+	form.Set("message", "A message")
+	first := httptest.NewRecorder()
+	fd.contactHandler(first, htmlRequest(http.MethodPost, "/server/contact", form))
+	if first.Code != http.StatusOK {
+		t.Fatalf("review status = %d, want 200: %s", first.Code, first.Body.String())
+	}
+	doc, err := html.Parse(strings.NewReader(first.Body.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reviewToken string
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node.Type == html.ElementNode && node.Data == "input" && attrValue(node, "name") == "review_token" {
+			reviewToken = attrValue(node, "value")
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(doc)
+	if reviewToken == "" {
+		t.Fatal("contact review form did not render its token")
+	}
+	form.Set("step", "confirm")
+	form.Set("review_token", reviewToken)
+	form.Set("confirmed", "true")
+	if _, valid := verifyContactReviewToken(fd.installSecret, reviewToken, form, time.Now(), 0, fd.contactAntispam().ReviewMaxSeconds); !valid {
+		t.Fatal("review token did not validate against the submitted confirmation fields")
+	}
+	final := httptest.NewRecorder()
+	fd.contactHandler(final, htmlRequest(http.MethodPost, "/server/contact", form))
+	if final.Code != http.StatusSeeOther || final.Header().Get("Location") != "http://example.com/server/contact?submitted=1&type=abuse" {
+		t.Fatalf("final contact submission = %d Location %q, want 303 to the no-PII success page", final.Code, final.Header().Get("Location"))
+	}
+}
+
 func TestContactHandler_POSTBadCaptcha(t *testing.T) {
 	fd, _ := testFrontendDeps(t)
 	form := contactTestForm(t, fd, "jane@example.com")
@@ -845,6 +890,16 @@ func TestHealthzHTMLHandler_RendersHTMLForBrowsers(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("Content-Type = %q, want text/html", ct)
+	}
+}
+
+func TestHealthzHTMLHandlerListsDegradedReasonLabels(t *testing.T) {
+	fd, ld := testFrontendDeps(t)
+	hd := &healthDeps{sqlDB: ld.sqlDB, dataDir: t.TempDir(), startTime: time.Now(), stats: NewStats(), version: "test", degradedReasons: []string{"server_token_invalid"}}
+	rec := httptest.NewRecorder()
+	fd.healthzHTMLHandler(hd)(rec, htmlRequest(http.MethodGet, "/server/healthz", nil))
+	if !strings.Contains(rec.Body.String(), "Operator token is invalid; operator authentication is unavailable.") {
+		t.Fatalf("HTML health page does not show the degraded reason label: %s", rec.Body.String())
 	}
 }
 
