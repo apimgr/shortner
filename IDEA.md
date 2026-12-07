@@ -209,7 +209,7 @@ template pages. Page routes are separate from the API inventory above.
 | POST | `/` | Create-link form action | None; CSRF | Create a short link from the homepage form | `url`, optional `slug` | `POST /api/{api_version}/links` |
 | GET | `/list` | Link list page | None | Render the public paginated list of links | N/A | `GET /api/{api_version}/links` |
 | GET | `/{slug}` | Short-link redirect | None | Redirect to the destination with 302, or return 404/410 | N/A | N/A |
-| GET | `/{slug}/stats` | Link analytics page | None | Render HTML for browsers and JSON or text for API clients | N/A | `GET /api/{api_version}/links/{slug}/stats` |
+| GET | `/{slug}/stats` | Link analytics page | None | Render HTML for browser requests; non-browser requests retain the JSON or text representation | N/A | `GET /api/{api_version}/links/{slug}/stats` |
 
 **Data sources:**
 - Database for links and clicks — see PART 10
